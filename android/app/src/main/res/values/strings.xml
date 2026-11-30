@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Doorman</string>
+    <string name="widget_desc">Router status, speed and game mode at a glance</string>
+    <string name="setup_intro">Doorman connects to your router through its own built-in Tailscale connection. You don\'t need the Tailscale app.\n\n1. Sign in with Tailscale (free; Google, Microsoft, Apple or GitHub).\n2. On the router run: doorman pair, then scan its QR code.\n\nAlready use Tailscale or another VPN on this phone? Turn on Direct connection below.</string>
+</resources>

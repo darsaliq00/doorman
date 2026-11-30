@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/tab_home" android:icon="@drawable/ic_home" android:title="Home" />
+    <item android:id="@+id/tab_devices" android:icon="@drawable/ic_dev_other" android:title="Devices" />
+    <item android:id="@+id/tab_wifi" android:icon="@drawable/ic_wifi" android:title="WiFi" />
+    <item android:id="@+id/tab_router" android:icon="@drawable/ic_router" android:title="Router" />
+    <item android:id="@+id/tab_store" android:icon="@drawable/ic_store" android:title="Store" />
+</menu>

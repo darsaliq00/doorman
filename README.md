@@ -1,0 +1,293 @@
+# Doorman
+
+Manage your OpenWrt router from your phone, from anywhere, the way ISPs
+manage their routers with TR-069, but private, and without any server in
+the middle. The Android app has Tailscale built in, so it reaches your router
+over your own tailnet; nothing is opened to the internet.
+
+## Screenshots
+
+| Home | Devices | WiFi | Router |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/01-home.jpeg" width="200"> | <img src="docs/screenshots/02-devices.jpeg" width="200"> | <img src="docs/screenshots/03-wifi.jpeg" width="200"> | <img src="docs/screenshots/04-router-lan.jpeg" width="200"> |
+| **Ports and lights** | **Backup and diagnostics** | **Lag under load (bufferbloat)** | **Ad blocking (AdGuard Home)** |
+| <img src="docs/screenshots/05-ports-lights.jpeg" width="200"> | <img src="docs/screenshots/06-backup-diagnostics.jpeg" width="200"> | <img src="docs/screenshots/07-bufferbloat.jpeg" width="200"> | <img src="docs/screenshots/08-adguard.jpeg" width="200"> |
+| **More** | **LuCI in the app** | **Terminal** | **Packages** |
+| <img src="docs/screenshots/09-more.jpeg" width="200"> | <img src="docs/screenshots/10-luci.jpeg" width="200"> | <img src="docs/screenshots/11-terminal.jpeg" width="200"> | <img src="docs/screenshots/12-packages.jpeg" width="200"> |
+| **Package updates** | **Package details** | | |
+| <img src="docs/screenshots/13-package-updates.jpeg" width="200"> | <img src="docs/screenshots/14-package-details.jpeg" width="200"> | | |
+
+## What it does
+
+**Devices**
+- New devices get **no internet and no access to your other devices** until
+  you approve them, and your phone alerts you with **Approve / Block** buttons.
+- **Pause** a device's internet with one tap, or give it a **bedtime
+  schedule** (e.g. off 23:00–07:00 on school nights).
+- **Live speed** per device and **data used**.
+- **Wake-on-LAN** for PCs, **fixed addresses**, the **device maker**
+  (from the MAC address), rename, forget.
+
+**WiFi** (no LuCI needed)
+- Turn networks on/off, change **name and password**, hide them, and
+  **share with a QR code**.
+- **Guest WiFi** in one tap: its own network with internet only, no access to
+  your devices, optional auto-off timer, QR to share.
+- Channel and channel width per radio, restart WiFi.
+
+**Router**
+- Status: internet up/down, WAN address, uptime, temperature, memory, live speed.
+- **Connection health**: every minute the router checks for packet loss to
+  your ISP's gateway and to the internet; you get an **alert when your ISP is
+  dropping packets** and a one-tap **report to send them**.
+- **Diagnostics** from the router: ping, traceroute, speed test.
+- **Lag under load (bufferbloat) test**: pings while loading the line in
+  each direction and grades the extra delay A+ to F. Suggests and applies
+  **SQM (cake)** at the right speed, or checks the SQM you already have.
+- **Router check** (`doorman doctor`): what this router supports and exactly
+  what to install or fix.
+- **Reboot**, restart WiFi, **router lights** on/off (status LEDs, and
+  Ethernet port lights where the hardware allows).
+- Home network address and DHCP range, **port forwarding**.
+- **Firmware updates** that keep your packages and settings (via `owut`).
+- **Backup** all settings to your phone, and restore them.
+- Full **LuCI** inside the app, **already logged in** (no password stored on
+  the phone).
+
+**Several routers and people**
+- Manage **several routers** from one app (home, parents, office): tap the
+  title bar to switch or add one. Alerts say which router they're about.
+- **People with roles**: invite someone as **Admin** (everything except
+  managing people) or **Viewer** (look only). Each person gets their own key
+  (a QR code); remove anyone with one tap.
+- **Activity log**: who changed what and when, with **Undo** for setting
+  changes (offered while nothing has changed those settings since).
+
+**Router alerts** (each can be turned off in the app)
+- Unexpected restart (power cut or crash), running hot, internet address
+  changed, new SSH or LuCI login, storage almost full, new firmware
+  available, plus internet down/up and ISP packet loss.
+- **Background alerts on or off.** On: instant alerts, the app keeps a
+  connection open (uses some battery). Off: nothing runs while the app is
+  closed (its Tailscale connection stops a minute after you leave). New
+  devices stay blocked on the router, and the app asks Approve / Block /
+  Later for each one when you open it.
+
+**Safety**
+- Settings that could cut the router off (WiFi, address, guest network) are
+  applied with **automatic undo**: if the app can't confirm the change within
+  90 seconds, the router puts the old settings back.
+- No factory reset from the app, on purpose.
+
+## How it works
+
+```
+ Doorman app ──(its own Tailscale node)──► your tailnet ──► OpenWrt router
+   │                                                          ├─ doorman agent + API :8099
+   └─ LuCI screen ─► private local proxy (127.0.0.1) ─────────┴─ LuCI               :80
+```
+
+Like TR-069, the router (the "device") reports status and events (new device,
+internet down, ISP packet loss…) and the app (the "management server") reads
+and changes its settings. Here the link is your tailnet instead of an ISP's
+server.
+
+| Folder | What |
+|---|---|
+| `router/doorman/` | The router agent (ucode): devices, WiFi, LAN, system, diagnostics, health, HTTP API |
+| `tsbridge/` | Go library embedding a Tailscale node (`tsnet`) plus the LuCI proxy; built into `android/app/libs/tsbridge.aar` |
+| `android/` | The Android app (Kotlin, Material 3) |
+
+## Requirements
+
+- OpenWrt 23.05 or newer (works with `opkg` and with `apk` on 25.x), with the
+  standard `ucode`, `nftables` (fw4) and `uhttpd`. 22.03 may work.
+- Tailscale installed and logged in on the router (`tailscale up`).
+- Android 8.0+ (64-bit) phone.
+- Routers with 64–128 MB RAM or very little free flash run in
+  **small-router mode** (see below).
+
+Optional packages the app can install for you when needed: `owut` (firmware
+updates), `curl` (upload speed and bufferbloat upload test), `sqm-scripts`
+(bufferbloat fix), `etherwake` (Wake-on-LAN), `nlbwmon` (data used),
+`mdio-tools` (port lights on MediaTek switches), `qrencode` (pairing QR).
+
+Run `doorman doctor` (or **Router → Router check** in the app) to see what
+your router supports. The installer runs the same check first and stops if
+something needed is missing. Tested routers are listed in
+[docs/ROUTERS.md](docs/ROUTERS.md).
+
+## 1. Install on the router
+
+**As a package** (recommended once packages are published): install
+`doorman_*.apk` (OpenWrt 25.x) or `doorman_*.ipk` (23.05 / 24.10):
+
+```sh
+apk add --allow-untrusted /tmp/doorman-2.1.0-r1.apk   # OpenWrt 25.x
+opkg install /tmp/doorman_2.1.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
+```
+
+Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
+and gives every device normal internet again. The device list
+(`/etc/config/doorman`) is kept.
+
+**From the folder** (copy `router/doorman` to the router, then run the
+installer). From Linux, macOS, Git Bash or Termux:
+
+```sh
+tar -cf - -C router doorman | ssh root@192.168.1.1 "mkdir -p /tmp && tar -xf - -C /tmp && sh /tmp/doorman/install.sh"
+```
+
+From Windows PowerShell or CMD (the pipe above breaks binary data in
+Windows PowerShell 5.1):
+
+```powershell
+scp -O -r router/doorman root@192.168.1.1:/tmp/
+ssh root@192.168.1.1 "sh /tmp/doorman/install.sh"
+```
+
+Remove a folder install with `sh /usr/share/doorman/uninstall.sh`
+(add `--purge` to also delete the device list).
+
+The installer:
+- approves every device already on your network (or with a DHCP lease or
+  fixed address), so nothing you use gets cut off;
+- starts the `doorman` service (device watcher + connection health);
+- adds the API on port **8099** and a `tailscale` firewall zone where only
+  the API (8099) and LuCI (80) are reachable;
+- creates a random API token;
+- keeps everything across firmware upgrades (folder install; a package keeps
+  its settings and is reinstalled with the firmware by `owut`).
+
+**Protection starts off.** Check the device list, then turn it on (in the app,
+or `doorman enforce on`).
+
+## 2. Connect the app
+
+1. Install `Doorman.apk` from the latest GitHub release.
+2. On the router run `doorman pair`. If the router isn't signed in to
+   Tailscale yet, it first shows a **login QR**: scan it with your phone and
+   log in (Google, Microsoft, Apple or GitHub). Then it shows the pairing QR
+   with the router address and token (install `qrencode` for QR codes).
+3. In the app: **Sign in with Tailscale**. Your browser opens Tailscale's
+   login page; use the **same account** as the router. Come back to the app.
+4. **Scan QR code from the router**, then **Connect**. The phone joins your
+   tailnet as `device-guard-phone`.
+5. Allow notifications.
+
+No auth keys to copy. (Advanced: an auth key still works instead of
+signing in, e.g. for a tailnet you manage with tags.)
+
+## Router command line
+
+```sh
+doorman list                     # devices (JSON)
+doorman approve|block MAC
+doorman pause|resume MAC
+doorman rename MAC "Living room TV"
+doorman forget MAC
+doorman enforce on|off           # protection
+doorman pair                     # details for the app
+doorman info                     # router status (JSON)
+doorman revert                   # undo the last unconfirmed change now
+doorman doctor                   # can this router run Doorman? what to fix
+doorman doctor --report          # one line for docs/ROUTERS.md
+doorman bufferbloat              # lag-under-load test (about 30 s)
+doorman small on|off|auto        # small-router mode
+doorman users                    # people; add NAME admin|viewer, del ID
+doorman log                      # activity log
+doorman undo ID                  # undo a change from the log
+```
+
+**Small-router mode** turns on by itself on routers with 128 MB RAM or less,
+or under 2 MB free flash (`doorman small on|off` to choose yourself). It
+checks connection health every 5 minutes instead of every minute, keeps 12
+hours of history instead of 48, keeps fewer events, polls for devices less
+often, limits the API to 4 parallel requests, and switches off the speed
+test, the bufferbloat test (a small router's CPU can't load the line fully,
+so the result would be wrong) and data-usage counting (nlbwmon).
+
+**Emergency off** (every device gets internet again): `doorman enforce off`,
+or `/etc/init.d/doorman stop` (stopping the service removes its rules).
+
+## API
+
+`http://<router>:8099/cgi-bin/api?a=<action>`, header
+`Authorization: Bearer <token>` (the owner's, or a person's from `doorman users add`; a Viewer may only use GET). Reads are GET; changes are POST with a JSON
+body. Actions that return `confirm_within` must be followed by `a=confirm`,
+or the router undoes them.
+
+| Area | Actions |
+|---|---|
+| Status / events | `info`, `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
+| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`), `enforce`, `wake` |
+| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_enable` |
+| LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
+| Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
+| People / log | `whoami`, `users`, `user_add` (owner), `user_del` (owner), `log`, `undo` |
+| Diagnostics | `ping`, `traceroute`, `speedtest`, `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
+
+## Limits
+
+- Devices behind a second router in NAT mode appear as that router only.
+- WiFi clients on the same access point can still reach each other inside
+  the WiFi chip; internet and wired traffic are blocked.
+- A phone that changes its random MAC shows up as a new device.
+- Ethernet port lights: switched as normal LEDs where the kernel exposes
+  them; on MediaTek MT7531 switches via `mdio-tools` (experimental).
+- The upload speed test needs `curl` on the router.
+
+## Building
+
+Tools: Go 1.27+, `gomobile`, JDK 17, Android SDK + NDK, Gradle 8.11.
+
+```powershell
+# Tailscale library (.aar)
+go install golang.org/x/mobile/cmd/gomobile@latest
+cd tsbridge
+gomobile init
+gomobile bind -target=android/arm64 -androidapi 26 -ldflags="-s -w" -o ..\android\app\libs\tsbridge.aar .
+
+# App
+cd ..\android
+.\gradlew.bat assembleRelease
+# APK: android\app\build\outputs\apk\release\app-release.apk
+```
+
+Set `sdk.dir` in `android/local.properties` (not committed).
+
+**Router package** (`openwrt/doorman/Makefile`, architecture-independent):
+use the official OpenWrt SDK with this repo's `openwrt/` folder as a feed.
+
+```sh
+echo "src-link doorman /path/to/doorman/openwrt" >> feeds.conf.default
+./scripts/feeds update base doorman && ./scripts/feeds install doorman
+make defconfig && make package/doorman/compile
+# bin/packages/*/doorman/: .apk with a 25.x SDK, .ipk with a 23.05/24.10 SDK
+```
+
+The release build is signed with the debug key so it installs without a
+keystore; use your own signing config for anything beyond personal use.
+
+## Credits
+
+- [Tailscale](https://tailscale.com) (`tsnet`, BSD-3-Clause) for the private connection.
+- Device maker names: derived from Wireshark's `manuf` list
+  (`android/app/src/main/assets/oui.tsv`, GPL-2.0-or-later).
+- [ZXing / zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) (Apache-2.0) for QR codes.
+
+## Support
+
+Doorman is free and open source. If it saves you time, you can
+[buy me a coffee](https://buymeacoffee.com/darsaliq00).
+
+## License
+
+Copyright (C) 2026 Mohammad Saliq ([darsaliq00](https://github.com/darsaliq00)).
+
+Doorman is free software under the [GNU General Public License v3.0 or later](LICENSE).
+You may use, study, change and share it. If you distribute it or a modified
+version, you must publish your source under the same license, keep the
+copyright notices, and keep the attribution "Based on Doorman by Mohammad
+Saliq" in the app's About screen and your README (an additional term under
+GPLv3 section 7(b); see [NOTICE](NOTICE)).

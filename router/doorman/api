@@ -1,0 +1,178 @@
+#!/usr/bin/ucode
+// Doorman HTTP API (CGI on port 8099). Reachable on the LAN and the tailnet,
+// never from the internet. Every request needs
+//   Authorization: Bearer <token>        (doorman pair shows it)
+// Reads use GET, changes use POST with a JSON body. See README for the list.
+
+'use strict';
+
+let fs = require('fs');
+let core = require('doorman.core');
+
+function reply(code, obj) {
+	print(sprintf('Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n%J\n', code, obj));
+	exit(0);
+}
+
+function unesc(s) {
+	return replace(replace(s ?? '', /\+/g, ' '), /%([0-9A-Fa-f]{2})/g, (m, h) => chr(hex(h)));
+}
+
+let q = {};
+for (let kv in split(getenv('QUERY_STRING') ?? '', '&')) {
+	let i = index(kv, '=');
+	if (i > 0) q[unesc(substr(kv, 0, i))] = unesc(substr(kv, i + 1));
+}
+
+let users = require('doorman.users');
+let auth = getenv('HTTP_AUTHORIZATION') ?? '';
+let who = substr(auth, 0, 7) == 'Bearer ' ? users.from_token(substr(auth, 7)) : null;
+if (!who) reply('401 Unauthorized', { error: 'bad token' });
+
+let method = getenv('REQUEST_METHOD');
+let body = {};
+if (method == 'POST') {
+	let n = +(getenv('CONTENT_LENGTH') ?? 0);
+	if (n > 4 * 1024 * 1024) reply('413 Payload Too Large', { error: 'too large' });
+	let raw = n > 0 ? fs.stdin.read(n) : '';
+	body = length(raw) ? (json(raw) ?? {}) : {};
+}
+
+// action -> [method, handler]
+let dev = () => require('doorman.devices');
+let wifi = () => require('doorman.wifi');
+let lan = () => require('doorman.lan');
+let sys = () => require('doorman.system');
+let diag = () => require('doorman.diag');
+let health = () => require('doorman.health');
+
+let routes = {
+	// "Inform": status and events
+	info:            ['GET',  () => sys().info()],
+	wait:            ['GET',  () => {
+		let since = +(q.since ?? 0);
+		for (let i = 0; i < 25 && core.seq() <= since; i++) system('sleep 1');
+		return { seq: core.seq() };
+	}],
+	events:          ['GET',  () => ({ seq: core.seq(), events: core.events(+(q.since ?? 0)) })],
+	confirm:         ['POST', () => core.confirm()],
+
+	// Devices
+	list:            ['GET',  () => ({ enforce: core.settings().enforce, seq: core.seq(), devices: dev().list() })],
+	speed:           ['GET',  () => dev().speed()],
+	usage:           ['GET',  () => dev().usage()],
+	approve:         ['POST', () => dev().set_state(q.mac ?? body.mac, 'approved')],
+	block:           ['POST', () => dev().set_state(q.mac ?? body.mac, 'blocked')],
+	forget:          ['POST', () => dev().forget(q.mac ?? body.mac)],
+	rename:          ['POST', () => dev().set_fields(q.mac ?? body.mac, { name: q.name ?? body.name })],
+	device_set:      ['POST', () => dev().set_fields(body.mac, body)],
+	enforce:         ['POST', () => dev().set_enforce((q.on ?? ('' + body.on)) in ['1', 'true'])],
+	wake:            ['POST', () => dev().wake(body.mac ?? q.mac)],
+
+	// WiFi
+	wifi:            ['GET',  () => ({ radios: wifi().radios(), networks: wifi().networks(q.reveal == '1'), guest: wifi().guest_status(q.reveal == '1') })],
+	wifi_set:        ['POST', () => wifi().set_network(body.id, body)],
+	radio_set:       ['POST', () => wifi().set_radio(body.id, body)],
+	wifi_restart:    ['POST', () => wifi().restart()],
+	guest_setup:     ['POST', () => wifi().guest_setup(body)],
+	guest_enable:    ['POST', () => wifi().guest_enable(!!body.on)],
+
+	// LAN
+	lan:             ['GET',  () => lan().get()],
+	lan_set:         ['POST', () => lan().set(body)],
+	fixed_add:       ['POST', () => lan().fixed_add(body)],
+	fixed_del:       ['POST', () => lan().fixed_del(body.id)],
+	forward_add:     ['POST', () => lan().forward_add(body)],
+	forward_set:     ['POST', () => lan().forward_set(body.id, body)],
+	forward_del:     ['POST', () => lan().forward_del(body.id)],
+
+	// Router
+	reboot:          ['POST', () => sys().reboot()],
+	leds:            ['GET',  () => sys().leds()],
+	led_set:         ['POST', () => sys().led_set(body.name, body)],
+	lights:          ['POST', () => sys().lights(!!body.on)],
+	port_lights:     ['POST', () => sys().port_lights(!!body.on)],
+	rgb_set:         ['POST', () => require('doorman.rgb').set(body.name, body.color, !!body.blink)],
+	luci_session:    ['POST', () => sys().luci_session()],
+	firmware:        ['GET',  () => sys().firmware_check()],
+	firmware_upgrade:['POST', () => sys().firmware_upgrade()],
+	firmware_log:    ['GET',  () => sys().firmware_log()],
+	backup:          ['POST', () => sys().backup()],
+	restore:         ['POST', () => sys().restore(body.b64)],
+	install:         ['POST', () => sys().install(body.package)],
+
+	// Diagnostics and health
+	ping:            ['POST', () => diag().ping(body.host, body.count)],
+	traceroute:      ['POST', () => diag().traceroute(body.host)],
+	speedtest:       ['POST', () => diag().speedtest(!!body.force)],
+	doctor:          ['GET',  () => require('doorman.doctor').result()],
+	bloat:           ['GET',  () => require('doorman.bloat').last()],
+	bloat_test:      ['POST', () => require('doorman.bloat').test(!!body.force)],
+	sqm:             ['GET',  () => require('doorman.bloat').sqm_status()],
+	sqm_set:         ['POST', () => require('doorman.bloat').sqm_set(body)],
+
+	// People and the activity log
+	whoami:          ['GET',  () => ({ id: who.id, name: who.name, role: who.role, router: users.router_name() })],
+	users:           ['GET',  () => ({ users: users.list() })],
+	user_add:        ['POST', () => users.add(body.name, body.role)],
+	user_del:        ['POST', () => users.del(body.id)],
+	log:             ['GET',  () => require('doorman.audit').list(+(q.n ?? 100))],
+	undo:            ['POST', () => require('doorman.audit').undo(body.id, who)],
+
+	// Game mode, WiFi doctor, schedules, data limits
+	game:            ['GET',  () => require('doorman.game').status()],
+	game_set:        ['POST', () => require('doorman.game').set(!!body.on)],
+	game_gamers:     ['POST', () => require('doorman.game').set_gamers(body.macs)],
+	game_ping:       ['GET',  () => require('doorman.game').ping()],
+	wifi_clients:    ['GET',  () => require('doorman.wifidoc').clients()],
+	wifi_scan:       ['POST', () => require('doorman.wifidoc').scan()],
+	schedules:       ['GET',  () => require('doorman.sched').list()],
+	schedule_add:    ['POST', () => require('doorman.sched').add(body.action, body.time, body.days)],
+	schedule_del:    ['POST', () => require('doorman.sched').del(body.id)],
+	schedule_set:    ['POST', () => require('doorman.sched').set_enabled(body.id, !!body.enabled)],
+	bloat_history:   ['GET',  () => require('doorman.bloat').history()],
+	limits:          ['GET',  () => require('doorman.limits').list()],
+
+	// Package store
+	pkg_featured:    ['GET',  () => require('doorman.pkgs').featured()],
+	pkg_home:        ['GET',  () => require('doorman.pkgs').home()],
+	pkg_category:    ['GET',  () => require('doorman.pkgs').category(q.id, +(q.n ?? 300))],
+	pkg_search:      ['GET',  () => require('doorman.pkgs').search(q.q, +(q.n ?? 60))],
+	pkg_installed:   ['GET',  () => require('doorman.pkgs').installed()],
+	pkg_updates:     ['GET',  () => require('doorman.pkgs').updates()],
+	pkg_info:        ['GET',  () => require('doorman.pkgs').details(q.name)],
+	pkg_job:         ['GET',  () => require('doorman.pkgs').job()],
+	pkg_install:     ['POST', () => require('doorman.pkgs').start('install', body.name)],
+	pkg_remove:      ['POST', () => require('doorman.pkgs').start('remove', body.name)],
+	pkg_update:      ['POST', () => require('doorman.pkgs').start('update', body.name)],
+	pkg_refresh:     ['POST', () => require('doorman.pkgs').start('refresh', 'catalogue')],
+
+	// Terminal (owner/admin: POST) and ad blocking with AdGuard Home
+	terminal:        ['POST', () => require('doorman.terminal').start(getenv('SERVER_ADDR'))],
+	terminal_stop:   ['POST', () => require('doorman.terminal').stop()],
+	adguard:         ['GET',  () => require('doorman.adguard').summary()],
+	adguard_log:     ['GET',  () => require('doorman.adguard').querylog(+(q.n ?? 100))],
+	adguard_login:   ['POST', () => require('doorman.adguard').login(body.user, body.pass)],
+	adguard_set:     ['POST', () => require('doorman.adguard').set_protection(body.enabled, +(body.minutes ?? 0))],
+	adguard_filter:  ['POST', () => require('doorman.adguard').set_filter(body.url, body.enabled)],
+	adguard_refresh: ['POST', () => require('doorman.adguard').refresh()],
+	adguard_rule:    ['POST', () => require('doorman.adguard').rule(body.domain, body.action)],
+	adguard_web:     ['POST', () => require('doorman.adguard').web()],
+	health:          ['GET',  () => ({ summary: health().summary(+(q.hours ?? 24)), minutes: health().history(+(q.minutes ?? 180)) })],
+};
+
+let action = q.a ?? 'list';
+let r = routes[action];
+if (!r) reply('400 Bad Request', { error: 'unknown action' });
+if (r[0] == 'POST' && method != 'POST') reply('405 Method Not Allowed', { error: 'use POST' });
+if (!users.allowed(who, action, r[0], q))
+	reply('403 Forbidden', { error: who.role == 'viewer' ? 'view only: ask the owner to make this change' : 'only the owner can do this' });
+
+// Remember the settings this action may change (for the activity log's undo).
+let audit = r[0] == 'POST' ? require('doorman.audit') : null;
+let saved = audit ? audit.before(action) : null;
+
+let res = r[1]();
+if (audit && !res?.error && action != 'confirm' && action != 'undo')
+	audit.record(who, action, body, q, res, saved);
+reply(res?.error ? '400 Bad Request' : '200 OK', res ?? { ok: true });

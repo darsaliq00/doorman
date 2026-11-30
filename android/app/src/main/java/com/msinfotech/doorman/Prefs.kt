@@ -1,0 +1,151 @@
+package com.msinfotech.doorman
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One router the app manages. */
+/**
+ * One router the app manages. [direct]: reach it over the phone's own network
+ * (the Tailscale app, another VPN, or home WiFi) instead of the app's built-in
+ * Tailscale.
+ */
+data class Router(val id: String, val name: String, val url: String, val token: String, val direct: Boolean = false)
+
+/**
+ * App settings, kept in app-private storage. The app can manage several
+ * routers; [routerUrl] and [token] always mean the router picked in the app
+ * (the "current" one).
+ */
+class Prefs(context: Context) {
+    private val p = context.getSharedPreferences("guard", Context.MODE_PRIVATE)
+
+    init { migrate() }
+
+    // --- Routers ---
+
+    var routers: List<Router>
+        get() {
+            val arr = try { JSONArray(p.getString("routers", "[]")) } catch (e: Exception) { JSONArray() }
+            return (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let {
+                    Router(it.optString("id"), it.optString("name"), it.optString("url"), it.optString("token"), it.optBoolean("direct"))
+                }
+            }.filter { it.id.isNotEmpty() }
+        }
+        set(list) {
+            val arr = JSONArray()
+            list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("url", it.url).put("token", it.token).put("direct", it.direct)) }
+            p.edit().putString("routers", arr.toString()).apply()
+        }
+
+    var currentId: String
+        get() = p.getString("current", "") ?: ""
+        set(v) = p.edit().putString("current", v).apply()
+
+    val current: Router? get() = routers.let { all -> all.firstOrNull { it.id == currentId } ?: all.firstOrNull() }
+
+    fun router(id: String?): Router? = if (id == null) current else routers.firstOrNull { it.id == id }
+
+    /** Add or replace a router; returns it. */
+    fun saveRouter(r: Router): Router {
+        val list = routers.toMutableList()
+        val i = list.indexOfFirst { it.id == r.id }
+        if (i >= 0) list[i] = r else list.add(r)
+        routers = list
+        return r
+    }
+
+    fun newRouterId(): String = "r" + System.currentTimeMillis().toString(36)
+
+    fun removeRouter(id: String) {
+        routers = routers.filter { it.id != id }
+        p.edit().remove("notified_$id").remove("last_event_$id").apply()
+        if (currentId == id) currentId = routers.firstOrNull()?.id ?: ""
+    }
+
+    /** The current router's address (kept for screens that edit one router). */
+    var routerUrl: String
+        get() = current?.url ?: DEFAULT_URL
+        set(v) { updateCurrent { it.copy(url = v.trim().trimEnd('/')) } }
+
+    var token: String
+        get() = current?.token ?: ""
+        set(v) { updateCurrent { it.copy(token = v.trim()) } }
+
+    private fun updateCurrent(f: (Router) -> Router) {
+        val cur = current ?: Router(newRouterId(), "Home", DEFAULT_URL, "").also { currentId = it.id }
+        saveRouter(f(cur))
+    }
+
+    // --- Tailscale ---
+
+    /** Tailscale auth key; only needed until the app has joined the tailnet once. */
+    var authKey: String
+        get() = p.getString("auth_key", "") ?: ""
+        set(v) = p.edit().putString("auth_key", v.trim()).apply()
+
+    var joined: Boolean
+        get() = p.getBoolean("joined", false)
+        set(v) = p.edit().putBoolean("joined", v).apply()
+
+    // --- Alerts ---
+
+    var alertsOn: Boolean
+        get() = p.getBoolean("alerts_on", true)
+        set(v) = p.edit().putBoolean("alerts_on", v).apply()
+
+    /** Kinds of router alerts the user turned off. */
+    var mutedKinds: Set<String>
+        get() = p.getStringSet("muted_kinds", emptySet()) ?: emptySet()
+        set(v) = p.edit().putStringSet("muted_kinds", v).apply()
+
+    /** Pending devices already alerted about, per router, so each alerts once. */
+    fun notified(routerId: String): Set<String> = p.getStringSet("notified_$routerId", emptySet()) ?: emptySet()
+    fun setNotified(routerId: String, v: Set<String>) = p.edit().putStringSet("notified_$routerId", v).apply()
+
+    /** Last router event already shown as an alert, per router. */
+    fun lastEvent(routerId: String): Long = p.getLong("last_event_$routerId", 0)
+    fun setLastEvent(routerId: String, v: Long) = p.edit().putLong("last_event_$routerId", v).apply()
+
+    // --- Pro unlock ---
+
+    /** Set once Google Play Billing (and, later, the licence server) confirms the purchase. */
+    var proEntitled: Boolean
+        get() = p.getBoolean("pro_entitled", false)
+        set(v) = p.edit().putBoolean("pro_entitled", v).apply()
+
+    /** Test-only Pro unlock; ignored on a real Play install (see [Pro.devUnlockAllowed]). */
+    var devPro: Boolean
+        get() = p.getBoolean("dev_pro", false)
+        set(v) = p.edit().putBoolean("dev_pro", v).apply()
+
+    val configured: Boolean get() = current.let { r ->
+        r != null && r.token.isNotEmpty() && (r.direct || joined || authKey.isNotEmpty())
+    }
+
+    /** Whether any router uses the built-in Tailscale (so it must be running). */
+    val anyBuiltIn: Boolean get() = routers.any { !it.direct }
+
+    /** Version 2.1 and older kept one router in single fields. */
+    private fun migrate() {
+        if (p.contains("routers")) return
+        val token = p.getString("token", "") ?: ""
+        val e = p.edit()
+        if (token.isNotEmpty()) {
+            val id = "r1"
+            val r = JSONObject().put("id", id).put("name", "Home")
+                .put("url", p.getString("router_url", DEFAULT_URL)).put("token", token)
+            e.putString("routers", JSONArray().put(r).toString()).putString("current", id)
+            e.putStringSet("notified_$id", p.getStringSet("notified", emptySet()))
+            e.putLong("last_event_$id", p.getLong("last_event", 0))
+        } else {
+            e.putString("routers", "[]")
+        }
+        e.remove("token").remove("router_url").remove("notified").remove("last_event").apply()
+    }
+
+    companion object {
+        const val DEFAULT_URL = "http://192.168.1.1:8099"
+    }
+}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/menu_luci"
+        android:icon="@drawable/ic_tune"
+        android:title="Router settings (LuCI)"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/menu_refresh"
+        android:icon="@drawable/ic_refresh"
+        android:title="Refresh"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/menu_routers"
+        android:title="Routers…"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_alerts"
+        android:title="Background alerts…"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_settings"
+        android:title="App settings"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_about"
+        android:title="About"
+        app:showAsAction="never" />
+</menu>

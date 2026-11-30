@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DeviceGuard" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand</item>
+        <item name="colorPrimaryContainer">@color/brand_container</item>
+        <item name="colorOnPrimaryContainer">@color/brand_on_container</item>
+        <item name="materialCardViewStyle">@style/Widget.DeviceGuard.Card</item>
+    </style>
+
+    <style name="Widget.DeviceGuard.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="cardCornerRadius">18dp</item>
+    </style>
+
+    <style name="TextAppearance.DeviceGuard.Mono" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+</resources>

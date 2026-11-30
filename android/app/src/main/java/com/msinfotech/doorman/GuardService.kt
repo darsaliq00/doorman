@@ -1,0 +1,191 @@
+package com.msinfotech.doorman
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/**
+ * Keeps the built-in Tailscale connection open and long-polls every router
+ * for events (like TR-069 "Inform"): new devices waiting for approval,
+ * internet down/up, the ISP dropping packets, router alerts. Each event
+ * alerts once; kinds the user muted are skipped.
+ */
+class GuardService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val loops = mutableMapOf<String, Job>()
+    private val status = mutableMapOf<String, String>()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Notify.channels(this)
+        ServiceCompat.startForeground(
+            this, Notify.SERVICE_ID, Notify.service(this, "Connecting to your router…"),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        )
+        // One watcher per router; start new ones, stop removed ones.
+        val ids = Prefs(this).routers.map { it.id }.toSet()
+        loops.keys.filter { it !in ids }.forEach { loops.remove(it)?.cancel(); status.remove(it) }
+        ids.filter { loops[it]?.isActive != true }.forEach { id -> loops[id] = scope.launch { watch(id) } }
+        return START_STICKY
+    }
+
+    private suspend fun watch(routerId: String) {
+        val api = Api(this, routerId)
+        val prefs = Prefs(this)
+        var seq = -1L
+        var backoff = 5_000L
+        var failures = 0
+        var failingSince = 0L
+        var text = "Watching your network"
+        while (scope.isActive) {
+            try {
+                if (seq < 0 || api.waitFor(seq) != seq) {
+                    val snap = api.list()
+                    seq = snap.seq
+                    alertNewDevices(routerId, snap, prefs)
+                    alertEvents(routerId, api, prefs)
+                    val waiting = snap.devices.count { it.state == "pending" }
+                    text = if (waiting > 0) "$waiting device(s) waiting for approval" else "Watching your network"
+                    update(routerId, text)
+                } else if (failures > 0) {
+                    update(routerId, text)        // back to normal after a short drop
+                }
+                failures = 0
+                backoff = 5_000L
+            } catch (e: Exception) {
+                // Phones drop the connection now and then (sleep, WiFi to mobile
+                // data, Tailscale reconnecting). Only say so when it lasts.
+                if (failures++ == 0) failingSince = System.currentTimeMillis()
+                if (failures >= 3 && System.currentTimeMillis() - failingSince >= 60_000L)
+                    update(routerId, "Can't reach router, retrying…")
+                delay(backoff)
+                backoff = (backoff * 2).coerceAtMost(120_000L)
+            }
+        }
+    }
+
+    private fun routerName(id: String) = Prefs(this).router(id)?.name ?: "Router"
+
+    /** With several routers, alerts say which one they are about. */
+    private fun prefix(id: String) = if (Prefs(this).routers.size > 1) "${routerName(id)}: " else ""
+
+    private fun alertNewDevices(routerId: String, snap: Snapshot, prefs: Prefs) {
+        val pending = snap.devices.filter { it.state == "pending" }
+        val done = prefs.notified(routerId)
+        pending.filter { it.mac !in done }.forEach { Notify.newDevice(this, routerId, prefix(routerId), it) }
+        prefs.setNotified(routerId, pending.map { it.mac }.toSet())
+        snap.devices.filter { it.state != "pending" && it.mac in done }.forEach { Notify.cancel(this, routerId, it.mac) }
+    }
+
+    /** Router events other than new devices, each shown once. */
+    private suspend fun alertEvents(routerId: String, api: Api, prefs: Prefs) {
+        val since = prefs.lastEvent(routerId)
+        val res = api.events(since)
+        val events = res.optJSONArray("events")?.objects().orEmpty()
+        if (since == 0L) {           // first run: don't replay old history
+            prefs.setLastEvent(routerId, events.maxOfOrNull { it.optLong("seq") } ?: res.optLong("seq"))
+            return
+        }
+        val muted = prefs.mutedKinds
+        val pre = prefix(routerId)
+        for (e in events) {
+            val kind = e.optString("kind")
+            if (muteKey(kind) in muted) continue
+            val d = e.optJSONObject("data") ?: JSONObject()
+            val (title, text) = describe(kind, d) ?: continue
+            Notify.event(this, "$pre$title", text, "$routerId/$kind")
+        }
+        if (events.isNotEmpty()) prefs.setLastEvent(routerId, events.maxOf { it.optLong("seq") })
+    }
+
+    private fun update(routerId: String, text: String) {
+        status[routerId] = text
+        val all = Prefs(this).routers
+        val line = if (all.size <= 1) text
+                   else all.filter { it.id in status }.joinToString(" · ") { "${it.name}: ${status[it.id]}" }
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm.notify(Notify.SERVICE_ID, Notify.service(this, line))
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        /** Router alerts the user can turn off, with their titles. */
+        val KINDS = linkedMapOf(
+            "wan_down" to "Internet down / back",
+            "isp_loss" to "ISP dropping packets",
+            "unexpected_reboot" to "Router restarted unexpectedly",
+            "temp_high" to "Router running hot",
+            "wan_ip" to "Internet address changed",
+            "login" to "New SSH or LuCI login",
+            "flash_low" to "Router storage almost full",
+            "firmware_available" to "Firmware update available",
+            "reverted" to "Settings change undone",
+            "guest_off" to "Guest WiFi timer ended",
+            "data_80" to "Device used 80% of its data",
+            "data_limit" to "Device reached its data limit",
+            "schedule" to "Scheduled action ran",
+        )
+
+        /** Title and text for an event, or null when it isn't an alert. */
+        fun describe(kind: String, d: JSONObject): Pair<String, String>? = when (kind) {
+            "wan_down" -> "Internet is down" to "Your router lost its internet connection."
+            "wan_up" -> "Internet is back" to "Your router is online again."
+            "isp_loss" -> "Your ISP is dropping packets" to
+                "${d.optInt("isp_lost")} of 60 pings to your ISP lost in the last minute. Games and calls may stutter."
+            "isp_ok" -> "Connection back to normal" to "No more packet loss to your ISP."
+            "reverted" -> "Settings change undone" to "The router undid a change because the app couldn't confirm it."
+            "guest_off" -> "Guest WiFi turned off" to "Its timer ran out."
+            "unexpected_reboot" -> "Router restarted unexpectedly" to
+                "It started again without being told to: a power cut, or it crashed."
+            "temp_high" -> "Router is running hot" to
+                "${d.optInt("celsius")} °C for 5 minutes. Make sure it has air around it."
+            "temp_ok" -> "Router cooled down" to "Temperature is back to normal (${d.optInt("celsius")} °C)."
+            "wan_ip" -> "Internet address changed" to "${d.optString("old")} → ${d.optString("new")}"
+            "login" -> "New ${if (d.optString("via") == "luci") "LuCI" else "SSH"} login" to
+                "${d.optString("user")} logged in from ${d.optString("from")}. If that wasn't you, change the router password."
+            "flash_low" -> "Router storage almost full" to "Only ${d.optInt("free_kb")} KB free. Remove packages you don't use."
+            "firmware_available" -> "Firmware update available" to
+                "OpenWrt ${d.optString("latest")} is out (you have ${d.optString("current")}). Upgrade from Router → Firmware."
+            "data_80" -> "${who(d)} used 80% of its data" to
+                "${formatBytes(d.optLong("used"))} of ${formatBytes(d.optLong("cap"))} this month."
+            "data_limit" -> "${who(d)} reached its data limit" to
+                "${formatBytes(d.optLong("used"))} of ${formatBytes(d.optLong("cap"))} this month." +
+                    if (d.optBoolean("paused")) " Its internet is paused until next month (or until you resume it)." else ""
+            "schedule" -> "Scheduled: ${d.optString("title")}" to "Done by the router's schedule."
+            else -> null
+        }
+
+        private fun who(d: JSONObject) = d.optString("name").ifEmpty { d.optString("mac") }
+
+        /** Kinds muted together with their "all clear" follow-up. */
+        fun muteKey(kind: String) = when (kind) {
+            "wan_up" -> "wan_down"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"; else -> kind
+        }
+
+        fun start(context: Context) {
+            val p = Prefs(context)
+            if (p.configured && p.alertsOn)
+                ContextCompat.startForegroundService(context, Intent(context, GuardService::class.java))
+        }
+
+        fun stop(context: Context) = context.stopService(Intent(context, GuardService::class.java))
+    }
+}

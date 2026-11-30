@@ -1,0 +1,320 @@
+// Doorman devices: approval, pause and schedules, live speed, data use, Wake-on-LAN.
+//
+// Each device is a "device" section in /etc/config/doorman keyed by MAC:
+//   state      approved | blocked | pending
+//   name       friendly name set in the app
+//   paused     1 = no internet right now (manual pause)
+//   sched_from / sched_to  "HH:MM", sched_days "1234567" (1 = Monday):
+//              no internet during that window
+//
+// Firewall rules live in our own nft tables (inet doorman, bridge doorman):
+//   - unapproved MACs: counted, and dropped when protection is on
+//   - paused MACs (manual or scheduled): no internet
+//   - per-IP byte counters for live speed
+'use strict';
+
+let fs = require('fs');
+let core = require('doorman.core');
+
+const SEEN = core.RUN + '/seen.json';
+const NFT = core.RUN + '/rules.nft';
+const SPEED = core.RUN + '/speed.json';
+const PAUSED = core.RUN + '/paused';
+
+function norm_mac(m) {
+	m = lc(trim('' + (m ?? '')));
+	return match(m, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) ? m : null;
+}
+
+function sid(mac) { return 'm_' + replace(mac, /:/g, ''); }
+
+function load_seen() { return core.read_json(SEEN, {}); }
+
+function save_seen(s) {
+	core.ensure_dir(core.RUN);
+	core.write_json(SEEN, s);
+}
+
+function all() {
+	let c = core.cursor(), out = [];
+	c.foreach('doorman', 'device', (s) => {
+		push(out, {
+			mac: s.mac, name: s.name ?? '', hostname: s.hostname ?? '',
+			state: s.state ?? 'pending', first_seen: +(s.first_seen ?? 0),
+			paused: s.paused == '1',
+			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
+			limit: +(s.limit_mb ?? 0) > 0 ? { mb: +s.limit_mb, action: s.limit_action ?? 'alert' } : null,
+		});
+	});
+	return out;
+}
+
+// Is a schedule window active right now? Windows may cross midnight.
+function in_window(sch) {
+	if (!sch?.from || !sch?.to) return false;
+	let t = localtime();
+	let mins = t.hour * 60 + t.min;
+	let hm = (s) => { let p = split(s, ':'); return +p[0] * 60 + +p[1]; };
+	let a = hm(sch.from), b = hm(sch.to);
+	let wday = t.wday == 0 ? 7 : t.wday;          // 1 = Monday ... 7 = Sunday
+	let yday = wday == 1 ? 7 : wday - 1;
+	let days = sch.days ?? '1234567';
+	if (a <= b)
+		return index(days, '' + wday) >= 0 && mins >= a && mins < b;
+	// crosses midnight: evening part belongs to today, morning part to yesterday's window
+	return (index(days, '' + wday) >= 0 && mins >= a) || (index(days, '' + yday) >= 0 && mins < b);
+}
+
+function paused_now() {
+	return map(filter(all(), (d) => d.paused || in_window(d.schedule)), (d) => d.mac);
+}
+
+// Rebuild both nft tables from the config.
+function apply_rules() {
+	let st = core.settings();
+	let devs = all();
+	let ok = map(filter(devs, (d) => d.state == 'approved'), (d) => d.mac);
+	let pz = paused_now();
+	let el = (l) => length(l) ? sprintf('elements = { %s }', join(', ', l)) : '';
+	let verdict = st.enforce ? 'counter drop' : 'counter';
+	let lan = st.lan;
+	let rules = `
+table inet doorman {
+	set approved { type ether_addr; ${el(ok)} }
+	set paused { type ether_addr; ${el(pz)} }
+	set up4 { type ipv4_addr; size 1024; flags dynamic; counter; }
+	set down4 { type ipv4_addr; size 1024; flags dynamic; counter; }
+	chain check {
+		type filter hook forward priority filter - 5; policy accept;
+		iifname "${lan}" ether saddr != @approved ${verdict} comment "doorman: not approved"
+		iifname "${lan}" ether saddr @paused counter drop comment "doorman: paused"
+	}
+	chain acct {
+		type filter hook forward priority filter - 10; policy accept;
+		iifname "${lan}" update @up4 { ip saddr }
+		oifname "${lan}" update @down4 { ip daddr }
+	}
+}
+table bridge doorman {
+	set approved { type ether_addr; ${el(ok)} }
+	chain check {
+		type filter hook forward priority filter - 5; policy accept;
+		ether saddr != @approved ${verdict} comment "doorman: not approved"
+	}
+}
+`;
+	core.ensure_dir(core.RUN);
+	fs.writefile(NFT, rules);
+	fs.writefile(PAUSED, join(' ', sort(pz)));
+	system('nft delete table inet doorman 2>/dev/null; nft delete table bridge doorman 2>/dev/null');
+	return system('nft -f ' + NFT) == 0;
+}
+
+function remove_rules() {
+	system('nft delete table inet doorman 2>/dev/null; nft delete table bridge doorman 2>/dev/null');
+}
+
+// Called every loop: re-apply only when the set of paused devices changed.
+function refresh_pauses() {
+	let pz = join(' ', sort(paused_now()));
+	if (pz != trim(fs.readfile(PAUSED) ?? '')) {
+		apply_rules();
+		core.bump();
+	}
+}
+
+function seen(mac, ip, host, approve_new) {
+	mac = norm_mac(mac);
+	if (!mac) return null;
+	let s = load_seen();
+	s[mac] = { ip: ip || s[mac]?.ip || '', last: core.now(), host: host || s[mac]?.host || '' };
+	save_seen(s);
+
+	let c = core.cursor();
+	if (c.get('doorman', sid(mac))) {
+		if (host && !c.get('doorman', sid(mac), 'hostname')) {
+			c.set('doorman', sid(mac), 'hostname', host);
+			c.commit('doorman');
+		}
+		return 'known';
+	}
+	c.set('doorman', sid(mac), 'device');
+	c.set('doorman', sid(mac), 'mac', mac);
+	if (host) c.set('doorman', sid(mac), 'hostname', host);
+	c.set('doorman', sid(mac), 'state', approve_new ? 'approved' : 'pending');
+	c.set('doorman', sid(mac), 'first_seen', '' + core.now());
+	c.commit('doorman');
+	if (!approve_new) core.event('new_device', { mac, ip: ip ?? '', hostname: host ?? '' });
+	return approve_new ? 'approved' : 'pending';
+}
+
+// Devices present now: complete ARP entries on the LAN plus WiFi clients.
+function scan() {
+	let lan = core.settings().lan, found = {}, names = {};
+	for (let line in split(fs.readfile('/proc/net/arp') ?? '', '\n')) {
+		let f = split(trim(line), /\s+/);
+		if (length(f) >= 6 && f[5] == lan && f[2] == '0x2') found[lc(f[3])] = { ip: f[0] };
+	}
+	for (let line in split(fs.readfile('/tmp/dhcp.leases') ?? '', '\n')) {
+		let f = split(trim(line), ' ');
+		if (length(f) >= 4) names[lc(f[1])] = { host: f[3] != '*' ? f[3] : '', ip: f[2] };
+	}
+	for (let line in split(core.sh("for i in $(iwinfo 2>/dev/null | grep -oE '^[a-z0-9.-]+-ap[0-9]+|^wlan[0-9-]+'); do iwinfo $i assoclist; done"), '\n')) {
+		let m = match(line, /^([0-9A-Fa-f:]{17})\s/);
+		if (m) found[lc(m[1])] ??= { ip: '' };
+	}
+	for (let m in keys(found)) {
+		found[m].host = names[m]?.host ?? '';
+		if (!found[m].ip) found[m].ip = names[m]?.ip ?? '';
+	}
+	return found;
+}
+
+function list() {
+	let s = load_seen(), t = core.now(), out = [];
+	let pz = paused_now();
+	for (let d in all()) {
+		let v = s[d.mac] ?? {};
+		d.ip = v.ip ?? '';
+		d.last_seen = v.last ?? 0;
+		d.online = v.last ? (t - v.last) < 90 : false;
+		d.paused_now = d.mac in pz;
+		if (!d.hostname && v.host) d.hostname = v.host;
+		push(out, d);
+	}
+	return out;
+}
+
+function set_state(mac, state) {
+	mac = norm_mac(mac);
+	if (!mac || !(state in ['approved', 'blocked', 'pending'])) return { error: 'bad mac or state' };
+	let c = core.cursor();
+	if (!c.get('doorman', sid(mac))) return { error: 'unknown device' };
+	c.set('doorman', sid(mac), 'state', state);
+	c.commit('doorman');
+	core.event('device_' + state, { mac });
+	return apply_rules() ? { ok: true } : { error: 'firewall update failed' };
+}
+
+function set_fields(mac, f) {
+	mac = norm_mac(mac);
+	if (!mac) return { error: 'bad mac' };
+	let c = core.cursor();
+	if (!c.get('doorman', sid(mac))) return { error: 'unknown device' };
+	if ('name' in f) {
+		let n = substr(replace(trim('' + f.name), /[[:cntrl:]]/g, ''), 0, 40);
+		if (length(n)) c.set('doorman', sid(mac), 'name', n);
+		else c.delete('doorman', sid(mac), 'name');
+	}
+	if ('paused' in f) c.set('doorman', sid(mac), 'paused', f.paused ? '1' : '0');
+	if ('schedule' in f) {
+		let s = f.schedule;
+		let ok = (x) => match('' + x, /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+		if (s && ok(s.from) && ok(s.to)) {
+			c.set('doorman', sid(mac), 'sched_from', s.from);
+			c.set('doorman', sid(mac), 'sched_to', s.to);
+			c.set('doorman', sid(mac), 'sched_days', replace('' + (s.days ?? '1234567'), /[^1-7]/g, '') || '1234567');
+		} else {
+			for (let o in ['sched_from', 'sched_to', 'sched_days']) c.delete('doorman', sid(mac), o);
+		}
+	}
+	// Monthly data limit: { mb, action: "alert" | "pause" }, or null to remove.
+	if ('limit' in f) {
+		let l = f.limit;
+		let mb = l ? int(l.mb ?? 0) : 0;
+		if (mb > 0 && mb <= 10000000) {
+			c.set('doorman', sid(mac), 'limit_mb', '' + mb);
+			c.set('doorman', sid(mac), 'limit_action', l.action == 'pause' ? 'pause' : 'alert');
+		} else {
+			c.delete('doorman', sid(mac), 'limit_mb');
+			c.delete('doorman', sid(mac), 'limit_action');
+		}
+	}
+	c.commit('doorman');
+	core.bump();
+	apply_rules();
+	return { ok: true };
+}
+
+function forget(mac) {
+	mac = norm_mac(mac);
+	if (!mac) return { error: 'bad mac' };
+	let c = core.cursor();
+	if (!c.get('doorman', sid(mac))) return { error: 'unknown device' };
+	c.delete('doorman', sid(mac));
+	c.commit('doorman');
+	core.bump();
+	apply_rules();
+	return { ok: true };
+}
+
+function set_enforce(on) {
+	let c = core.cursor();
+	c.set('doorman', 'main', 'enforce', on ? '1' : '0');
+	c.commit('doorman');
+	core.event('protection', { on });
+	return apply_rules() ? { ok: true } : { error: 'firewall update failed' };
+}
+
+// Live speed per device: byte counters now vs the previous call.
+function speed() {
+	let read = (set) => {
+		let out = {};
+		// While the rules are being rebuilt the set may be missing; nft then
+		// prints an error instead of JSON.
+		let j = {};
+		try { j = json(core.sh('nft -j list set inet doorman ' + set + ' 2>/dev/null')) ?? {}; } catch (e) {}
+		for (let o in j.nftables ?? [])
+			for (let e in o.set?.elem ?? [])
+				if (e.elem?.val) out[e.elem.val] = e.elem.counter?.bytes ?? 0;
+		return out;
+	};
+	let cur = { t: core.mono(), up: read('up4'), down: read('down4') };
+	let prev = core.read_json(SPEED, null);
+	core.write_json(SPEED, cur);
+	let ipmac = {};
+	for (let line in split(fs.readfile('/proc/net/arp') ?? '', '\n')) {
+		let f = split(trim(line), /\s+/);
+		if (length(f) >= 4 && f[2] == '0x2') ipmac[f[0]] = lc(f[3]);
+	}
+	let dt = prev ? cur.t - prev.t : 0;
+	let res = {};
+	if (dt > 0.5 && dt < 120) {
+		for (let ip in keys(cur.down)) {
+			let mac = ipmac[ip];
+			if (!mac) continue;
+			let d = cur.down[ip] - (prev.down[ip] ?? cur.down[ip]);
+			let u = (cur.up[ip] ?? 0) - (prev.up[ip] ?? cur.up[ip] ?? 0);
+			res[mac] = { down: d > 0 ? int(d * 8 / dt) : 0, up: u > 0 ? int(u * 8 / dt) : 0 };
+		}
+	}
+	return { interval: dt, bps: res };
+}
+
+// Data used per device (from nlbwmon, if installed), in bytes.
+function usage() {
+	if (!fs.stat('/usr/sbin/nlbw')) return { available: false, small: core.small() };
+	let j = core.parse_json(core.sh('nlbw -c json -g mac'), {});
+	let out = {};
+	let cols = j.columns ?? [];
+	let im = index(cols, 'mac'), ir = index(cols, 'rx_bytes'), it = index(cols, 'tx_bytes');
+	for (let row in j.data ?? [])
+		if (im >= 0) out[lc(row[im])] = { down: row[ir] ?? 0, up: row[it] ?? 0 };
+	return { available: true, period: 'current nlbwmon period', bytes: out };
+}
+
+function wake(mac) {
+	mac = norm_mac(mac);
+	if (!mac) return { error: 'bad mac' };
+	let lan = core.settings().lan;
+	if (fs.stat('/usr/bin/etherwake')) system(sprintf('etherwake -b -i %s %s', lan, mac));
+	else if (fs.stat('/usr/bin/wakeonlan')) system('wakeonlan ' + mac);
+	else return { error: 'install etherwake', install: 'etherwake' };
+	core.event('wake', { mac });
+	return { ok: true };
+}
+
+return {
+	norm_mac, all, list, scan, seen, set_state, set_fields, forget, set_enforce,
+	apply_rules, remove_rules, refresh_pauses, speed, usage, wake,
+};

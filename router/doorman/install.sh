@@ -1,0 +1,40 @@
+#!/bin/sh
+# Installs (or updates) Doorman on an OpenWrt router from this folder:
+#   sh install.sh
+# Checks the router first (doorman doctor) and stops if something needed is
+# missing. Safe to run again: keeps the device list and the API token.
+# Protection (holding new devices) starts OFF; turn on with: doorman enforce on
+# Remove with: sh /usr/share/doorman/uninstall.sh
+set -e
+cd "$(dirname "$0")"
+
+if ! command -v ucode >/dev/null 2>&1; then
+	echo "This router has no ucode. Doorman needs OpenWrt 22.03 or newer."
+	exit 1
+fi
+
+# --- Check the router first -------------------------------------------------
+lib=/tmp/doorman-check
+rm -rf $lib && mkdir -p $lib/doorman && cp doctor.uc $lib/doorman/
+if ! ucode -L "$lib/*.uc" -e 'exit(require("doorman.doctor").main([]) ? 0 : 1)'; then
+	rm -rf $lib
+	echo "Fix the problems marked with a cross, then run install.sh again."
+	exit 1
+fi
+rm -rf $lib
+
+# --- Copy the files ------------------------------------------------------------
+put() { cp "$1" "$3" && chmod "$2" "$3"; }
+
+mkdir -p /usr/share/ucode/doorman /www-doorman/cgi-bin /usr/share/doorman
+for m in core devices wifi lan system diag health doctor bloat users audit alerts terminal adguard rgb pkgs limits game wifidoc sched; do
+	put "$m.uc" 0644 "/usr/share/ucode/doorman/$m.uc"
+done
+put doorman 0755 /usr/bin/doorman
+put doorman.init 0755 /etc/init.d/doorman
+put api 0755 /www-doorman/cgi-bin/api
+put 90-doorman.hotplug 0644 /etc/hotplug.d/iface/90-doorman
+put setup.sh 0755 /usr/share/doorman/setup.sh
+put uninstall.sh 0755 /usr/share/doorman/uninstall.sh
+
+sh /usr/share/doorman/setup.sh

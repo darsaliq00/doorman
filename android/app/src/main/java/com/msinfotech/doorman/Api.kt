@@ -1,0 +1,204 @@
+package com.msinfotech.doorman
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import tsbridge.Tsbridge
+import java.net.URLEncoder
+
+data class Schedule(val from: String, val to: String, val days: String)
+
+data class Device(
+    val mac: String,
+    val name: String,
+    val hostname: String,
+    val state: String,
+    val ip: String,
+    val online: Boolean,
+    val lastSeen: Long,
+    val firstSeen: Long,
+    val paused: Boolean = false,
+    val pausedNow: Boolean = false,
+    val schedule: Schedule? = null,
+    val limitMb: Long = 0,
+    val limitAction: String = "alert",
+) {
+    val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
+}
+
+data class Snapshot(val enforce: Boolean, val seq: Long, val devices: List<Device>)
+
+data class Rate(val down: Long, val up: Long)
+
+/**
+ * Talks to the router's Doorman agent over the built-in tailnet.
+ * Reads are GET, changes are POST with a JSON body. Changes that could cut
+ * the router off come back with "confirm_within"; [change] confirms them
+ * once the router still answers, otherwise the router undoes them itself.
+ */
+class Api(private val context: Context, private val routerId: String? = null) {
+    /** The router this talks to: the one given, or the one picked in the app. */
+    // Read on every request, so edited settings (address, token, direct) apply at once.
+    private val router: Router? get() = Prefs(context).router(routerId)
+
+    private fun token() = router?.token ?: ""
+
+    /** Reached over the phone's own network, not the built-in Tailscale. */
+    val direct: Boolean get() = router?.direct == true
+
+    suspend fun get(action: String, query: String = ""): JSONObject {
+        val body = send("GET", url(action, query), null)
+        return JSONObject(body)
+    }
+
+    suspend fun post(action: String, body: JSONObject = JSONObject()): JSONObject {
+        val out = send("POST", url(action, ""), body.toString())
+        val o = JSONObject(out)
+        if (o.has("error")) throw IllegalStateException(o.getString("error"))
+        return o
+    }
+
+    /** A settings change with automatic undo: confirm it once the router still answers. */
+    suspend fun change(action: String, body: JSONObject): JSONObject {
+        val r = post(action, body)
+        if (r.has("confirm_within")) {
+            delay(4000)
+            var lastError: Exception? = null
+            repeat(6) {
+                try {
+                    get("info")
+                    post("confirm")
+                    return r
+                } catch (e: Exception) {
+                    lastError = e
+                    delay(4000)
+                }
+            }
+            throw IllegalStateException("Router stopped answering; it will undo the change by itself. (${lastError?.message})")
+        }
+        return r
+    }
+
+    private suspend fun send(method: String, url: String, body: String?): String {
+        if (!direct) {
+            Tailnet.ensureUp(context)
+            return withContext(Dispatchers.IO) {
+                if (body == null) Tsbridge.request(method, url, token())
+                else Tsbridge.requestBody(method, url, token(), body)
+            }
+        }
+        // Direct: plain HTTP over whatever network the phone has (its own
+        // Tailscale or VPN app, or home WiFi). Long-poll "wait" needs ~30 s.
+        return withContext(Dispatchers.IO) {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            try {
+                c.requestMethod = method
+                c.connectTimeout = 10_000
+                c.readTimeout = 60_000
+                c.setRequestProperty("Authorization", "Bearer " + token())
+                if (body != null) {
+                    c.doOutput = true
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.outputStream.use { it.write(body.toByteArray()) }
+                }
+                val code = c.responseCode
+                val stream = if (code >= 400) c.errorStream else c.inputStream
+                val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (text.isBlank()) throw IllegalStateException("router answered HTTP $code")
+                text
+            } catch (e: java.io.IOException) {
+                throw IllegalStateException("can't reach the router at ${router?.url}. Is your Tailscale/VPN on? (${e.message})")
+            } finally {
+                c.disconnect()
+            }
+        }
+    }
+
+    private fun url(action: String, query: String) =
+        "${router?.url ?: Prefs.DEFAULT_URL}/cgi-bin/api?a=$action" + if (query.isNotEmpty()) "&$query" else ""
+
+    // --- Devices ---
+
+    suspend fun list(): Snapshot {
+        val o = get("list")
+        val arr = o.getJSONArray("devices")
+        val devices = (0 until arr.length()).map { i ->
+            val d = arr.getJSONObject(i)
+            val s = d.optJSONObject("schedule")
+            Device(
+                mac = d.getString("mac"),
+                name = d.optString("name"),
+                hostname = d.optString("hostname"),
+                state = d.optString("state", "pending"),
+                ip = d.optString("ip"),
+                online = d.optBoolean("online"),
+                lastSeen = d.optLong("last_seen"),
+                firstSeen = d.optLong("first_seen"),
+                paused = d.optBoolean("paused"),
+                pausedNow = d.optBoolean("paused_now"),
+                schedule = s?.let { Schedule(it.optString("from"), it.optString("to"), it.optString("days", "1234567")) },
+                limitMb = d.optJSONObject("limit")?.optLong("mb") ?: 0,
+                limitAction = d.optJSONObject("limit")?.optString("action", "alert") ?: "alert",
+            )
+        }
+        return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices)
+    }
+
+    suspend fun speed(): Map<String, Rate> {
+        val bps = get("speed").optJSONObject("bps") ?: return emptyMap()
+        return bps.keys().asSequence().associateWith { k ->
+            val r = bps.getJSONObject(k)
+            Rate(r.optLong("down"), r.optLong("up"))
+        }
+    }
+
+    suspend fun usage(): Map<String, Rate> {
+        val b = get("usage").optJSONObject("bytes") ?: return emptyMap()
+        return b.keys().asSequence().associateWith { k ->
+            val r = b.getJSONObject(k)
+            Rate(r.optLong("down"), r.optLong("up"))
+        }
+    }
+
+    suspend fun waitFor(since: Long): Long = get("wait", "since=$since").optLong("seq")
+    suspend fun events(since: Long): JSONObject = get("events", "since=$since")
+
+    suspend fun approve(mac: String) = post("approve", JSONObject().put("mac", mac))
+    suspend fun block(mac: String) = post("block", JSONObject().put("mac", mac))
+    suspend fun forget(mac: String) = post("forget", JSONObject().put("mac", mac))
+    suspend fun rename(mac: String, name: String) = post("rename", JSONObject().put("mac", mac).put("name", name))
+    suspend fun setPaused(mac: String, on: Boolean) = post("device_set", JSONObject().put("mac", mac).put("paused", on))
+    suspend fun setSchedule(mac: String, s: Schedule?) = post("device_set", JSONObject().put("mac", mac).put("schedule",
+        s?.let { JSONObject().put("from", it.from).put("to", it.to).put("days", it.days) } ?: JSONObject.NULL))
+    suspend fun wake(mac: String) = post("wake", JSONObject().put("mac", mac))
+    suspend fun setEnforce(on: Boolean) { post("enforce", JSONObject().put("on", on)) }
+
+    fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+}
+
+fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
+
+fun formatBits(bps: Long): String = when {
+    bps >= 1_000_000 -> "%.1f Mbps".format(bps / 1_000_000.0)
+    bps >= 1_000 -> "%.0f kbps".format(bps / 1_000.0)
+    else -> "$bps bps"
+}
+
+fun formatBytes(b: Long): String = when {
+    b >= 1L shl 30 -> "%.1f GB".format(b / (1L shl 30).toDouble())
+    b >= 1L shl 20 -> "%.0f MB".format(b / (1L shl 20).toDouble())
+    b >= 1L shl 10 -> "%.0f KB".format(b / 1024.0)
+    else -> "$b B"
+}
+
+fun formatDuration(seconds: Long): String {
+    val d = seconds / 86400; val h = seconds % 86400 / 3600; val m = seconds % 3600 / 60
+    return when {
+        d > 0 -> "${d}d ${h}h"
+        h > 0 -> "${h}h ${m}m"
+        else -> "${m}m"
+    }
+}

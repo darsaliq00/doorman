@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Built-in Tailscale: plain HTTP only goes to the app's own local proxy
+     (127.0.0.1); its traffic to the router travels inside the encrypted
+     tailnet. Direct connection: the router's API is plain HTTP on the
+     phone's own Tailscale/VPN (encrypted by it) or the home network. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

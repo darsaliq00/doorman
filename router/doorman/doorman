@@ -1,0 +1,173 @@
+#!/usr/bin/ucode
+// doorman: router-side agent for the Doorman app.
+//
+//   doorman list                       devices (JSON)
+//   doorman approve|block MAC          allow or cut off a device
+//   doorman pause|resume MAC           stop / restore a device's internet
+//   doorman rename MAC "name"
+//   doorman forget MAC                 remove (shows as new next time)
+//   doorman enforce on|off             protection: hold new devices
+//   doorman import                     approve every device known right now
+//   doorman pair                       show what the app needs to connect
+//   doorman info                       router status (JSON)
+//   doorman apply                      rebuild firewall rules
+//   doorman revert                     undo the last unconfirmed change
+//   doorman doctor [--json|--report]   can this router run Doorman? what to fix
+//   doorman small on|off|auto          small-router mode (less RAM and flash)
+//   doorman bufferbloat                test latency under load, grade A-F
+//   doorman users [add NAME admin|viewer | del ID]   who may use the app
+//   doorman log [N]                    activity log (who changed what)
+//   doorman undo ID                    undo a change from the log
+//   doorman watch | health             service loops (run by /etc/init.d/doorman)
+
+'use strict';
+
+let fs = require('fs');
+let core = require('doorman.core');
+let dev = require('doorman.devices');
+
+const a = ARGV;
+function out(v) { print(sprintf('%.J\n', v)); }
+function done(r) { if (r?.error) { warn(r.error + '\n'); exit(1); } exit(0); }
+
+switch (a[0]) {
+case 'list':
+	out({ enforce: core.settings().enforce, seq: core.seq(), devices: dev.list() });
+	break;
+case 'approve': done(dev.set_state(a[1], 'approved'));
+case 'block':   done(dev.set_state(a[1], 'blocked'));
+case 'pause':   done(dev.set_fields(a[1], { paused: true }));
+case 'resume':  done(dev.set_fields(a[1], { paused: false }));
+case 'rename':  done(dev.set_fields(a[1], { name: a[2] ?? '' }));
+case 'forget':  done(dev.forget(a[1]));
+case 'enforce': done(dev.set_enforce(a[1] == 'on'));
+case 'apply':   exit(dev.apply_rules() ? 0 : 1);
+case 'revert':  exit(core.revert() ? 0 : 1);
+case 'info':    out(require('doorman.system').info()); break;
+case 'doctor':  exit(require('doorman.doctor').main(slice(a, 1)) ? 0 : 1);
+case 'bufferbloat': {
+	let r = require('doorman.bloat').test(a[1] == '--force');
+	if (r.error) { warn(r.error + '\n'); exit(1); }
+	out(r);
+	break;
+}
+case 'small': {
+	if (!(a[1] in ['on', 'off', 'auto'])) { warn('usage: doorman small on|off|auto\n'); exit(1); }
+	let c = core.cursor();
+	if (a[1] == 'auto') c.delete('doorman', 'main', 'small');
+	else c.set('doorman', 'main', 'small', a[1] == 'on' ? '1' : '0');
+	c.commit('doorman');
+	let on = require('doorman.doctor').small_mode().on;
+	if (c.get('uhttpd', 'doorman')) {
+		c.set('uhttpd', 'doorman', 'max_requests', on ? '4' : '12');
+		c.commit('uhttpd');
+		system('/etc/init.d/uhttpd reload');
+	}
+	system('/etc/init.d/doorman restart');
+	print(sprintf('small-router mode: %s\n', on ? 'ON' : 'off'));
+	exit(0);
+}
+
+case 'import': {
+	// Everything present now, plus every device with a DHCP lease or a fixed
+	// address, so devices that happen to be off are not treated as new.
+	let n = 0;
+	for (let mac, v in dev.scan()) if (dev.seen(mac, v.ip, v.host, true) == 'approved') n++;
+	for (let line in split(fs.readfile('/tmp/dhcp.leases') ?? '', '\n')) {
+		let f = split(trim(line), ' ');
+		if (length(f) >= 4 && dev.seen(f[1], f[2], f[3] != '*' ? f[3] : '', true) == 'approved') n++;
+	}
+	core.cursor().foreach('dhcp', 'host', (s) => {
+		for (let m in (type(s.mac) == 'array' ? s.mac : split(s.mac ?? '', ' ')))
+			if (dev.seen(m, s.ip ?? '', s.name ?? '', true) == 'approved') n++;
+	});
+	dev.apply_rules();
+	print(`approved ${n} devices\n`);
+	break;
+}
+
+case 'pair': {
+	let ip = trim(core.sh('tailscale ip -4 2>/dev/null | head -1'));
+	// Step 1: the router itself must be signed in to Tailscale.
+	if (!match(ip, /^100\./)) {
+		if (!fs.stat('/usr/sbin/tailscale') && !fs.stat('/usr/bin/tailscale')) {
+			print('\nTailscale is not installed. Install it, then run doorman pair again:\n  ' +
+				(fs.stat('/usr/bin/apk') ? 'apk update && apk add tailscale' : 'opkg update && opkg install tailscale') + '\n\n');
+			exit(1);
+		}
+		system('/etc/init.d/tailscale enable >/dev/null 2>&1; /etc/init.d/tailscale start >/dev/null 2>&1; sleep 2');
+		print('\nStep 1 of 2: sign the router in to Tailscale.\n' +
+			'Scan this with your phone (or open the link), log in with Google, Microsoft, Apple or GitHub.\n' +
+			'Use the same account you will use in the Doorman app.\n\n');
+		// Prints the login link as a QR and waits until the login is done.
+		if (system('tailscale up --qr --accept-dns=false') != 0) {
+			print('\nTailscale login did not finish. Run doorman pair again to retry.\n');
+			exit(1);
+		}
+		for (let i = 0; i < 20 && !match(ip, /^100\./); i++) {
+			system('sleep 1');
+			ip = trim(core.sh('tailscale ip -4 2>/dev/null | head -1'));
+		}
+		print('\nRouter signed in to Tailscale (' + ip + ').\n\nStep 2 of 2:');
+	}
+	let token = core.settings().token;
+	let url = require('doorman.users').pair_url(token);
+	print('\nIn the Doorman app: Set up, then Scan QR code (or type these in):\n\n');
+	print(`  Router address: http://${ip || '<tailscale ip>'}:8099\n  Token:          ${token}\n\n`);
+	if (fs.stat('/usr/bin/qrencode')) system('qrencode -t ANSIUTF8 ' + core.shq(url));
+	else print('  (install qrencode to show a QR code here: apk add qrencode / opkg install qrencode)\n');
+	print('\n');
+	break;
+}
+
+case 'users': {
+	let users = require('doorman.users');
+	if (a[1] == 'add') {
+		let r = users.add(a[2], a[3] ?? 'viewer');
+		if (r.error) { warn(r.error + '\n'); exit(1); }
+		print(sprintf('Added %s (%s). In their Doorman app: Add router, then scan this:\n\n', r.name, r.role));
+		if (fs.stat('/usr/bin/qrencode')) system('qrencode -t ANSIUTF8 ' + core.shq(r.pair_url));
+		else print(r.pair_url + '\n');
+		exit(0);
+	}
+	if (a[1] == 'del') done(users.del(a[2]));
+	for (let u in users.list()) print(sprintf('%-12s %-8s %s\n', u.id, u.role, u.name));
+	print('\nadd someone: doorman users add NAME admin|viewer   remove: doorman users del ID\n');
+	break;
+}
+case 'log':
+	for (let e in reverse(require('doorman.audit').list(+(a[1] ?? 30)).entries))
+		print(sprintf('%s  %-10s %s%s\n', trim(core.sh('date -d @' + e.time + ' "+%F %T"')), e.who, e.text, e.undone ? '  (undone)' : (e.can_undo ? '  [undo: doorman undo ' + e.id + ']' : '')));
+	break;
+case 'undo': {
+	let r = require('doorman.audit').undo(a[1], { id: 'owner', name: 'Owner (command line)', role: 'owner' });
+	if (r.error) { warn(r.error + '\n'); exit(1); }
+	core.confirm();
+	print('undone\n');
+	break;
+}
+
+case 'schedule-run': done(require('doorman.sched').run(a[1]));
+
+case 'watch':
+	dev.apply_rules();
+	core.event('boot', {});
+	let wifi = require('doorman.wifi');
+	let alerts = require('doorman.alerts');
+	alerts.boot_check();
+	require('doorman.rgb').reapply();       // a fixed light colour survives restarts
+	while (true) {
+		for (let mac, v in dev.scan()) dev.seen(mac, v.ip, v.host, false);
+		dev.refresh_pauses();
+		wifi.guest_timer();
+		alerts.check();
+		system(core.small() ? 'sleep 20' : 'sleep 10');
+	}
+
+case 'health':
+	require('doorman.health').run();
+
+default:
+	print('usage: doorman list|approve|block|pause|resume|rename|forget|enforce|import|pair|info|apply|revert|doctor|small|bufferbloat|users|log|undo\n');
+	exit(1);
+}

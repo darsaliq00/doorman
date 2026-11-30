@@ -1,0 +1,396 @@
+package com.msinfotech.doorman
+
+import android.content.Intent
+import android.util.Base64
+import android.widget.LinearLayout
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.json.JSONObject
+
+/** Router-wide settings and tools (the TR-069 side): LAN, ports, lights, firmware, backup, diagnostics. */
+class RouterPage(a: MainActivity) : Page(a) {
+    private var lan: JSONObject? = null
+    private var leds: JSONObject? = null
+    private var firmware: JSONObject? = null
+    private var bloat: JSONObject? = null
+    private var adguard: JSONObject? = null
+    private var bloatHistory: List<JSONObject> = emptyList()
+
+    override suspend fun load() {
+        lan = a.api.get("lan")
+        leds = a.api.get("leds")
+        bloat = try { a.api.get("bloat") } catch (e: Exception) { null }
+        bloatHistory = try { a.api.get("bloat_history").optJSONArray("tests")?.objects().orEmpty() } catch (e: Exception) { emptyList() }
+        adguard = try { a.api.get("adguard").takeIf { !it.has("error") || it.has("installed") } } catch (e: Exception) { null }
+    }
+
+    override fun render(root: LinearLayout) {
+        errorCard(root)
+        val l = lan ?: run { root.card { row("Loading router settings…") }; return }
+        val dhcp = l.optJSONObject("dhcp") ?: JSONObject()
+
+        // LAN
+        root.sectionTitle("Home network")
+        root.card {
+            row("Router address", "${l.optString("ipaddr")} / ${l.optString("netmask")}") {
+                a.formDialog("Router address", listOf(Triple("Address", l.optString("ipaddr"), IP)),
+                    message = "Devices get new addresses after this. If the router can't be reached afterwards, it undoes the change by itself within 90 seconds.") { (ip) ->
+                    a.act("Address changed") { a.api.change("lan_set", JSONObject().put("ipaddr", ip)) }
+                }
+            }
+            val base = l.optString("ipaddr").substringBeforeLast('.')
+            row("Addresses given out", "$base.${dhcp.optInt("start")} – $base.${dhcp.optInt("start") + dhcp.optInt("limit") - 1} · lease ${dhcp.optString("leasetime")}") {
+                a.formDialog("Address range", listOf(
+                    Triple("First (last number)", "${dhcp.optInt("start")}", NUMBER),
+                    Triple("How many", "${dhcp.optInt("limit")}", NUMBER),
+                    Triple("Lease time (e.g. 12h)", dhcp.optString("leasetime"), TEXT))) { (s, n, t) ->
+                    a.act("Saved") { a.api.change("lan_set", JSONObject().put("start", s.toInt()).put("limit", n.toInt()).put("leasetime", t)) }
+                }
+            }
+        }
+
+        // Fixed addresses
+        root.sectionTitle("Fixed addresses")
+        root.card {
+            val fixed = l.optJSONArray("fixed")?.objects().orEmpty()
+            if (fixed.isEmpty()) note("Devices that always get the same address. Add one from a device's menu in the Devices tab.")
+            fixed.forEach { f ->
+                row(f.optString("name").ifEmpty { f.optString("mac") }, "${f.optString("ip")} · ${f.optString("mac")}") {
+                    a.confirm("Remove fixed address?", "${f.optString("name")} gets a normal address next time.", "Remove") {
+                        a.act("Removed") { a.api.post("fixed_del", JSONObject().put("id", f.optString("id"))) }
+                    }
+                }
+            }
+        }
+
+        // Port forwarding
+        root.sectionTitle("Port forwarding")
+        root.card {
+            val fw = l.optJSONArray("forwards")?.objects().orEmpty()
+            if (fw.isEmpty()) note("Open a port from the internet to a device at home (game servers, cameras…).")
+            fw.forEach { f ->
+                switchRow("${f.optString("name")}", "${f.optString("proto")} ${f.optString("ext_port")} → ${f.optString("ip")}:${f.optString("port")}",
+                    f.optBoolean("enabled")) { on ->
+                    a.act("Saved") { a.api.post("forward_set", JSONObject().put("id", f.optString("id")).put("enabled", on)) }
+                }
+            }
+            buttons("Add port forward" to { addForward() }, *(if (fw.isNotEmpty()) arrayOf<Pair<String, () -> Unit>>("Remove…" to { removeForward(fw) }) else arrayOf()))
+        }
+
+        // Lights
+        root.sectionTitle("Lights")
+        root.card {
+            val list = leds?.optJSONArray("leds")?.objects().orEmpty()
+            buttons("All lights on" to { a.act("Lights on") { a.api.post("lights", JSONObject().put("on", true)) } },
+                    "All lights off" to { a.act("Lights off") { a.api.post("lights", JSONObject().put("on", false)) } })
+            // Colour lights (red + green + blue LEDs of one light) get a colour picker.
+            val rgb = leds?.optJSONObject("rgb")
+            val groups = rgb?.optJSONArray("groups")?.objects().orEmpty()
+            val inGroups = groups.flatMap { g -> listOf("red", "green", "blue").map { "$it:${g.optString("name")}" } }.toSet()
+            groups.forEach { g ->
+                val mode = g.optString("mode")
+                val now = if (mode == "auto") "Automatic (showing ${g.optString("showing")})"
+                          else mode.replaceFirstChar { it.uppercase() } + if (g.optBoolean("blink")) ", blinking" else ""
+                row("${prettyLed(g.optString("name")).removeSuffix(" light")} light colour", now) { pickColor(g, rgb) }
+            }
+            list.filter { !it.optBoolean("port") && it.optString("name") !in inGroups }.forEach { led ->
+                val name = led.optString("name")
+                switchRow(prettyLed(name), "Now: ${led.optString("trigger")}", led.optInt("brightness") > 0) { on ->
+                    a.act { a.api.post("led_set", JSONObject().put("name", name).put("brightness", if (on) led.optInt("max", 1) else 0)) }
+                }
+            }
+            val ports = list.filter { it.optBoolean("port") }
+            if (ports.isNotEmpty()) buttons("Port lights on" to { a.act("Port lights on") { a.api.post("port_lights", JSONObject().put("on", true)) } },
+                                            "Port lights off" to { a.act("Port lights off") { a.api.post("port_lights", JSONObject().put("on", false)) } })
+            else note("This router's Ethernet port lights are wired to the switch chip and can't be switched by software.")
+        }
+
+        // Firmware
+        root.sectionTitle("Firmware")
+        root.card {
+            val f = firmware
+            if (f == null) row("Check for updates", "Upgrades keep your settings and packages (owut)") { checkFirmware() }
+            else if (!f.optBoolean("available")) row("Upgrade tool missing", "Install owut to check and upgrade") {
+                a.act("owut installed") { a.api.post("install", JSONObject().put("package", "owut")) }
+            } else {
+                row(if (f.optBoolean("up_to_date")) "Up to date" else "Update available",
+                    "Installed ${f.optString("current")}" + (if (f.optString("latest").isNotEmpty()) " · latest ${f.optString("latest")}" else ""))
+                if (!f.optBoolean("up_to_date")) buttons("Upgrade now" to {
+                    a.confirm("Upgrade firmware?", "The router builds and installs the new version, keeping settings and packages, then reboots. This takes several minutes. Don't unplug it.", "Upgrade") {
+                        a.act("Upgrade started") { a.api.post("firmware_upgrade") }
+                    }
+                })
+                buttons("Check again" to { checkFirmware() }, "Upgrade log" to { showLog() }, outlined = true)
+            }
+        }
+
+        // Backup
+        root.sectionTitle("Backup")
+        root.card {
+            row("Save settings to this phone", "All router settings in one file") { backup() }
+            row("Restore settings from a file", "The router restarts afterwards") { restore() }
+        }
+
+        // Diagnostics
+        root.sectionTitle("Diagnostics (run on the router)")
+        root.card {
+            row("Ping", "Is a site or device answering?") {
+                a.formDialog("Ping from router", listOf(Triple("Address or name", "1.1.1.1", TEXT)), ok = "Ping") { (h) ->
+                    a.act { val r = a.api.post("ping", JSONObject().put("host", h).put("count", 10)); result("Ping $h", r.optString("output")) }
+                }
+            }
+            row("Traceroute", "Where along the way do packets get lost?") {
+                a.formDialog("Traceroute from router", listOf(Triple("Address or name", "8.8.8.8", TEXT)), ok = "Run") { (h) ->
+                    a.toast("Running traceroute…")
+                    a.act { val r = a.api.post("traceroute", JSONObject().put("host", h)); result("Traceroute $h", r.optString("output")) }
+                }
+            }
+            row("Speed test", "Measured on the router itself") {
+                a.toast("Speed test running (about 30 s)…")
+                a.act {
+                    val r = a.api.post("speedtest")
+                    result("Speed test", "Download ${formatBits(r.optLong("down_bps"))}\nUpload " +
+                        (if (r.isNull("up_bps")) "(install curl from the Home tab to test upload)" else formatBits(r.optLong("up_bps"))) +
+                        "\nPing ${r.optDouble("ping_ms")} ms, loss ${r.optInt("loss")}%")
+                }
+            }
+        }
+
+        // Bufferbloat auto-SQM is Pro; ad blocking is free.
+        if (a.pro) bloatCard(root)
+        else {
+            root.sectionTitle("Lag under load (bufferbloat)")
+            root.card { proLock(a, Pro.Feature.BUFFERBLOAT, "Test lag under load and auto-tune SQM") }
+        }
+        AdGuard.card(a, root, adguard)
+
+        root.sectionTitle("More")
+        root.card {
+            if (a.role == "owner") row("People", "Who can use the app on this router: invite as Admin or Viewer") { Manage.people(a) }
+            row("Schedules", "Weekly restart, guest WiFi off at night, lag test…") { Schedules.open(a) }
+            row("Activity log", "Who changed what and when" + if (a.role != "viewer") ", with undo" else "") { Manage.activity(a) }
+            row("Background alerts", if (Prefs(a).alertsOn) "On: instant alerts" else "Off: checks only when you open the app (saves battery)") { a.backgroundAlerts() }
+            row("Alerts", "Which router alerts this phone shows") { Manage.alerts(a) }
+            row("Routers", "Switch between routers, or add one") { Routers.pick(a) }
+            row("Router check", "Can this router run every Doorman feature? What to fix") { doctor() }
+            if (a.role != "viewer" && a.pro) row("Terminal", "A command line on the router (root). Careful: no undo here") {
+                a.startActivity(Intent(a, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
+            } else if (a.role != "viewer") proLock(a, Pro.Feature.TERMINAL, "A root shell on the router")
+            if (a.role != "viewer" && a.pro) row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {
+                a.startActivity(Intent(a, RouterActivity::class.java))
+            } else if (a.role != "viewer") proLock(a, Pro.Feature.LUCI, "The full OpenWrt web interface, in the app")
+            row("App settings", "This router's address and token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
+            row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }
+        }
+    }
+
+    // --- Bufferbloat (lag when the line is busy) and SQM ---
+
+    private fun bloatCard(root: LinearLayout) {
+        val b = bloat ?: return
+        val sqm = b.optJSONObject("sqm") ?: JSONObject()
+        root.sectionTitle("Lag under load (bufferbloat)")
+        root.card {
+            if (b.optBoolean("none")) {
+                note("When someone downloads or uploads, games and calls can start lagging. " +
+                    "This test pings while loading your line and grades the extra delay from A+ to F.")
+            } else {
+                val down = b.optJSONObject("down")
+                val up = b.optJSONObject("up")
+                row("Grade ${b.optString("grade")}", gradeText(b.optString("grade")))
+                row("Idle ping", "%.0f ms".format(b.optDouble("idle_ms")))
+                if (down != null) row("While downloading", loadText(down))
+                if (up != null) row("While uploading", loadText(up))
+                else if (b.optString("upload_needs") == "curl") row("Upload test needs curl", "Tap to install it on the router") {
+                    a.act("curl installed") { a.api.post("install", JSONObject().put("package", "curl")) }
+                }
+                b.optString("note").takeIf { it.isNotEmpty() && it != "null" }?.let { note(it) }
+            }
+            if (bloatHistory.size >= 2) {
+                row("History", BloatHistoryGraph.summary(bloatHistory) + " · taller = more lag")
+                addView(BloatHistoryGraph(context, bloatHistory), LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, a.dp(56)).apply { setMargins(a.dp(18), 0, a.dp(18), a.dp(8)) })
+                note("Tip: Router → Schedules → \"Run the lag test\" every week builds this up by itself.")
+            }
+
+            // SQM status and the suggested fix
+            when {
+                !sqm.optBoolean("installed", true) ->
+                    row("SQM not installed", "SQM (cake) is the fix for bufferbloat. Tap to install sqm-scripts") {
+                        a.confirm("Install SQM?", "Installs sqm-scripts on the router. Nothing changes until you turn it on.", "Install") {
+                            a.act("SQM installed") { a.api.post("install", JSONObject().put("package", "sqm-scripts")) }
+                        }
+                    }
+                sqm.optBoolean("configured") ->
+                    switchRow("SQM (smart queue)", "${sqm.optString("interface")} · down ${kbit(sqm.optLong("download"))} · up ${kbit(sqm.optLong("upload"))}",
+                        sqm.optBoolean("enabled")) { on ->
+                        a.act(if (on) "SQM on" else "SQM off") { a.api.change("sqm_set", JSONObject().put("enabled", on)) }
+                    }
+                else -> row("SQM is off", "Not set up yet")
+            }
+            b.optJSONObject("suggest")?.let { s ->
+                val d = s.optLong("download"); val u = s.optLong("upload")
+                note(s.optString("why"))
+                buttons("Set SQM to ${kbit(d)} / ${if (u > 0) kbit(u) else "same up"}" to {
+                    a.confirm("Turn on SQM?", "Limits the line to ${kbit(d)} down" + (if (u > 0) " and ${kbit(u)} up" else "") +
+                        ", a little below its speed, so the router controls the queue instead of the modem. " +
+                        "If the router stops answering, it undoes this within 90 seconds.", "Apply") {
+                        val body = JSONObject().put("download", d)
+                        if (u > 0) body.put("upload", u)
+                        a.act("SQM set. Run the test again to check.") { a.api.change("sqm_set", body) }
+                    }
+                })
+            }
+            if (sqm.optBoolean("configured")) row("Change SQM speeds", "In kbit/s, about 90% of your line speed") { editSqm(sqm) }
+            b.optString("autorate_tip").takeIf { it.isNotEmpty() && it != "null" }?.let { note(it) }
+
+            buttons((if (b.optBoolean("none")) "Run test" else "Test again") to { runBloat() })
+        }
+    }
+
+    private fun runBloat() {
+        a.confirm("Test lag under load?", "Your internet is fully used for about 30 seconds (download, then upload). " +
+            "Others at home may notice a short slowdown.", "Start") {
+            a.toast("Testing… about 30 seconds")
+            a.act {
+                bloat = try { a.api.post("bloat_test") } catch (e: Exception) {
+                    if (e.message?.contains("small-router") == true) {
+                        result("Test is off on this router", "${e.message}\n\nThis router is in small-router mode, so its CPU can't load the line fully and the result would be wrong.")
+                        return@act
+                    }
+                    throw e
+                }
+            }
+        }
+    }
+
+    private fun editSqm(sqm: JSONObject) {
+        a.formDialog("SQM speeds (kbit/s)", listOf(
+            Triple("Download", "${sqm.optLong("download")}", NUMBER),
+            Triple("Upload", "${sqm.optLong("upload")}", NUMBER)),
+            message = "Set both to about 90% of what a speed test shows without SQM. Lower = less lag, but less speed.") { (d, u) ->
+            a.act("Saved") { a.api.change("sqm_set", JSONObject().put("download", d.toLong()).put("upload", u.toLong())) }
+        }
+    }
+
+    private fun loadText(x: JSONObject): String =
+        "%.0f ms (+%.0f ms) · grade %s · %s".format(x.optDouble("ms"), x.optDouble("increase_ms"), x.optString("grade"), formatBits(x.optLong("bps")))
+
+    private fun gradeText(g: String) = when (g) {
+        "A+", "A" -> "Great: busy times won't make games or calls lag"
+        "B" -> "Good: small lag when the line is busy"
+        "C" -> "Fair: noticeable lag when someone downloads"
+        "D" -> "Poor: games and calls lag badly when the line is busy"
+        else -> "Bad: heavy lag when the line is busy. SQM should fix it"
+    }
+
+    private fun kbit(k: Long) = if (k >= 1000) "%.1f Mbit/s".format(k / 1000.0) else "$k kbit/s"
+
+    // --- Router check (doorman doctor) ---
+
+    private fun doctor() {
+        a.toast("Checking the router…")
+        a.act {
+            val r = a.api.get("doctor")
+            val icon = mapOf("ok" to "✅", "warn" to "⚠️", "fail" to "❌", "info" to "ℹ️")
+            val text = buildString {
+                val router = r.optJSONObject("router"); val ow = r.optJSONObject("openwrt")
+                append("${router?.optString("model")}\nOpenWrt ${ow?.optString("version")} · ${ow?.optString("target")}\n\n")
+                append(if (r.optBoolean("ok")) "This router can run Doorman.\n\n" else "Fix the ❌ items.\n\n")
+                r.optJSONArray("checks")?.objects()?.forEach { c ->
+                    append("${icon[c.optString("level")] ?: "•"} ${c.optString("title")}\n")
+                    c.optString("detail").takeIf { it.isNotEmpty() }?.let { append("   $it\n") }
+                    if (c.optString("level") != "ok") c.optString("fix").takeIf { it.isNotEmpty() }?.let { append("   fix: $it\n") }
+                }
+            }
+            result("Router check", text)
+        }
+    }
+
+    /** Automatic, or one of the 8 colours the red, green and blue LEDs can mix, optionally blinking. */
+    private fun pickColor(g: JSONObject, rgb: JSONObject?) {
+        val colors = rgb?.optJSONArray("colors")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+            ?: listOf("off", "red", "green", "blue", "yellow", "purple", "cyan", "white")
+        val autoLabel = if (rgb?.optBoolean("auto_script") == true) "Automatic (router's status colours)" else "Automatic (router decides)"
+        val dot = mapOf("red" to "🔴", "green" to "🟢", "blue" to "🔵", "yellow" to "🟡", "purple" to "🟣",
+            "cyan" to "🩵", "white" to "⚪", "off" to "⚫")
+        val labels = listOf(autoLabel) + colors.map { "${dot[it] ?: ""}  ${it.replaceFirstChar { c -> c.uppercase() }}" }
+        val opts = listOf("auto") + colors
+        var pick = opts.indexOf(g.optString("mode")).coerceAtLeast(0)
+        fun apply(blink: Boolean) {
+            val c = opts[pick]
+            val b = blink && c != "off" && c != "auto"
+            a.act(if (c == "auto") "Light back to automatic" else "Light set to $c" + if (b) ", blinking" else "") {
+                a.api.post("rgb_set", JSONObject().put("name", g.optString("name")).put("color", c).put("blink", b))
+            }
+        }
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Light colour")
+            .setSingleChoiceItems(labels.toTypedArray(), pick) { _, i -> pick = i }
+            .setPositiveButton("Set") { _, _ -> apply(false) }
+            .setNeutralButton("Blink") { _, _ -> apply(true) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun checkFirmware() {
+        a.toast("Checking for updates…")
+        a.act { firmware = a.api.get("firmware") }
+    }
+
+    private fun showLog() {
+        a.act { result("Upgrade log", a.api.get("firmware_log").optString("log").ifEmpty { "No upgrade has run yet." }) }
+    }
+
+    private fun addForward() {
+        a.formDialog("Port forward", listOf(
+            Triple("Name", "", TEXT), Triple("Port from the internet", "", NUMBER),
+            Triple("To device address", "192.168.1.", IP), Triple("Device port (empty = same)", "", NUMBER),
+            Triple("Protocol (tcp, udp or both)", "both", TEXT))) { (name, ext, ip, port, proto) ->
+            val p = when (proto.lowercase()) { "tcp" -> "tcp"; "udp" -> "udp"; else -> "tcp udp" }
+            a.act("Port forward added") {
+                a.api.post("forward_add", JSONObject().put("name", name).put("ext_port", ext).put("ip", ip).put("port", port).put("proto", p))
+            }
+        }
+    }
+
+    private fun removeForward(fw: List<JSONObject>) {
+        MaterialAlertDialogBuilder(a).setTitle("Remove which?")
+            .setItems(fw.map { "${it.optString("name")} (${it.optString("ext_port")})" }.toTypedArray()) { _, i ->
+                a.act("Removed") { a.api.post("forward_del", JSONObject().put("id", fw[i].optString("id"))) }
+            }.show()
+    }
+
+    private fun backup() {
+        a.act {
+            val r = a.api.post("backup")
+            val bytes = Base64.decode(r.getString("b64"), Base64.DEFAULT)
+            a.onBackupTarget = { uri ->
+                a.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                a.toast("Backup saved")
+            }
+            a.saveBackup.launch(r.optString("name", "router-backup.tar.gz"))
+        }
+    }
+
+    private fun restore() {
+        a.onRestoreSource = { uri ->
+            val bytes = a.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null) a.confirm("Restore these settings?", "Every router setting is replaced by the file's, then the router restarts.", "Restore") {
+                a.act("Restoring, router restarts") { a.api.post("restore", JSONObject().put("b64", Base64.encodeToString(bytes, Base64.NO_WRAP))) }
+            }
+        }
+        a.openBackup.launch(arrayOf("application/gzip", "application/x-gzip", "application/octet-stream", "*/*"))
+    }
+
+    private fun result(title: String, text: String) {
+        a.runOnUiThread {
+            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            box.mono(text)
+            MaterialAlertDialogBuilder(a).setTitle(title).setView(android.widget.ScrollView(a).apply { addView(box) })
+                .setPositiveButton("Done", null).show()
+        }
+    }
+
+    private fun prettyLed(n: String) = n.replace(':', ' ').replace('_', ' ').replace('-', ' ')
+        .replaceFirstChar { it.uppercase() } + " light"
+}

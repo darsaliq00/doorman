@@ -1,0 +1,29 @@
+#!/bin/sh /etc/rc.common
+# Doorman: watches for new devices, applies pauses and schedules, and records
+# connection health. Stopping it removes the rules, so nobody stays cut off.
+START=96
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance watch
+	procd_set_param command /usr/bin/doorman watch
+	procd_set_param respawn
+	procd_close_instance
+
+	procd_open_instance health
+	procd_set_param command /usr/bin/doorman health
+	procd_set_param respawn
+	procd_close_instance
+}
+
+stop_service() {
+	nft delete table inet doorman 2>/dev/null
+	nft delete table bridge doorman 2>/dev/null
+}
+
+# After procd has stopped the loops: end the health check's ping helper,
+# which would otherwise run on for up to a minute.
+service_stopped() {
+	sleep 1
+	for p in $(ps w | grep "[/]tmp/doorman/hp.sh" | awk '{print $1}'); do kill $p 2>/dev/null; done
+}

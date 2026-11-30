@@ -1,0 +1,250 @@
+// Doorman activity log: who changed what and when, with undo.
+//
+// Every change made through the app is written to /etc/doorman/audit.jsonl
+// (kept across reboots). For setting changes, the settings files as they were
+// before are kept too (last 10), so the change can be undone. Undo is only
+// offered while nothing else has changed those files since, so it never
+// throws away a later change.
+'use strict';
+
+let fs = require('fs');
+let core = require('doorman.core');
+
+const DIR = '/etc/doorman';
+const LOG = DIR + '/audit.jsonl';
+const UNDO = DIR + '/undo';
+const KEEP_UNDO = 10;
+
+const DOORMAN = [['doorman'], ['/usr/bin/doorman apply']];
+const WIFI = [['wireless'], ['wifi reload']];
+const GUEST = [['network', 'dhcp', 'firewall', 'wireless', 'doorman'],
+	['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']];
+
+// Actions whose settings can be put back: [config files, reload commands].
+const UNDOABLE = {
+	approve: DOORMAN, block: DOORMAN, forget: DOORMAN, rename: DOORMAN,
+	device_set: DOORMAN, enforce: DOORMAN,
+	wifi_set: WIFI, radio_set: WIFI,
+	guest_setup: GUEST, guest_enable: GUEST,
+	lan_set: [['network', 'dhcp'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload']],
+	fixed_add: [['dhcp'], ['/etc/init.d/dnsmasq reload']],
+	fixed_del: [['dhcp'], ['/etc/init.d/dnsmasq reload']],
+	forward_add: [['firewall'], ['/etc/init.d/firewall reload']],
+	forward_set: [['firewall'], ['/etc/init.d/firewall reload']],
+	forward_del: [['firewall'], ['/etc/init.d/firewall reload']],
+	sqm_set: [['sqm'], ['/etc/init.d/sqm restart']],
+};
+
+// Changes worth recording that can't be undone.
+const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
+	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
+	'terminal', 'rgb_set', 'adguard_login', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh',
+	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set'];
+
+function keep() { return core.small() ? 100 : 500; }
+
+function md5(path) {
+	return split(trim(core.sh('md5sum ' + core.shq(path) + ' 2>/dev/null')), ' ')[0] ?? '';
+}
+
+// Called before an action runs: remember the settings it may change.
+function before(action) {
+	let u = UNDOABLE[action];
+	if (!u) return null;
+	let files = {};
+	for (let c in u[0]) files[c] = fs.readfile('/etc/config/' + c) ?? '';
+	return files;
+}
+
+function device_name(mac, skip_name) {
+	mac = lc(mac ?? '');
+	if (!length(mac)) return 'a device';
+	let c = core.cursor();
+	let sid = 'm_' + replace(mac, /:/g, '');
+	let n = c.get('doorman', sid, 'name');
+	if (!skip_name && length(n ?? '')) return n;
+	let lease = match(fs.readfile('/tmp/dhcp.leases') ?? '', regexp(' ' + mac + ' \\S+ (\\S+)'));
+	return lease && lease[1] != '*' ? lease[1] : mac;
+}
+
+function on_off(v) { return v ? 'on' : 'off'; }
+
+// A short, readable line for the log.
+function describe(a, b, q, res) {
+	let mac = b.mac ?? q.mac;
+	switch (a) {
+	case 'approve':     return 'approved ' + device_name(mac);
+	case 'block':       return 'blocked ' + device_name(mac);
+	case 'forget':      return 'forgot ' + device_name(mac);
+	case 'rename':      return sprintf('renamed %s to "%s"', device_name(mac, true), b.name ?? q.name ?? '');
+	case 'device_set':
+		if (b.paused === true) return 'paused ' + device_name(mac);
+		if (b.paused === false) return 'resumed ' + device_name(mac);
+		if ('schedule' in b) return (b.schedule ? 'set a schedule for ' : 'removed the schedule of ') + device_name(mac);
+		if ('name' in b) return sprintf('renamed %s to "%s"', device_name(mac, true), b.name);
+		return 'changed ' + device_name(mac);
+	case 'enforce':     return 'turned protection ' + on_off((q.on ?? ('' + b.on)) in ['1', 'true']);
+	case 'wifi_set': {
+		let what = [];
+		if ('ssid' in b) push(what, sprintf('name "%s"', b.ssid));
+		if ('key' in b) push(what, 'password');
+		if ('disabled' in b) push(what, b.disabled ? 'turned off' : 'turned on');
+		if ('hidden' in b) push(what, b.hidden ? 'hidden' : 'visible');
+		return 'changed WiFi ' + (b.id ?? '') + (length(what) ? ': ' + join(', ', what) : '');
+	}
+	case 'radio_set':   return 'changed radio ' + (b.id ?? '') + ((b.channel != null) ? ' channel ' + b.channel : '') + (b.htmode ? ' width ' + b.htmode : '');
+	case 'wifi_restart':return 'restarted WiFi';
+	case 'guest_setup': return 'set up guest WiFi';
+	case 'guest_enable':return 'turned guest WiFi ' + on_off(!!b.on);
+	case 'lan_set':     return 'changed home network settings';
+	case 'fixed_add':   return sprintf('gave %s a fixed address %s', b.name ?? b.mac ?? 'a device', b.ip ?? '');
+	case 'fixed_del':   return 'removed a fixed address';
+	case 'forward_add': return sprintf('added port forward %s to %s:%s', b.ext_port ?? '', b.ip ?? '', b.port || b.ext_port || '');
+	case 'forward_set': return 'turned a port forward ' + on_off(!!b.enabled);
+	case 'forward_del': return 'removed a port forward';
+	case 'sqm_set':
+		if (b.enabled === false) return 'turned SQM off';
+		return 'set SQM' + (b.download ? sprintf(' down %d', b.download) : '') + (b.upload ? sprintf(' up %d', b.upload) : '') + ' kbit/s';
+	case 'reboot':      return 'restarted the router';
+	case 'led_set':     return 'changed light ' + (b.name ?? '');
+	case 'lights':      return 'turned lights ' + on_off(!!b.on);
+	case 'port_lights': return 'turned port lights ' + on_off(!!b.on);
+	case 'luci_session':return 'opened router settings (LuCI)';
+	case 'firmware_upgrade': return 'started a firmware upgrade';
+	case 'backup':      return 'saved a settings backup';
+	case 'restore':     return 'restored a settings backup';
+	case 'install':     return 'installed ' + (b.package ?? 'a package');
+	case 'wake':        return 'woke ' + device_name(mac);
+	case 'user_add':    return sprintf('invited %s (%s)', res?.name ?? b.name ?? '', res?.role ?? b.role ?? '');
+	case 'user_del':    return 'removed ' + (res?.name ?? 'a person');
+	case 'speedtest':   return 'ran a speed test';
+	case 'bloat_test':  return 'ran a lag test (' + (res?.grade ?? '?') + ')';
+	case 'terminal':    return 'opened a terminal';
+	case 'rgb_set':     return b.color == 'auto' ? 'set the light colour to automatic'
+		: sprintf('set the light colour to %s%s', b.color ?? '?', b.blink ? ' (blinking)' : '');
+	case 'adguard_login': return 'connected AdGuard Home';
+	case 'adguard_set':
+		if (b.enabled) return 'turned ad blocking on';
+		return +(b.minutes ?? 0) > 0 ? sprintf('paused ad blocking for %d min', +b.minutes) : 'turned ad blocking off';
+	case 'adguard_filter': return sprintf('turned block list %s %s', b.url ?? '', on_off(!!b.enabled));
+	case 'adguard_refresh': return 'updated the ad block lists';
+	case 'adguard_rule': return sprintf('%s %s in AdGuard Home', b.action == 'block' ? 'blocked' : b.action == 'allow' ? 'allowed' : 'cleared the rule for', b.domain ?? '');
+	case 'adguard_web': return 'opened AdGuard Home';
+	case 'pkg_install': return 'installed package ' + (b.name ?? '');
+	case 'pkg_remove':  return 'removed package ' + (b.name ?? '');
+	case 'pkg_update':  return 'updated package ' + (b.name ?? '');
+	case 'pkg_refresh': return 'refreshed the package list';
+	case 'game_set':    return 'turned game mode ' + (b.on ? 'on' : 'off');
+	case 'game_auto':   return 'turned automatic game mode ' + (b.on ? 'on' : 'off');
+	case 'game_gamers': return 'changed the game mode devices';
+	case 'wifi_scan':   return 'scanned for nearby WiFi';
+	case 'schedule_add': return 'added a schedule: ' + (b.action ?? '') + ' at ' + (b.time ?? '');
+	case 'schedule_del': return 'removed a schedule';
+	case 'schedule_set': return (b.enabled ? 'turned on' : 'turned off') + ' a schedule';
+	}
+	return a;
+}
+
+function load() {
+	let out = [];
+	for (let line in split(fs.readfile(LOG) ?? '', '\n')) {
+		if (!length(line)) continue;
+		try { push(out, json(line)); } catch (e) {}
+	}
+	return out;
+}
+
+function prune_undo(entries) {
+	// Keep settings copies only for the newest KEEP_UNDO undoable entries.
+	let keepids = {};
+	let n = 0;
+	for (let i = length(entries) - 1; i >= 0 && n < KEEP_UNDO; i--)
+		if (entries[i].undo) { keepids['' + entries[i].id] = true; n++; }
+	for (let d in fs.glob(UNDO + '/*')) {
+		let id = fs.basename(d);
+		if (!keepids[id]) system('rm -rf ' + core.shq(d));
+	}
+}
+
+// Called after an action ran without error.
+function record(who, a, b, q, res, saved) {
+	if (!(a in LOG_ONLY) && !UNDOABLE[a]) return;
+	core.ensure_dir(DIR);
+	let entries = load();
+	let id = length(entries) ? (entries[length(entries) - 1].id ?? 0) + 1 : 1;
+	let e = { id, time: core.now(), who: who.name, role: who.role, action: a, text: describe(a, b ?? {}, q ?? {}, res) };
+
+	if (saved) {
+		let changed = {}, any = false;
+		for (let c, before_txt in saved) {
+			let now_txt = fs.readfile('/etc/config/' + c) ?? '';
+			if (now_txt !== before_txt) { changed[c] = before_txt; any = true; }
+		}
+		if (any) {
+			let d = UNDO + '/' + id;
+			system('mkdir -p ' + core.shq(d));
+			let after = {};
+			for (let c, txt in changed) {
+				fs.writefile(d + '/' + c, txt);
+				after[c] = md5('/etc/config/' + c);
+			}
+			e.undo = { configs: keys(changed), after };
+		}
+	}
+	push(entries, e);
+	if (length(entries) > keep()) entries = slice(entries, -keep());
+	let tmp = LOG + '.tmp';
+	fs.writefile(tmp, join('\n', map(entries, (x) => sprintf('%J', x))) + '\n');
+	fs.rename(tmp, LOG);
+	if (e.undo) prune_undo(entries);
+}
+
+// Can this entry still be undone? Only if its settings files are exactly as
+// the change left them.
+function can_undo(e) {
+	if (!e.undo || e.undone) return false;
+	if (!fs.stat(UNDO + '/' + e.id)) return false;
+	for (let c, sum in e.undo.after)
+		if (md5('/etc/config/' + c) != sum) return false;
+	return true;
+}
+
+function list(n) {
+	let entries = load();
+	n = min(max(int(n ?? 100), 1), 500);
+	let out = [];
+	for (let i = length(entries) - 1; i >= 0 && length(out) < n; i--) {
+		let e = entries[i];
+		push(out, { id: e.id, time: e.time, who: e.who, role: e.role, action: e.action, text: e.text,
+			undone: !!e.undone, can_undo: can_undo(e) });
+	}
+	return { entries: out };
+}
+
+function undo(id, who) {
+	let entries = load();
+	let e = null;
+	for (let x in entries) if (x.id == +id) e = x;
+	if (!e) return { error: 'no such entry' };
+	if (!can_undo(e)) return { error: 'this change can\'t be undone any more (something changed since)' };
+	let a = UNDOABLE[e.action];
+	let files = {};
+	for (let c in e.undo.configs) files[c] = fs.readfile(UNDO + '/' + e.id + '/' + c) ?? '';
+	let services = a[1];
+	let res = core.apply_files(files, services, 90);
+	if (res?.error) return res;
+
+	// Mark it undone and log the undo itself.
+	e.undone = true;
+	let tmp = LOG + '.tmp';
+	fs.writefile(tmp, join('\n', map(entries, (x) => sprintf('%J', x))) + '\n');
+	fs.rename(tmp, LOG);
+	system('rm -rf ' + core.shq(UNDO + '/' + e.id));
+	let entries2 = load();
+	push(entries2, { id: length(entries2) ? (entries2[length(entries2) - 1].id ?? 0) + 1 : 1, time: core.now(), who: who.name, role: who.role, action: 'undo', text: 'undid: ' + e.text });
+	fs.writefile(tmp, join('\n', map(entries2, (x) => sprintf('%J', x))) + '\n');
+	fs.rename(tmp, LOG);
+	return res;
+}
+
+return { before, record, list, undo, describe };

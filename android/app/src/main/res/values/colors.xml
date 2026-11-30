@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#1E6FD9</color>
+    <color name="brand_container">#D8E6FF</color>
+    <color name="brand_on_container">#001A41</color>
+
+    <color name="waiting">#C77700</color>
+    <color name="waiting_bg">#FFE9C7</color>
+    <color name="approved">#2E7D32</color>
+    <color name="approved_bg">#D9F2DC</color>
+    <color name="blocked">#C62828</color>
+    <color name="blocked_bg">#FFDAD6</color>
+    <color name="online">#2E9E44</color>
+    <color name="offline">#9AA0A6</color>
+</resources>

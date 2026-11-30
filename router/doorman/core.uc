@@ -1,0 +1,215 @@
+// Doorman core: settings, events ("inform"), shell helpers and the
+// apply-with-automatic-undo used for risky settings changes.
+'use strict';
+
+let fs = require('fs');
+let uci = require('uci');
+
+const RUN = '/tmp/doorman';
+const EVENTS = RUN + '/events.json';
+const SEQ = RUN + '/seq';
+const RB = RUN + '/rollback';
+const MAX_EVENTS = 300;
+
+function cursor() { return uci.cursor(); }
+
+function ensure_dir(d) {
+	if (!fs.stat(d)) {
+		let parts = split(d, '/'), p = '';
+		for (let x in parts) {
+			if (!length(x)) continue;
+			p += '/' + x;
+			if (!fs.stat(p)) fs.mkdir(p);
+		}
+	}
+}
+
+function now() { return time(); }
+
+// Uptime with centisecond resolution, for measuring speeds.
+function mono() {
+	return +(split(fs.readfile('/proc/uptime') ?? '0', ' ')[0]);
+}
+
+function sh(cmd) {
+	let p = fs.popen(cmd + ' 2>&1');
+	if (!p) return '';
+	let out = p.read('all') ?? '';
+	p.close();
+	return out;
+}
+
+// JSON state files are shared by several processes (the watch loop, the
+// health loop, API requests). Reads never fail on a damaged file, and writes
+// go to a file of their own first, then replace the old one in one step.
+function parse_json(txt, fallback) {
+	if (txt == null || !length(trim(txt))) return fallback;
+	try {
+		return json(txt) ?? fallback;
+	} catch (e) {
+		return fallback;
+	}
+}
+
+function read_json(path, fallback) {
+	let txt = fs.readfile(path);
+	if (txt == null || !length(trim(txt))) return fallback;
+	try {
+		return json(txt) ?? fallback;
+	} catch (e) {
+		return fallback;
+	}
+}
+
+let write_n = 0;
+function write_json(path, data) {
+	let tmp = sprintf('%s.%d-%d.tmp', path, int(mono() * 100) % 1000000, ++write_n);
+	fs.writefile(tmp, sprintf('%J', data));
+	fs.rename(tmp, path);
+}
+
+function shq(s) { return "'" + replace('' + s, /'/g, "'\\''") + "'"; }
+
+function settings() {
+	let c = cursor();
+	return {
+		token: c.get('doorman', 'main', 'token') ?? '',
+		enforce: c.get('doorman', 'main', 'enforce') == '1',
+		lan: c.get('doorman', 'main', 'lan_device') ?? 'br-lan',
+	};
+}
+
+// Small-router mode (see doctor.uc): fewer samples, shorter history, no
+// heavy tests. Worked out once per process.
+let small_cached = null;
+function small() {
+	if (small_cached == null) small_cached = require('doorman.doctor').small_mode().on;
+	return small_cached;
+}
+
+function seq() { return +(trim(fs.readfile(SEQ) ?? '0')) || 0; }
+
+function bump() {
+	ensure_dir(RUN);
+	let n = seq() + 1;
+	fs.writefile(SEQ, '' + n);
+	return n;
+}
+
+// Record an event the app shows and alerts on. kind: new_device, wan_down,
+// wan_up, boot, isp_loss, isp_ok, applied, reverted, upgrade, ...
+function event(kind, data) {
+	ensure_dir(RUN);
+	let list = read_json(EVENTS, []);
+	let n = bump();
+	push(list, { seq: n, time: now(), kind, data: data ?? {} });
+	let keep = small() ? 100 : MAX_EVENTS;
+	if (length(list) > keep) list = slice(list, -keep);
+	write_json(EVENTS, list);
+	system(sprintf('logger -t doorman %s', shq(kind + ' ' + sprintf('%J', data ?? {}))));
+	return n;
+}
+
+function events(since) {
+	let list = read_json(EVENTS, []);
+	return filter(list, (e) => e.seq > (since ?? 0));
+}
+
+// Apply a change with automatic undo (like TR-069 / LuCI apply-rollback):
+// config files are copied first, the change is committed and services are
+// reloaded, and if the app doesn't call confirm() within `seconds`, the
+// copies are put back. This protects against a change that cuts the router
+// off (e.g. a wrong LAN address).
+function arm_rollback(configs, seconds) {
+	// Each change gets its own id, so a timer only undoes its own change.
+	let secs = seconds ?? 90;
+	let id = trim(sh("head -c 6 /dev/urandom | hexdump -v -e '1/1 \"%02x\"'"));
+	fs.writefile(RB + '/pending', '' + (now() + secs));
+	fs.writefile(RB + '/id', id);
+	system(sprintf("(sleep %d; [ \"$(cat %s/id 2>/dev/null)\" = %s ] && /usr/bin/doorman revert) >/dev/null 2>&1 </dev/null &", secs, RB, id));
+	event('applied', { configs, confirm_within: secs });
+	return { ok: true, confirm_within: secs };
+}
+
+function save_rollback(configs, services) {
+	ensure_dir(RB);
+	if (fs.stat(RB + '/pending'))
+		return { error: 'another change is waiting for confirmation' };
+	for (let c in configs)
+		fs.writefile(RB + '/' + c, fs.readfile('/etc/config/' + c) ?? '');
+	fs.writefile(RB + '/configs', join(' ', configs));
+	// One command per line: commands contain spaces.
+	fs.writefile(RB + '/services', join('\n', services));
+	return null;
+}
+
+function apply(configs, services, change, seconds) {
+	let busy = save_rollback(configs, services);
+	if (busy) return busy;
+
+	// The change edits this cursor; committing the same cursor writes the
+	// files. Nothing is committed if the change reports an error.
+	let c = cursor();
+	let res = change(c);
+	if (res?.error) {
+		system('rm -rf ' + RB);
+		return res;
+	}
+	for (let x in configs) c.commit(x);
+	for (let s in services) system(s + ' >/dev/null 2>&1');
+	return arm_rollback(configs, seconds);
+}
+
+// Put whole config files back (the undo of an earlier change), with the same
+// automatic undo protection as apply().
+function apply_files(files, services, seconds) {
+	let configs = keys(files);
+	let busy = save_rollback(configs, services);
+	if (busy) return busy;
+	for (let c in configs) fs.writefile('/etc/config/' + c, files[c]);
+	for (let s in services) system(s + ' >/dev/null 2>&1');
+	return arm_rollback(configs, seconds);
+}
+
+function confirm() {
+	if (!fs.stat(RB + '/pending')) return { ok: true, nothing: true };
+	system('rm -rf ' + RB);
+	event('confirmed', {});
+	return { ok: true };
+}
+
+function revert() {
+	if (!fs.stat(RB + '/pending')) return false;
+	for (let c in split(trim(fs.readfile(RB + '/configs') ?? ''), ' '))
+		if (length(c)) fs.writefile('/etc/config/' + c, fs.readfile(RB + '/' + c) ?? '');
+	let services = split(trim(fs.readfile(RB + '/services') ?? ''), '\n');
+	system('rm -rf ' + RB);
+	for (let s in services) if (length(s)) system(s + ' >/dev/null 2>&1');
+	event('reverted', {});
+	return true;
+}
+
+function pending_change() {
+	let t = +(trim(fs.readfile(RB + '/pending') ?? '0'));
+	return t ? { revert_at: t } : null;
+}
+
+function pkg_installed(name) {
+	if (fs.stat('/usr/bin/apk'))
+		return system('apk info -e ' + shq(name) + ' >/dev/null 2>&1') == 0;
+	return system('opkg list-installed ' + shq(name) + ' 2>/dev/null | grep -q .') == 0;
+}
+
+// Install a package with whichever package manager the router has.
+function pkg_install(name) {
+	let cmd = fs.stat('/usr/bin/apk')
+		? 'apk update >/dev/null 2>&1; apk add ' + shq(name)
+		: 'opkg update >/dev/null 2>&1; opkg install ' + shq(name);
+	let out = sh(cmd);
+	return { ok: pkg_installed(name), output: substr(out, -600) };
+}
+
+return {
+	RUN, cursor, ensure_dir, now, mono, sh, shq, parse_json, read_json, write_json, settings, small, seq, bump, event,
+	events, apply, apply_files, confirm, revert, pending_change, pkg_installed, pkg_install,
+};

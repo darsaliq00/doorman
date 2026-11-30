@@ -1,0 +1,27 @@
+Doorman
+Copyright (C) 2026 Mohammad Saliq (https://github.com/darsaliq00)
+
+Doorman (the Android app, the router package and everything else in this
+repository) is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See the LICENSE file.
+
+Additional term under section 7(b) of the GNU GPL version 3
+------------------------------------------------------------
+
+Any copy or modified version of this program that you distribute must keep a
+visible author attribution to the original author:
+
+    Based on Doorman by Mohammad Saliq (https://github.com/darsaliq00)
+
+- In the Android app (or any app built from it): on its About screen, or an
+  equivalent screen users can reach from the app's menus.
+- In source distributions and repositories: in the README (or equivalent)
+  and in this NOTICE file.
+
+Modified versions must also be marked as changed from the original, and may
+not be presented as the original Doorman or as made by its author.
+
+Third-party components keep their own licences; see the app's
+"Open-source licences" screen.

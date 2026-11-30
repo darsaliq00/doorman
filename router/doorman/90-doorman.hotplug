@@ -1,0 +1,11 @@
+#!/bin/sh
+# Report internet up/down to the Doorman app (installed in /etc/hotplug.d/iface/).
+[ "$ACTION" = ifup ] || [ "$ACTION" = ifdown ] || exit 0
+case "$INTERFACE" in
+	wan|wwan) ;;
+	*) exit 0 ;;
+esac
+kind=wan_up
+[ "$ACTION" = ifdown ] && kind=wan_down
+ucode -e "require('doorman.core').event('$kind', { interface: '$INTERFACE' })" 2>/dev/null
+exit 0

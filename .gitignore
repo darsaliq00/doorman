@@ -1,0 +1,22 @@
+# Build output
+android/.gradle/
+android/build/
+android/app/build/
+android/.kotlin/
+*.apk
+*.aab
+
+# Built from tsbridge/ (see README)
+android/app/libs/*.aar
+android/app/libs/*.jar
+
+# Machine-specific
+android/local.properties
+.idea/
+*.iml
+dist/
+
+# Signing (never commit)
+android/keystore.properties
+*.jks
+*.keystore
