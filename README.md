@@ -102,7 +102,8 @@ server.
 
 - OpenWrt 23.05 or newer (works with `opkg` and with `apk` on 25.x), with the
   standard `ucode`, `nftables` (fw4) and `uhttpd`. 22.03 may work.
-- Tailscale installed and logged in on the router (`tailscale up`).
+- To use it away from home: Tailscale on the router (`doorman pair` sets it
+  up). At home, or with your own VPN, **Direct connection** needs nothing extra.
 - Android 8.0+ (64-bit) phone.
 - Routers with 64–128 MB RAM or very little free flash run in
   **small-router mode** (see below).
@@ -119,20 +120,35 @@ something needed is missing. Tested routers are listed in
 
 ## 1. Install on the router
 
-**As a package** (recommended once packages are published): install
-`doorman_*.apk` (OpenWrt 25.x) or `doorman_*.ipk` (23.05 / 24.10):
+**One line** (recommended). On the router (SSH in, e.g. `ssh root@192.168.1.1`):
 
 ```sh
-apk add --allow-untrusted /tmp/doorman-2.1.0-r1.apk   # OpenWrt 25.x
-opkg install /tmp/doorman_2.1.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
+wget -qO- https://raw.githubusercontent.com/darsaliq00/doorman/main/install.sh | sh
+```
+
+It downloads the latest router package from
+[Releases](https://github.com/darsaliq00/doorman/releases/latest)
+(`.apk` on OpenWrt 25.x, `.ipk` on 23.05 / 24.10) and installs it.
+([Read the script](install.sh) first if you like.) Run the same line again
+later to update.
+
+**Or install the package by hand:** download `doorman-*.apk` (OpenWrt 25.x) or
+`doorman_*_all.ipk` (23.05 / 24.10) from
+[Releases](https://github.com/darsaliq00/doorman/releases/latest), copy it to
+the router, and install it:
+
+```sh
+scp -O doorman-2.9.3-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-2.9.3-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_2.9.3-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
 and gives every device normal internet again. The device list
 (`/etc/config/doorman`) is kept.
 
-**From the folder** (copy `router/doorman` to the router, then run the
-installer). From Linux, macOS, Git Bash or Termux:
+**Or from the source folder** (for development: copy `router/doorman` to the
+router, then run its installer). From Linux, macOS, Git Bash or Termux:
 
 ```sh
 tar -cf - -C router doorman | ssh root@192.168.1.1 "mkdir -p /tmp && tar -xf - -C /tmp && sh /tmp/doorman/install.sh"
@@ -164,19 +180,28 @@ or `doorman enforce on`).
 
 ## 2. Connect the app
 
-1. Install `Doorman.apk` from the latest GitHub release.
-2. On the router run `doorman pair`. If the router isn't signed in to
-   Tailscale yet, it first shows a **login QR**: scan it with your phone and
-   log in (Google, Microsoft, Apple or GitHub). Then it shows the pairing QR
-   with the router address and token (install `qrencode` for QR codes).
-3. In the app: **Sign in with Tailscale**. Your browser opens Tailscale's
-   login page; use the **same account** as the router. Come back to the app.
-4. **Scan QR code from the router**, then **Connect**. The phone joins your
-   tailnet as `device-guard-phone`.
+1. Install `Doorman.apk` from the
+   [latest release](https://github.com/darsaliq00/doorman/releases/latest)
+   (allow installing apps from your browser or file manager when asked).
+2. On the router run `doorman pair` (install `qrencode` to see QR codes).
+   If the router isn't signed in to Tailscale yet, it first shows a
+   **login QR**: scan it with your phone and log in (Google, Microsoft, Apple
+   or GitHub). Then it shows the pairing QR with the router address and token.
+3. In the app, pick how it reaches the router:
+   - **Built-in Tailscale** (default, works from anywhere, no Tailscale app
+     needed): tap **Sign in with Tailscale** and log in with the **same
+     account** as the router. The phone joins your tailnet as
+     `device-guard-phone`.
+   - **Direct connection** (switch on the setup screen): the app doesn't join
+     your tailnet. It talks to the router over the phone's own network: your
+     Tailscale/VPN app (use the router's 100.x address) or home WiFi
+     (`http://192.168.1.1:8099`).
+4. **Scan QR code from the router** (or type the address and token), then
+   **Connect**.
 5. Allow notifications.
 
-No auth keys to copy. (Advanced: an auth key still works instead of
-signing in, e.g. for a tailnet you manage with tags.)
+Advanced: a Tailscale auth key still works instead of signing in, e.g. for a
+tailnet you manage with tags.
 
 ## Router command line
 
