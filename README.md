@@ -303,8 +303,11 @@ keystore; use your own signing config for anything beyond personal use.
 
 ## Support
 
-Doorman is free and open source. If it saves you time, you can
-[buy me a coffee](https://buymeacoffee.com/darsaliq00).
+Doorman is free and open source. If it saves you time, support development:
+
+<a href="https://buymeacoffee.com/darsaliq00">
+  <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174">
+</a>
 
 ## License
 
