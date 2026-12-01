@@ -16,22 +16,51 @@ TMP="/tmp/doorman-install.$$"
 say() { printf '%s\n' "$*"; }
 die() { say "Error: $*" >&2; rm -rf "$TMP"; exit 1; }
 
-# Download $1 to $2 (curl if installed: uclient-fetch sometimes times out on GitHub).
+# Download $1 to $2, optional Accept header $3.
+# Uses the API asset URL for releases so uclient-fetch goes straight to
+# release-assets.githubusercontent.com (uclient-fetch can time out on github.com).
 fetch() {
+	hdr="${3:-}"
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --retry 3 -m 120 -o "$2" "$1"
+		if [ -n "$hdr" ]; then
+			curl -fsSL --retry 3 -m 120 -H "Accept: $hdr" -o "$2" "$1"
+		else
+			curl -fsSL --retry 3 -m 120 -o "$2" "$1"
+		fi
 	else
-		uclient-fetch -q -T 60 -O "$2" "$1" || uclient-fetch -q -T 60 -O "$2" "$1"
+		if [ -n "$hdr" ]; then
+			uclient-fetch -q -T 60 --header="Accept: $hdr" -O "$2" "$1" ||
+				uclient-fetch -q -T 60 --header="Accept: $hdr" -O "$2" "$1"
+		else
+			uclient-fetch -q -T 60 -O "$2" "$1" ||
+				uclient-fetch -q -T 60 -O "$2" "$1"
+		fi
 	fi
+}
+
+find_asset() {
+	pat="$1"
+	i=0
+	while name=$(jsonfilter -i "$TMP/release.json" -e "@.assets[$i].name" 2>/dev/null); do
+		case "$name" in
+			$pat)
+				url=$(jsonfilter -i "$TMP/release.json" -e "@.assets[$i].url" 2>/dev/null)
+				printf '%s|%s\n' "$name" "$url"
+				return 0
+				;;
+		esac
+		i=$((i + 1))
+	done
+	return 1
 }
 
 [ "$(id -u)" = 0 ] || die "run this as root on the router"
 [ -f /etc/openwrt_release ] || die "this doesn't look like OpenWrt"
 
 if command -v apk >/dev/null 2>&1; then
-	MGR=apk; PATTERN='doorman-[0-9][^"]*\.apk'
+	MGR=apk; PATTERN='doorman-[0-9]*.apk'
 elif command -v opkg >/dev/null 2>&1; then
-	MGR=opkg; PATTERN='doorman_[0-9][^"]*_all\.ipk'
+	MGR=opkg; PATTERN='doorman_[0-9]*_all.ipk'
 else
 	die "no package manager found (apk or opkg)"
 fi
@@ -39,12 +68,14 @@ fi
 mkdir -p "$TMP"
 say "Looking up the latest Doorman release..."
 fetch "$API" "$TMP/release.json" || die "can't reach GitHub (is the router online?)"
-URL=$(grep -o "\"browser_download_url\": *\"[^\"]*$PATTERN\"" "$TMP/release.json" | head -1 | sed 's/.*"\(https[^"]*\)"$/\1/')
-[ -n "$URL" ] || die "no $MGR package found in the latest release"
-FILE="$TMP/$(basename "$URL")"
+PAIR=$(find_asset "$PATTERN" || true)
+[ -n "$PAIR" ] || die "no $MGR package found in the latest release"
+NAME=${PAIR%%|*}
+URL=${PAIR#*|}
+FILE="$TMP/$NAME"
 
-say "Downloading $(basename "$URL")..."
-fetch "$URL" "$FILE" || die "download failed"
+say "Downloading $NAME..."
+fetch "$URL" "$FILE" "application/octet-stream" || die "download failed"
 
 say "Installing..."
 if [ "$MGR" = apk ]; then
