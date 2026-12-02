@@ -108,18 +108,6 @@ class Prefs(context: Context) {
     fun lastEvent(routerId: String): Long = p.getLong("last_event_$routerId", 0)
     fun setLastEvent(routerId: String, v: Long) = p.edit().putLong("last_event_$routerId", v).apply()
 
-    // --- Pro unlock ---
-
-    /** Set once Google Play Billing (and, later, the licence server) confirms the purchase. */
-    var proEntitled: Boolean
-        get() = p.getBoolean("pro_entitled", false)
-        set(v) = p.edit().putBoolean("pro_entitled", v).apply()
-
-    /** Test-only Pro unlock; ignored on a real Play install (see [Pro.devUnlockAllowed]). */
-    var devPro: Boolean
-        get() = p.getBoolean("dev_pro", false)
-        set(v) = p.edit().putBoolean("dev_pro", v).apply()
-
     val configured: Boolean get() = current.let { r ->
         r != null && r.token.isNotEmpty() && (r.direct || joined || authKey.isNotEmpty())
     }

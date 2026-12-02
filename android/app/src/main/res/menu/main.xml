@@ -24,6 +24,10 @@
         android:title="App settings"
         app:showAsAction="never" />
     <item
+        android:id="@+id/menu_coffee"
+        android:title="Buy me a coffee"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_about"
         android:title="About"
         app:showAsAction="never" />

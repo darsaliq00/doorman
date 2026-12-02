@@ -66,14 +66,6 @@ class AboutActivity : AppCompatActivity() {
                 "and keep this author credit") { open("https://www.gnu.org/licenses/gpl-3.0.html") }
         }
 
-        body.sectionTitle("Doorman Pro")
-        body.card {
-            if (Pro.isPro(this@AboutActivity)) row("Pro is unlocked", "Thanks for supporting Doorman")
-            else row("Unlock Pro", "One-time, no subscription", trailing = "See") {
-                startActivity(Intent(this@AboutActivity, UpgradeActivity::class.java))
-            }
-        }
-
         body.sectionTitle("Built with")
         body.card {
             row("Tailscale", "Private connection to your router (tsnet)") { open("https://tailscale.com") }

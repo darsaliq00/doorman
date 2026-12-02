@@ -67,5 +67,4 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     // Google Play Billing for the one-time Pro unlock.
-    implementation("com.android.billingclient:billing-ktx:7.1.1")
 }

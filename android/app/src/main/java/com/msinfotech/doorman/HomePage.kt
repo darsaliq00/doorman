@@ -106,9 +106,9 @@ class HomePage(a: MainActivity) : Page(a) {
                 this@HomePage.lightsOn = on
                 a.act(if (on) "Lights on" else "Lights off") { a.api.post("lights", JSONObject().put("on", on)) }
             }
-            if (a.pro) row("Router settings (LuCI)", "Opens already logged in", icon = R.drawable.ic_tune) {
+            row("Router settings (LuCI)", "Opens already logged in", icon = R.drawable.ic_tune) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
-            } else proLock(a, Pro.Feature.LUCI, "The full OpenWrt web interface, in the app")
+            }
         }
 
         // Recent events

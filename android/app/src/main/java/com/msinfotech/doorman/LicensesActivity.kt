@@ -17,7 +17,6 @@ class LicensesActivity : AppCompatActivity() {
         Lib("ZXing & zxing-android-embedded", "Apache-2.0", "https://github.com/journeyapps/zxing-android-embedded/blob/master/COPYING"),
         Lib("AndroidX & Material Components", "Apache-2.0", "https://github.com/material-components/material-components-android/blob/master/LICENSE"),
         Lib("Kotlin & kotlinx.coroutines", "Apache-2.0", "https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt"),
-        Lib("Google Play Billing Library", "Android SDK License", "https://developer.android.com/studio/terms"),
         Lib("Device maker names (MAC prefixes)", "Wireshark manuf list (GPL-2.0)", "https://www.wireshark.org/"),
     )
 

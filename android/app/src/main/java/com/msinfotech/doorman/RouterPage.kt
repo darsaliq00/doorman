@@ -155,12 +155,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             }
         }
 
-        // Bufferbloat auto-SQM is Pro; ad blocking is free.
-        if (a.pro) bloatCard(root)
-        else {
-            root.sectionTitle("Lag under load (bufferbloat)")
-            root.card { proLock(a, Pro.Feature.BUFFERBLOAT, "Test lag under load and auto-tune SQM") }
-        }
+        bloatCard(root)
         AdGuard.card(a, root, adguard)
 
         root.sectionTitle("More")
@@ -172,13 +167,16 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Alerts", "Which router alerts this phone shows") { Manage.alerts(a) }
             row("Routers", "Switch between routers, or add one") { Routers.pick(a) }
             row("Router check", "Can this router run every Doorman feature? What to fix") { doctor() }
-            if (a.role != "viewer" && a.pro) row("Terminal", "A command line on the router (root). Careful: no undo here") {
+            if (a.role != "viewer") row("Terminal", "A command line on the router (root). Careful: no undo here") {
                 a.startActivity(Intent(a, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
-            } else if (a.role != "viewer") proLock(a, Pro.Feature.TERMINAL, "A root shell on the router")
-            if (a.role != "viewer" && a.pro) row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {
+            }
+            if (a.role != "viewer") row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
-            } else if (a.role != "viewer") proLock(a, Pro.Feature.LUCI, "The full OpenWrt web interface, in the app")
+            }
             row("App settings", "This router's address and token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
+            row("Buy me a coffee", "Doorman is free and open source. Support its development") {
+                a.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://buymeacoffee.com/darsaliq00")))
+            }
             row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }
         }
     }

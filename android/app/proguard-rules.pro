@@ -24,4 +24,4 @@
     public static *** e(...);
 }
 
-# AndroidX, Material, coroutines and Billing ship their own consumer rules.
+# AndroidX, Material and coroutines ship their own consumer rules.

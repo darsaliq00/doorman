@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity() {
         swipe = findViewById(R.id.swipe)
         swipe.setOnRefreshListener { current?.force = true; refresh() }
 
-        startBilling()
         pages = makePages()
         val nav = findViewById<BottomNavigationView>(R.id.nav)
         nav.setOnItemSelectedListener { show(it.itemId); true }
@@ -65,13 +64,13 @@ class MainActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.menu_luci -> when {
                     role == "viewer" -> toast("View only: LuCI needs the owner or an admin")
-                    !pro -> requirePro(Pro.Feature.LUCI) {}
                     else -> startActivity(Intent(this, RouterActivity::class.java))
                 }
                 R.id.menu_refresh -> refresh()
                 R.id.menu_routers -> Routers.pick(this)
                 R.id.menu_settings -> startActivity(Intent(this, SetupActivity::class.java))
                 R.id.menu_about -> startActivity(Intent(this, AboutActivity::class.java))
+                R.id.menu_coffee -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/darsaliq00")))
                 R.id.menu_alerts -> backgroundAlerts()
             }
             true
@@ -134,35 +133,6 @@ class MainActivity : AppCompatActivity() {
     /** This person's role on the current router: owner, admin or viewer. */
     var role = "owner"
         private set
-
-    // --- Pro ---
-
-    private var billing: Billing? = null
-
-    /** Whether Doorman Pro is unlocked on this phone. */
-    val pro: Boolean get() = Pro.isPro(this)
-
-    /** Run [block] if Pro, otherwise show the upgrade screen. */
-    fun requirePro(feature: Pro.Feature, block: () -> Unit) {
-        if (pro) block()
-        else {
-            toast("${feature.title} is a Doorman Pro feature")
-            openUpgrade()
-        }
-    }
-
-    fun openUpgrade() = startActivity(Intent(this, UpgradeActivity::class.java))
-
-    private fun startBilling() {
-        // Restore an existing purchase (new phone, reinstall) and keep the
-        // entitlement current.
-        billing = Billing(this).also { b ->
-            b.listener = object : Billing.Listener {
-                override fun onChanged() = runOnUiThread { redraw() }
-            }
-            b.start { }
-        }
-    }
 
     private fun makePages() = mapOf(
         R.id.tab_home to HomePage(this),
@@ -276,11 +246,6 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         ticker?.cancel()
         super.onPause()
-    }
-
-    override fun onDestroy() {
-        billing?.stop()
-        super.onDestroy()
     }
 
     override fun onStop() {

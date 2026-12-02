@@ -187,10 +187,6 @@ fun Context.confirm(title: String, message: String, ok: String, onOk: () -> Unit
 
 fun Context.color(id: Int) = ContextCompat.getColor(this, id)
 
-/** A locked "🔒 … — Pro" row that opens the upgrade screen. */
-fun LinearLayout.proLock(a: MainActivity, feature: Pro.Feature, subtitle: String) {
-    row("🔒 ${feature.title}", subtitle, trailing = "Pro") { a.openUpgrade() }
-}
 
 fun View.gone() { visibility = View.GONE }
 
