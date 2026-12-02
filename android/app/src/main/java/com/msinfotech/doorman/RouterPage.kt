@@ -241,12 +241,16 @@ class RouterPage(a: MainActivity) : Page(a) {
                         }
                     }
                 }
-                sqm.optBoolean("configured") ->
-                    switchRow("SQM (smart queue)", "${sqm.optString("interface")} · down ${kbit(sqm.optLong("download"))} · up ${kbit(sqm.optLong("upload"))}",
+                // Installed, but only sqm-scripts' example queue (on "eth1",
+                // with made-up speeds) or no speeds yet: ask for the real ones.
+                sqm.optBoolean("configured") && sqm.optBoolean("interface_ok", true) && sqm.optLong("download") > 0 ->
+                    switchRow("SQM (smart queue)",
+                        "${sqm.optString("interface")} · down ${kbit(sqm.optLong("download"))} · up ${kbit(sqm.optLong("upload"))}" +
+                            if (sqm.optBoolean("enabled") && sqm.has("running") && !sqm.optBoolean("running")) "\nOn, but not shaping yet: set the speed again" else "",
                         sqm.optBoolean("enabled")) { on ->
                         a.act(if (on) "SQM on" else "SQM off") { a.api.change("sqm_set", JSONObject().put("enabled", on)) }
-                    }
-                else -> row("SQM is off", "Not set up yet")
+                    }.also { if (canChange) buttons("Change speed" to { askSqmSpeed() }, outlined = true) }
+                else -> row("SQM is installed but not set up", "Tap to enter your internet speed and turn it on") { if (canChange) askSqmSpeed() }
             }
             b.optJSONObject("suggest")?.let { s ->
                 val d = s.optLong("download"); val u = s.optLong("upload")
@@ -305,6 +309,23 @@ class RouterPage(a: MainActivity) : Page(a) {
     }
 
     private fun kbit(k: Long) = if (k >= 1000) "%.1f Mbit/s".format(k / 1000.0) else "$k kbit/s"
+
+    private val canChange get() = a.role != "viewer"
+
+    /** Ask the line's real speed and turn SQM on at 90% of it. */
+    private fun askSqmSpeed() {
+        a.formDialog("Your internet speed (Mbit/s)", listOf(
+            Triple("Download", "", NUMBER), Triple("Upload", "", NUMBER)),
+            message = "Use what a speed test shows (fast.com, or Diagnostics → Speed test). " +
+                "Doorman sets SQM to 90% of it, so the router controls the queue instead of the modem.",
+            ok = "Turn on SQM") { (d, u) ->
+            val dn = d.toDoubleOrNull(); val up = u.toDoubleOrNull()
+            if (dn == null || up == null || dn <= 0 || up <= 0) { a.toast("Enter both speeds"); return@formDialog }
+            a.act("SQM on at 90% of your speed") {
+                a.api.change("sqm_set", JSONObject().put("download", (dn * 900).toLong()).put("upload", (up * 900).toLong()))
+            }
+        }
+    }
 
     // --- Router check (doorman doctor) ---
 

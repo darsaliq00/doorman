@@ -18,11 +18,12 @@ const CAT_MAX_AGE = 6 * 3600;
 function apk() { return !!fs.stat('/usr/bin/apk'); }
 
 // Removing these from the app could cut the router off or break Doorman.
-const PROTECTED = regexp('^(base-files|busybox|kernel|kmod-.*|libc|libgcc.*|libpthread|librt|firewall4|nftables.*|' +
+const PROTECTED_SRC = '^(base-files|busybox|kernel|kmod-.*|libc|libgcc.*|libpthread|librt|firewall4|nftables.*|' +
 	'dropbear|openssh-server|uhttpd.*|ucode.*|rpcd.*|ubus|ubusd|ubox|procd.*|netifd|dnsmasq.*|odhcp.*|tailscale|doorman|' +
 	'apk.*|opkg|uci|fstools|fwtool|mtd|logd|wpad.*|hostapd.*|iw|iwinfo|wireless-regdb|jsonfilter|urandom-seed|urngd|' +
 	'ppp|ppp-mod-.*|mt76.*|luci-base|libubox.*|libuci.*|libnl.*|zlib|libopenssl.*|libmbedtls.*|libustream.*|ca-bundle|' +
-	'ca-certificates|uclient-fetch|libjson-c.*|libblobmsg.*|libiwinfo.*|libnftnl.*|libmnl.*)$');
+	'ca-certificates|uclient-fetch|libjson-c.*|libblobmsg.*|libiwinfo.*|libnftnl.*|libmnl.*)$';
+const PROTECTED = regexp(PROTECTED_SRC);
 
 function is_protected(name) { return !!match(name, PROTECTED); }
 
@@ -519,6 +520,20 @@ function job() {
 	return j;
 }
 
+// Shell that stops a queue item when installing or updating it would also
+// upgrade core packages (kernel modules, firewall, ucode, libc...): those must
+// change together, with a firmware upgrade, or the router can lose its
+// firewall/NAT and stop giving devices internet.
+function core_guard(action, name) {
+	let sim = apk()
+		? (action == 'update' ? 'apk upgrade --simulate ' : 'apk add --simulate ') + core.shq(name)
+		: (action == 'update' ? 'opkg upgrade --noaction ' : 'opkg install --noaction ') + core.shq(name);
+	return 'plan=$(' + sim + ' 2>&1) || { echo "$plan"; exit 1; }\n' +
+		'core=$(echo "$plan" | sed -n -e \'s/^([ 0-9]*\\/[ 0-9]*) \\(Upgrading\\|Downgrading\\|Replacing\\) \\([^ ]*\\).*/\\2/p\' ' +
+		'-e \'s/^Upgrading \\([^ ]*\\) on .*/\\1/p\' | grep -E ' + core.shq(PROTECTED_SRC) + ' | grep -vx ' + core.shq(name) + ' | tr "\\n" " ")\n' +
+		'if [ -n "$core" ]; then echo "Not done: this would also upgrade core packages ($core). Update those together with a firmware upgrade."; exit 1; fi\n';
+}
+
 // Shell for one queue item. $Q and $I are set by the runner; fd 3 is the
 // progress file.
 function item_script(action, name) {
@@ -537,9 +552,9 @@ function item_script(action, name) {
 			'\nrc=$?; rm -f ' + core.shq(f) + '; exit $rc\n' };
 	}
 	if (action == 'install')
-		return { sh: refresh + phase('download') + (apk() ? 'apk add --progress-fd 3 ' : 'opkg install ') + core.shq(name) + '\n' };
+		return { sh: refresh + core_guard(action, name) + phase('download') + (apk() ? 'apk add --progress-fd 3 ' : 'opkg install ') + core.shq(name) + '\n' };
 	if (action == 'update')
-		return { sh: refresh + phase('download') + (apk() ? 'apk add --progress-fd 3 --upgrade ' : 'opkg upgrade ') + core.shq(name) + '\n' };
+		return { sh: refresh + core_guard(action, name) + phase('download') + (apk() ? 'apk upgrade --progress-fd 3 ' : 'opkg upgrade ') + core.shq(name) + '\n' };
 	if (action == 'remove') {
 		let sh = phase('remove') + (apk() ? 'apk del --progress-fd 3 ' : 'opkg remove ') + core.shq(name) + '\n';
 		// Removing the theme LuCI uses would leave LuCI without one: go back to Bootstrap.
@@ -597,7 +612,7 @@ function plan(action, name, many) {
 	if (action == 'install') {
 		let d = details(name);
 		if (d.error) return d;
-		if (d.installed) return { error: name + ' is already installed' };
+		if (d.installed) return { skip: true };
 		let free = free_kb();
 		if (free != null && d.size > 0 && d.size / 1024 + 512 > free)
 			return { error: sprintf('not enough space for %s: needs about %d KB, %d KB free', name, d.size / 1024, free) };
@@ -606,7 +621,8 @@ function plan(action, name, many) {
 		// DNS that goes through AdGuard Home must come back to dnsmasq first.
 		if (name == 'adguardhome') require('doorman.adguard').unwire();
 	} else if (action == 'update') {
-		if (many && is_protected(name)) return { error: name + ' is a core package: update it with a firmware upgrade' };
+		if (is_protected(name) && name != 'doorman')
+			return { error: name + ' is a core package: update it with a firmware upgrade' };
 	} else return { error: 'unknown action' };
 	let s = item_script(action, name);
 	if (s.error) return s;
@@ -622,8 +638,9 @@ function start(action, name) {
 	for (let n in names) {
 		let p = plan(action, n, length(names) > 1);
 		if (p.error) return p;
-		push(list, p);
+		if (!p.skip) push(list, p);
 	}
+	if (!length(list)) return { ok: true, nothing: true, note: 'already installed' };
 	return enqueue(list);
 }
 

@@ -91,14 +91,24 @@ function sqm_section(c) {
 
 // What SQM needs that isn't there yet (a half-finished install leaves
 // sqm-scripts without tc or the cake/ifb kernel modules).
+// A part counts as there when its package is installed, or its file or
+// kernel module is (modules can also be built into the kernel, or live in a
+// directory not named like `uname -r`).
 function sqm_missing() {
-	let kmod = (m) => fs.stat(sprintf('/lib/modules/%s/%s.ko', trim(core.sh('uname -r')), m));
+	let kmod = (m, pkg) => core.pkg_installed(pkg) || fs.stat('/sys/module/' + m) ||
+		length(fs.glob('/lib/modules/*/' + m + '.ko') ?? []) > 0;
 	let out = [];
-	if (!fs.stat('/etc/init.d/sqm')) push(out, 'sqm-scripts');
-	if (!fs.stat('/usr/sbin/tc') && !fs.stat('/sbin/tc')) push(out, 'tc-tiny');
-	if (!kmod('sch_cake')) push(out, 'kmod-sched-cake');
-	if (!kmod('ifb')) push(out, 'kmod-ifb');
+	if (!fs.stat('/etc/init.d/sqm') && !core.pkg_installed('sqm-scripts')) push(out, 'sqm-scripts');
+	if (!fs.stat('/usr/sbin/tc') && !fs.stat('/sbin/tc') && !core.pkg_installed('tc-tiny') && !core.pkg_installed('tc-full'))
+		push(out, 'tc-tiny');
+	if (!kmod('sch_cake', 'kmod-sched-cake')) push(out, 'kmod-sched-cake');
+	if (!kmod('ifb', 'kmod-ifb')) push(out, 'kmod-ifb');
 	return out;
+}
+
+// Is cake actually shaping that interface right now?
+function sqm_running(dev) {
+	return !!dev && !!match(core.sh('tc qdisc show dev ' + core.shq(dev) + ' 2>/dev/null'), /cake/);
 }
 
 function sqm_status() {
@@ -109,9 +119,13 @@ function sqm_status() {
 	let id = sqm_section(c);
 	if (!id) return { installed: true, configured: false };
 	let g = (o) => c.get('sqm', id, o);
+	let dev = g('interface') ?? '';
 	return {
 		installed: true, configured: true, id,
-		enabled: g('enabled') == '1', interface: g('interface') ?? '',
+		enabled: g('enabled') == '1', interface: dev,
+		// sqm-scripts ships an example queue on "eth1", which most routers don't have.
+		interface_ok: !!fs.stat('/sys/class/net/' + dev),
+		running: sqm_running(dev),
 		download: +(g('download') ?? 0), upload: +(g('upload') ?? 0),
 		qdisc: g('qdisc') ?? '', script: g('script') ?? '',
 	};
@@ -205,12 +219,22 @@ function sqm_set(b) {
 		if (!id) {
 			if (!dev) return { error: 'can\'t find the internet interface' };
 			id = c.add('sqm', 'queue');
-			c.set('sqm', id, 'interface', dev);
 			c.set('sqm', id, 'qdisc', 'cake');
 			c.set('sqm', id, 'script', 'piece_of_cake.qos');
 			c.set('sqm', id, 'qdisc_advanced', '0');
 			c.set('sqm', id, 'linklayer', 'none');
 		}
+		// The example queue sqm-scripts installs points at "eth1": use the
+		// real internet interface when the configured one doesn't exist.
+		let cur = c.get('sqm', id, 'interface');
+		let example = !cur || !fs.stat('/sys/class/net/' + cur);
+		if (example) {
+			if (!dev) return { error: 'can\'t find the internet interface' };
+			c.set('sqm', id, 'interface', dev);
+		}
+		// Its example speeds (85/10 Mbit) aren't this line's: ask for real ones.
+		if (b.enabled !== false && !down && (example || !+(c.get('sqm', id, 'download') ?? 0)))
+			return { error: 'set your internet speed first', needs: 'speed' };
 		if (b.enabled === false) {
 			c.set('sqm', id, 'enabled', '0');
 		} else {
