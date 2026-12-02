@@ -492,6 +492,8 @@ function start(action, name) {
 	} else if (action == 'remove') {
 		if (is_protected(name)) return { error: name + ' is a core package and can\'t be removed from the app' };
 		cmd = apk() ? 'apk del ' + core.shq(name) : 'opkg remove ' + core.shq(name);
+		// DNS that goes through AdGuard Home must come back to dnsmasq first.
+		if (name == 'adguardhome') require('doorman.adguard').unwire();
 		// Removing the theme LuCI uses would leave LuCI without one: go back to Bootstrap.
 		if (match(name, /^luci-theme-/))
 			cmd = '(' + cmd + '; rc=$?; t=$(uci -q get luci.main.mediaurlbase); ' +

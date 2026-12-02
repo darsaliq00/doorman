@@ -35,13 +35,39 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     private var limitUsed: Map<String, Long> = emptyMap()
 
+    // Views showing live speed, updated in place on each tick. Re-drawing the
+    // whole list every few seconds lost the scroll position and open menus.
+    private val liveDetail = mutableMapOf<String, Pair<TextView, Device>>()
+    private var liveHeader: TextView? = null
+
     override suspend fun tick(): Boolean {
         rates = try { a.api.speed() } catch (e: Exception) { return false }
-        return true
+        liveHeader?.text = headerLine()
+        for ((tv, d) in liveDetail.values) tv.text = detailLine(d)
+        return false
+    }
+
+    private fun headerLine(): String {
+        val down = rates.values.sumOf { it.down }; val up = rates.values.sumOf { it.up }
+        return "Now ↓ ${formatBits(down)} ↑ ${formatBits(up)} · " + if (a.api.direct) "direct connection" else "private Tailscale link ${Tailnet.address()}"
+    }
+
+    private fun detailLine(d: Device): String {
+        val r = rates[d.mac]
+        return listOfNotNull(
+            d.ip.ifEmpty { null },
+            when {
+                r != null && (r.down > 2000 || r.up > 2000) -> "↓ ${formatBits(r.down)} ↑ ${formatBits(r.up)}"
+                d.online -> "Online"
+                d.lastSeen > 0 -> "Seen " + DateUtils.getRelativeTimeSpanString(d.lastSeen * 1000)
+                else -> "Offline"
+            },
+        ).joinToString(" · ")
     }
 
     override fun render(root: LinearLayout) {
         errorCard(root)
+        liveDetail.clear()
         val inf = LayoutInflater.from(a)
         val all = snap?.devices.orEmpty()
         root.addView(inf.inflate(R.layout.item_header, root, false).also { bindHeader(it, all) })
@@ -71,8 +97,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<TextView>(R.id.onlineCount).text = all.count { it.online }.toString()
         v.findViewById<TextView>(R.id.knownCount).text = all.size.toString()
         v.findViewById<TextView>(R.id.waitingCount).text = all.count { it.state == "pending" }.toString()
-        val down = rates.values.sumOf { it.down }; val up = rates.values.sumOf { it.up }
-        v.findViewById<TextView>(R.id.connection).text = "Now ↓ ${formatBits(down)} ↑ ${formatBits(up)} · " + if (a.api.direct) "direct connection" else "private Tailscale link ${Tailnet.address()}"
+        liveHeader = v.findViewById<TextView>(R.id.connection).also { it.text = headerLine() }
         val enforce = snap?.enforce ?: false
         v.findViewById<TextView>(R.id.enforceHint).text =
             if (enforce) "On: new devices get no internet until you approve them" else "Off: every device gets internet"
@@ -101,18 +126,9 @@ class DevicesPage(a: MainActivity) : Page(a) {
             d.pausedNow -> Triple(R.color.waiting, R.color.waiting_bg, "Paused")
             else -> Triple(R.color.approved, R.color.approved_bg, "Approved")
         }
-        val r = rates[d.mac]
         val vendor = Vendors.of(a, d.mac)
         v.findViewById<TextView>(R.id.name).text = d.label
-        v.findViewById<TextView>(R.id.detail).text = listOfNotNull(
-            d.ip.ifEmpty { null },
-            when {
-                r != null && (r.down > 2000 || r.up > 2000) -> "↓ ${formatBits(r.down)} ↑ ${formatBits(r.up)}"
-                d.online -> "Online"
-                d.lastSeen > 0 -> "Seen " + DateUtils.getRelativeTimeSpanString(d.lastSeen * 1000)
-                else -> "Offline"
-            },
-        ).joinToString(" · ")
+        v.findViewById<TextView>(R.id.detail).also { it.text = detailLine(d); liveDetail[d.mac] = it to d }
         v.findViewById<TextView>(R.id.mac).text = listOfNotNull(d.mac, vendor,
             if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB this month"
             else usage[d.mac]?.let { "${formatBytes(it.down + it.up)} used" },

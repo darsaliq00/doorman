@@ -33,12 +33,16 @@ const UNDOABLE = {
 	forward_set: [['firewall'], ['/etc/init.d/firewall reload']],
 	forward_del: [['firewall'], ['/etc/init.d/firewall reload']],
 	sqm_set: [['sqm'], ['/etc/init.d/sqm restart']],
+	iface_edit: [['network', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload']],
+	iface_add: [['network', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload']],
+	iface_delete: [['network', 'firewall', 'dhcp'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/etc/init.d/dnsmasq reload']],
+	device_edit: [['network'], ['/etc/init.d/network reload']],
 };
 
 // Changes worth recording that can't be undone.
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
-	'terminal', 'rgb_set', 'adguard_login', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh',
+	'terminal', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set'];
 
 function keep() { return core.small() ? 100 : 500; }
@@ -123,6 +127,13 @@ function describe(a, b, q, res) {
 	case 'rgb_set':     return b.color == 'auto' ? 'set the light colour to automatic'
 		: sprintf('set the light colour to %s%s', b.color ?? '?', b.blink ? ' (blinking)' : '');
 	case 'adguard_login': return 'connected AdGuard Home';
+	case 'iface_action': return sprintf('%s interface %s', b.action == 'down' ? 'stopped' : b.action == 'up' ? 'started' : 'restarted', b.name ?? '');
+	case 'iface_edit': return sprintf('changed interface %s', b.name ?? '');
+	case 'iface_add': return sprintf('added interface %s', b.name ?? '');
+	case 'iface_delete': return sprintf('deleted interface %s', b.name ?? '');
+	case 'device_edit': return sprintf('changed network device %s', b.name ?? '');
+	case 'adguard_setup': return 'set up AdGuard Home';
+	case 'adguard_dns': return b.on ? 'sent DNS through AdGuard Home' : 'stopped sending DNS through AdGuard Home';
 	case 'adguard_set':
 		if (b.enabled) return 'turned ad blocking on';
 		return +(b.minutes ?? 0) > 0 ? sprintf('paused ad blocking for %d min', +b.minutes) : 'turned ad blocking off';

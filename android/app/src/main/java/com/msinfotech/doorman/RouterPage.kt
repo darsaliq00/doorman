@@ -31,6 +31,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         // LAN
         root.sectionTitle("Home network")
         root.card {
+            row("Interfaces", "Start, stop, edit or add network interfaces, bridges and ports") { Interfaces.open(a) }
             row("Router address", "${l.optString("ipaddr")} / ${l.optString("netmask")}") {
                 a.formDialog("Router address", listOf(Triple("Address", l.optString("ipaddr"), IP)),
                     message = "Devices get new addresses after this. If the router can't be reached afterwards, it undoes the change by itself within 90 seconds.") { (ip) ->

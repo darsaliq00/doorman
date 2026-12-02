@@ -16,12 +16,16 @@ object AdGuard {
             when {
                 !g.optBoolean("installed") -> {
                     note("AdGuard Home blocks ads and trackers for every device at home, using the router as the DNS server.")
-                    if (canChange) row("Install AdGuard Home", "Then finish its setup page (pick a login and DNS port)") {
-                        a.confirm("Install AdGuard Home?", "Installs the adguardhome package on the router (about 10 MB). " +
-                            "Afterwards open it here to run its first-time setup.", "Install") {
+                    if (canChange) row("Install AdGuard Home", "Then pick a login, and Doorman sets up the rest") {
+                        a.confirm("Install AdGuard Home?", "Installs the adguardhome package on the router (about 10 MB).", "Install") {
                             a.act("AdGuard Home installed") { a.api.post("install", JSONObject().put("package", "adguardhome")) }
                         }
                     }
+                }
+                g.optBoolean("needs_setup") -> {
+                    note("AdGuard Home is installed but not set up yet. Doorman can do its setup for you: " +
+                        "pick a login, and the router's DNS is sent through it.")
+                    if (canChange) buttons("Set up" to { setup(a, true) })
                 }
                 !g.optBoolean("running") -> row("AdGuard Home is not running", "Start it in LuCI: System → Startup → adguardhome")
                 !g.optBoolean("connected") || g.optBoolean("login") -> {
@@ -30,7 +34,15 @@ object AdGuard {
                     if (canChange) buttons("Connect" to { login(a) })
                 }
                 g.has("error") -> row("Can't read AdGuard Home", g.optString("error"))
-                else -> status(a, this, g, canChange)
+                else -> {
+                    if (!g.optBoolean("wired")) {
+                        row("Not blocking anything yet", "The router's DNS doesn't go through AdGuard Home (port ${g.optInt("dns_port")}).")
+                        if (canChange) buttons("Send DNS through it" to {
+                            a.act("DNS now goes through AdGuard Home") { a.api.post("adguard_dns", JSONObject().put("on", true)) }
+                        })
+                    }
+                    status(a, this, g, canChange)
+                }
             }
         }
     }
@@ -68,6 +80,16 @@ object AdGuard {
 
     private fun pause(a: MainActivity, minutes: Int) =
         a.act("Paused for $minutes min") { a.api.post("adguard_set", JSONObject().put("enabled", false).put("minutes", minutes)) }
+
+    /** First-time setup done by the router: a new login, DNS port, dnsmasq forwarding. */
+    private fun setup(a: MainActivity, fresh: Boolean) {
+        a.formDialog("Set up AdGuard Home", listOf(Triple("Username", "admin", TEXT), Triple("Password (8+ characters)", "", PASSWORD)),
+            ok = "Set up", message = "This becomes AdGuard Home's login. It's stored on the router, not on this phone. " +
+                "Afterwards every device at home gets ads blocked through the router's DNS.") { (u, p) ->
+            if (fresh && p.length < 8) { a.toast("The password needs at least 8 characters"); return@formDialog }
+            a.act("AdGuard Home is set up") { a.api.post("adguard_setup", JSONObject().put("user", u).put("pass", p)) }
+        }
+    }
 
     private fun login(a: MainActivity) {
         a.formDialog("AdGuard Home login", listOf(Triple("Username", "", TEXT), Triple("Password", "", PASSWORD)),

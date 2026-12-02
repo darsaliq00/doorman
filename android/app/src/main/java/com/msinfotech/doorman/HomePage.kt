@@ -30,11 +30,17 @@ class HomePage(a: MainActivity) : Page(a) {
     override suspend fun tick(): Boolean {
         rates = try { a.api.speed() } catch (e: Exception) { return false }
         // While game mode is on, ping is measured live (every ~20 s).
-        if (game?.optBoolean("on") == true && ticks++ % 5 == 0) try { GameMode.pingNow(a) } catch (e: Exception) {}
-        return true
+        val down = rates.values.sumOf { it.down }; val upr = rates.values.sumOf { it.up }
+        speedText?.text = "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}"
+        // Only the live ping needs a full redraw; speed is updated in place.
+        if (game?.optBoolean("on") == true && ticks++ % 5 == 0) try { GameMode.pingNow(a); return true } catch (e: Exception) {}
+        return speedText == null
     }
 
+    private var speedText: TextView? = null
+
     override fun render(root: LinearLayout) {
+        speedText = null
         errorCard(root)
         val i = info ?: run { root.card { row("Connecting to your router…", "Through the app's own Tailscale connection") }; return }
         val wan = i.optJSONObject("wan") ?: JSONObject()
@@ -50,7 +56,7 @@ class HomePage(a: MainActivity) : Page(a) {
             })
             note(listOf(i.optString("model"), i.optString("firmware")).filter { it.isNotEmpty() }.joinToString(" · "))
             val down = rates.values.sumOf { it.down }; val upr = rates.values.sumOf { it.up }
-            row("Speed now", "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}")
+            speedText = (row("Speed now", "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}").getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView
             if (up) row("Internet", "${wan.optString("proto").uppercase()} · ${wan.optString("ip")} · up ${formatDuration(wan.optLong("uptime"))}")
             row("Router", "Up ${formatDuration(i.optLong("uptime"))}" +
                 (if (!i.isNull("temperature")) " · ${i.optInt("temperature")}°C" else "") +

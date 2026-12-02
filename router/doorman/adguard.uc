@@ -35,6 +35,34 @@ function port() {
 
 function running() { return system('pidof AdGuardHome >/dev/null 2>&1') == 0; }
 
+// AdGuard Home's DNS port, from the "dns:" section (null before its setup).
+function dns_port() {
+	let f = config_file();
+	if (!f) return null;
+	let in_dns = false;
+	for (let line in split(fs.readfile(f) ?? '', '
+')) {
+		if (match(line, /^dns:/)) { in_dns = true; continue; }
+		if (in_dns && match(line, /^[^ ]/)) in_dns = false;
+		let m = in_dns ? match(line, /^  port: ([0-9]+)/) : null;
+		if (m) return +m[1];
+	}
+	return null;
+}
+
+// Does the router's own DNS (dnsmasq) go through AdGuard Home?
+function wired() {
+	let p = dns_port();
+	if (!p) return false;
+	if (p == 53) return true;
+	let c = core.cursor(), ok = false;
+	c.foreach('dhcp', 'dnsmasq', (s) => {
+		for (let srv in (type(s.server) == 'array' ? s.server : [s.server]))
+			if (srv == '127.0.0.1#' + p) ok = true;
+	});
+	return ok;
+}
+
 function creds() {
 	let c = core.cursor();
 	let u = c.get('doorman', 'adguard', 'user'), p = c.get('doorman', 'adguard', 'pass');
@@ -69,7 +97,8 @@ function call(method, path, body, cr) {
 
 function summary() {
 	if (!installed()) return { installed: false, package: 'adguardhome' };
-	let base = { installed: true, running: running(), port: port(), connected: !!creds() };
+	let base = { installed: true, running: running(), port: port(), connected: !!creds(),
+		needs_setup: !config_file(), dns_port: dns_port(), wired: wired() };
 	if (!base.running || !base.connected) return base;
 	let st = call('GET', 'status');
 	if (st.error) return { ...base, error: st.error, login: !!st.login };
@@ -101,6 +130,93 @@ function login(user, pass) {
 	c.set('doorman', 'adguard', 'pass', cr.pass);
 	c.commit('doorman');
 	return { ok: true, version: st.version };
+}
+
+// --- First-time setup: AdGuard Home's own setup page, done for the user.
+
+const PREV = '/etc/doorman/agh_dnsmasq_prev.json';
+
+function port_free(p) {
+	return system(sprintf("netstat -lnu 2>/dev/null | grep -q ':%d '", p)) != 0;
+}
+
+function lookup_works(dport) {
+	return system(sprintf('nslookup -port=%d -timeout=3 openwrt.org 127.0.0.1 >/dev/null 2>&1', dport)) == 0;
+}
+
+// Undo wire(): put dnsmasq back to how it was.
+function unwire() {
+	let prev = core.read_json(PREV, null);
+	if (!prev) return { ok: true };
+	let c = core.cursor();
+	if (prev.noresolv != null) c.set('dhcp', prev.sec, 'noresolv', prev.noresolv); else c.delete('dhcp', prev.sec, 'noresolv');
+	if (prev.server != null) c.set('dhcp', prev.sec, 'server', prev.server); else c.delete('dhcp', prev.sec, 'server');
+	c.commit('dhcp');
+	fs.unlink(PREV);
+	system('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
+	return { ok: true };
+}
+
+// Send the router's DNS through AdGuard Home: dnsmasq keeps port 53, DHCP and
+// local names, and forwards everything else to AdGuard Home on 127.0.0.1.
+function wire() {
+	let p = dns_port();
+	if (!p) return { error: 'finish AdGuard Home setup first' };
+	if (p == 53) return { ok: true };
+	if (!lookup_works(p)) return { error: sprintf('AdGuard Home is not answering DNS on port %d', p) };
+	let c = core.cursor();
+	let sec = null;
+	c.foreach('dhcp', 'dnsmasq', (s) => { sec = sec ?? s['.name']; });
+	if (!sec) return { error: 'no dnsmasq settings found' };
+	if (!fs.stat(PREV)) {
+		core.ensure_dir('/etc/doorman');
+		core.write_json(PREV, { sec, noresolv: c.get('dhcp', sec, 'noresolv'), server: c.get('dhcp', sec, 'server') });
+	}
+	c.set('dhcp', sec, 'noresolv', '1');
+	c.set('dhcp', sec, 'server', ['127.0.0.1#' + p]);
+	c.commit('dhcp');
+	system('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
+	sleep(1500);
+	if (!lookup_works(53)) { unwire(); return { error: 'DNS stopped working through AdGuard Home, so the change was undone' }; }
+	return { ok: true };
+}
+
+// One tap: answers AdGuard Home's first-run setup (login, ports) and points
+// the router's DNS at it. On an already set-up AdGuard Home it checks the
+// login and only does the DNS part.
+function setup(user, pass) {
+	if (!installed()) return { error: 'AdGuard Home is not installed' };
+	user = trim('' + (user ?? '')); pass = '' + (pass ?? '');
+	if (!length(user)) return { error: 'choose a username' };
+	if (!config_file()) {
+		if (length(pass) < 8) return { error: 'the password needs at least 8 characters' };
+		if (!fs.stat('/usr/bin/curl')) return { error: 'AdGuard Home setup needs curl on the router', needs: 'curl' };
+		system('/etc/init.d/adguardhome enable; /etc/init.d/adguardhome restart >/dev/null 2>&1');
+		// Its setup page listens on port 3000 until the setup is done.
+		let up = false;
+		for (let i = 0; i < 20 && !up; i++) {
+			up = core.sh("curl -s -m 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/control/install/get_addresses") == '200';
+			if (!up) sleep(1000);
+		}
+		if (!up) return { error: 'AdGuard Home setup page did not start' };
+		let dp = port_free(5353) ? 5353 : 5354;
+		core.ensure_dir(core.RUN);
+		let data = core.RUN + '/agh.body';
+		fs.writefile(data, sprintf('%J', { web: { ip: '0.0.0.0', port: 3000 }, dns: { ip: '127.0.0.1', port: dp },
+			username: user, password: pass }));
+		let out = core.sh(sprintf("curl -s -m 30 -X POST -H 'Content-Type: application/json' --data-binary @%s -w '\n%%{http_code}' http://127.0.0.1:3000/control/install/configure", data));
+		fs.unlink(data);
+		let nl = rindex(out, '
+');
+		if (substr(out, nl + 1) != '200') return { error: 'AdGuard Home setup failed: ' + trim(nl >= 0 ? substr(out, 0, nl) : out) };
+		for (let i = 0; i < 15 && !dns_port(); i++) sleep(1000);
+		sleep(2000);
+	}
+	let r = login(user, pass);
+	if (r.error) return r;
+	let w = wire();
+	if (w.error) return { ...w, logged_in: true };
+	return { ok: true, version: r.version, dns_port: dns_port() };
 }
 
 // Protection on/off; minutes > 0 pauses it for that long.
@@ -165,4 +281,4 @@ function web() {
 	return { ok: true, port: p, auth: 'Basic ' + b64enc(cr.user + ':' + cr.pass) };
 }
 
-return { summary, login, set_protection, set_filter, refresh, querylog, rule, web, installed };
+return { summary, login, setup, wire, unwire, set_protection, set_filter, refresh, querylog, rule, web, installed };

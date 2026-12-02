@@ -192,12 +192,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun draw(page: Page) {
+        // Keep the scroll position when the same page is drawn again.
+        val scroller = content.parent as? android.view.View
+        val y = if (page === drawnPage) scroller?.scrollY ?: 0 else 0
+        drawnPage = page
         content.removeAllViews()
         if (role == "viewer") content.card(color(R.color.waiting_bg)) {
             row("View only", "You can look, but changes need the router's owner or an admin.")
         }
         page.render(content)
+        if (y > 0) scroller?.post { scroller.scrollTo(0, y) }
     }
+    private var drawnPage: Page? = null
 
     /** Re-draw the current page without loading (after a tick or local change). */
     fun redraw() {
