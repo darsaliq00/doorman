@@ -1,0 +1,74 @@
+# Builds the iOS app on GitHub's macOS machines (no Mac needed): the Tailscale
+# library from Go, the app for the simulator (with screenshots of the demo
+# mode) and an unsigned .ipa for sideloading (AltStore / SideStore sign it
+# with your own Apple ID).
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", "tsbridge/**", ".github/workflows/ios.yml", "android/app/src/main/assets/router-setup.sh"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tsbridge/go.mod
+          cache-dependency-path: tsbridge/go.sum
+
+      - name: Tailscale library (Tsbridge.xcframework)
+        run: sh ios/build-tsbridge.sh
+
+      - name: Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project ios/Doorman.xcodeproj -scheme Doorman -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tail -40
+          test -d build/sim/Build/Products/Debug-iphonesimulator/Doorman.app
+
+      - name: Screenshots (demo mode in the simulator)
+        run: |
+          set -x
+          DEV=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r,l in d.items() if "iOS" in r for x in l if x["name"].startswith("iPhone")))')
+          xcrun simctl boot "$DEV" || true
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" build/sim/Build/Products/Debug-iphonesimulator/Doorman.app
+          mkdir -p shots
+          for t in 0 1 2 3; do
+            xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
+            xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -tab $t
+            sleep 6
+            xcrun simctl io "$DEV" screenshot shots/tab$t.png
+          done
+          xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
+          xcrun simctl launch "$DEV" com.msinfotech.doorman
+          sleep 5
+          xcrun simctl io "$DEV" screenshot shots/first-run.png
+
+      - name: Build the unsigned .ipa
+        run: |
+          xcodebuild -project ios/Doorman.xcodeproj -scheme Doorman -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dev \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          mkdir -p Payload
+          cp -R build/dev/Build/Products/Release-iphoneos/Doorman.app Payload/
+          zip -qr Doorman-unsigned.ipa Payload
+          ls -la Doorman-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Doorman-ios
+          path: |
+            Doorman-unsigned.ipa
+            shots/

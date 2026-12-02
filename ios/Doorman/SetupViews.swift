@@ -1,0 +1,165 @@
+import SwiftUI
+import AVFoundation
+import Tsbridge
+
+// MARK: - Settings
+
+struct SettingsView: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) var dismiss
+    @State private var signingIn = false
+
+    var body: some View {
+        Form {
+            Section("Routers") {
+                ForEach(app.routers) { r in
+                    Button { app.pick(r.id) } label: {
+                        HStack {
+                            Text(r.name).subtitle(r.url + (r.direct ? " · direct" : " · built-in Tailscale"))
+                            Spacer()
+                            if r.id == app.current?.id { Image(systemName: "checkmark") }
+                        }
+                    }.foregroundStyle(.primary)
+                }
+                .onDelete { idx in idx.map { app.routers[$0].id }.forEach(app.remove) }
+                NavigationLink("Add a router") { AddRouterView(first: false) }
+            }
+            Section(header: Text("Tailscale"), footer: Text("Doorman has Tailscale built in: it reaches your router over your own private tailnet from anywhere. Sign in with the same account as the router.")) {
+                if Tailnet.joined {
+                    Label("This phone is signed in", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Button("Sign out", role: .destructive) { Tailnet.reset(); app.reload += 1 }
+                } else {
+                    Button(signingIn ? "Waiting for the login…" : "Sign in with Tailscale") { Task { await TailscaleLogin.run(app) { signingIn = $0 } } }
+                        .disabled(signingIn)
+                }
+            }
+            Section {
+                Link("Doorman on GitHub", destination: URL(string: "https://github.com/darsaliq00/doorman")!)
+                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+            } footer: { Text("Based on Doorman by Mohammad Saliq. Free software under the GNU GPL v3 or later.") }
+        }
+        .navigationTitle("Settings")
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    }
+}
+
+enum TailscaleLogin {
+    /// Open the Tailscale login page and wait (up to 10 min) until it's done.
+    @MainActor static func run(_ app: AppState, busy: @escaping (Bool) -> Void) async -> Bool {
+        busy(true); defer { busy(false) }
+        do {
+            let link = try await Tailnet.beginLogin()
+            if link.isEmpty { return true }
+            await UIApplication.shared.open(URL(string: link)!)
+            for _ in 0..<200 {
+                try await Task.sleep(nanoseconds: 3_000_000_000)
+                if await Tailnet.loginDone() { app.show("Signed in with Tailscale"); app.reload += 1; return true }
+            }
+            app.show("Login not finished. Try again.")
+        } catch { app.show("Couldn't start Tailscale: " + error.localizedDescription) }
+        return false
+    }
+}
+
+// MARK: - Adding a router
+
+struct AddRouterView: View {
+    @EnvironmentObject var app: AppState
+    let first: Bool
+    @State private var scanning = false
+    @State private var manual = false
+    @State private var name = "Home"
+    @State private var url = ""
+    @State private var token = ""
+    @State private var direct = false
+    @State private var status = ""
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Image(systemName: "door.left.hand.closed").font(.system(size: 44)).foregroundStyle(.blue)
+                    Text(first ? "Welcome to Doorman" : "Add a router").font(.title2.bold())
+                    Text("Manage your OpenWrt router from your phone: approve new devices, WiFi, guest WiFi and more.").foregroundStyle(.secondary)
+                }.padding(.vertical, 8)
+            }
+            Section(footer: Text("Installs Doorman on your OpenWrt router and connects the app. The phone must be on the router's WiFi.")) {
+                NavigationLink { InstallView() } label: { Label("Set up Doorman on a router (with its password)", systemImage: "wand.and.stars") }
+            }
+            Section(header: Text("Doorman is already on the router"), footer: Text("On the router run: doorman pair, then scan its QR code.")) {
+                Button { scanning = true } label: { Label("Scan the router's QR code", systemImage: "qrcode.viewfinder") }
+                Button { manual.toggle() } label: { Label("Type the address and token", systemImage: "keyboard") }
+                if manual {
+                    TextField("Name", text: $name)
+                    TextField("Address, e.g. http://100.64.0.1:8099", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Toggle("Direct (home WiFi or my own VPN app)", isOn: $direct)
+                    Button("Connect") { Task { await connect() } }.disabled(url.isEmpty || token.isEmpty)
+                }
+                if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .navigationTitle(first ? "Doorman" : "Add a router")
+        .sheet(isPresented: $scanning) {
+            QRScanner { code in
+                scanning = false
+                guard let u = URLComponents(string: code), u.scheme == "doorman", u.host == "pair" else { status = "That QR code isn't from \"doorman pair\"."; return }
+                let q = Dictionary(uniqueKeysWithValues: (u.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+                url = q["u"] ?? ""; token = q["t"] ?? ""; if let n = q["n"], !n.isEmpty { name = n }
+                direct = !(url.contains("//100."))
+                manual = true
+                Task { await connect() }
+            }.ignoresSafeArea()
+        }
+    }
+
+    private func connect() async {
+        let r = Router(id: AppState.newId(), name: name.isEmpty ? "Router" : name, url: url.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+                       token: token.trimmingCharacters(in: .whitespaces), direct: direct)
+        if !direct && !Tailnet.joined {
+            status = "First sign this phone in to Tailscale…"
+            guard await TailscaleLogin.run(app, busy: { _ in }) else { status = "Tailscale sign-in didn't finish."; return }
+        }
+        status = "Contacting the router…"
+        do {
+            let l = try await Api(router: r, demo: false).get("list")
+            app.save(r); app.pick(r.id)
+            status = "Connected: \(l["devices"].array.count) devices."
+        } catch { status = "Failed: " + error.localizedDescription }
+    }
+}
+
+// MARK: - QR scanner
+
+struct QRScanner: UIViewControllerRepresentable {
+    let found: (String) -> Void
+    func makeUIViewController(context: Context) -> ScannerVC { let v = ScannerVC(); v.found = found; return v }
+    func updateUIViewController(_ vc: ScannerVC, context: Context) {}
+
+    final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+        var found: ((String) -> Void)?
+        private let session = AVCaptureSession()
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .black
+            guard let cam = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: cam),
+                  session.canAddInput(input) else {
+                let l = UILabel(); l.text = "No camera available"; l.textColor = .white; l.frame = view.bounds; l.textAlignment = .center
+                view.addSubview(l); return
+            }
+            session.addInput(input)
+            let out = AVCaptureMetadataOutput()
+            if session.canAddOutput(out) { session.addOutput(out); out.setMetadataObjectsDelegate(self, queue: .main); out.metadataObjectTypes = [.qr] }
+            let preview = AVCaptureVideoPreviewLayer(session: session)
+            preview.frame = view.layer.bounds; preview.videoGravity = .resizeAspectFill
+            view.layer.addSublayer(preview)
+            DispatchQueue.global().async { self.session.startRunning() }
+        }
+        override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); session.stopRunning() }
+        func metadataOutput(_ o: AVCaptureMetadataOutput, didOutput objs: [AVMetadataObject], from c: AVCaptureConnection) {
+            guard let s = (objs.first as? AVMetadataMachineReadableCodeObject)?.stringValue else { return }
+            session.stopRunning()
+            found?(s); found = nil
+        }
+    }
+}
