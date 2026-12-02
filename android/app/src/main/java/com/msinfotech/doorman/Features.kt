@@ -10,6 +10,8 @@ import android.widget.ScrollView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -61,11 +63,7 @@ object GameMode {
     private fun installSqm(a: MainActivity) {
         a.confirm("Install SQM?", "Installs sqm-scripts (and kmod-sched-ctinfo, so downloads get priority too) on the router. " +
             "Nothing changes until you turn game mode on.", "Install") {
-            a.toast("Installing… this can take a minute")
-            a.act("SQM installed") {
-                a.api.post("install", JSONObject().put("package", "sqm-scripts"))
-                try { a.api.post("install", JSONObject().put("package", "kmod-sched-ctinfo")) } catch (e: Exception) {}
-            }
+            PkgJob.run(a, "pkg_install", listOf("sqm-scripts", "kmod-sched-ctinfo", "luci-app-sqm"), "Installing SQM", "SQM installed")
         }
     }
 
@@ -309,3 +307,38 @@ class BloatHistoryGraph(context: Context, private val tests: List<JSONObject>) :
 }
 
 fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }
+
+/** Runs a package job on the router (install or update, one or several packages) and shows its progress. */
+object PkgJob {
+    fun run(a: MainActivity, action: String, names: List<String>, title: String, done: String) {
+        a.lifecycleScope.launch {
+            try {
+                a.api.post(action, JSONObject().put("name", names.joinToString(" ")))
+            } catch (e: Exception) { a.toast(e.message?.take(160) ?: "failed"); return@launch }
+            val out = android.widget.TextView(a).apply {
+                typeface = android.graphics.Typeface.MONOSPACE; textSize = 11f
+                setPadding(a.dp(20), a.dp(8), a.dp(20), 0); text = "Starting…"
+            }
+            val bar = com.google.android.material.progressindicator.LinearProgressIndicator(a).apply {
+                isIndeterminate = true; setPadding(a.dp(20), a.dp(8), a.dp(20), 0)
+            }
+            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(bar); addView(out) }
+            val dlg = MaterialAlertDialogBuilder(a).setTitle(title)
+                .setView(ScrollView(a).apply { addView(box) })
+                .setCancelable(false).setPositiveButton("Hide", null).show()
+            while (true) {
+                val j = try { a.api.get("pkg_job") } catch (e: Exception) { kotlinx.coroutines.delay(2000); continue }
+                out.text = j.optString("output").trim().ifEmpty { "Working…" }.takeLast(2500)
+                if (j.optString("state") == "running") { kotlinx.coroutines.delay(1500); continue }
+                bar.visibility = View.GONE
+                val ok = j.optString("state") == "done"
+                dlg.setTitle(if (ok) "Done" else "Didn't work")
+                a.toast(if (ok) done else "Failed: see the output")
+                StorePage.Cache.clear(a)
+                a.current?.force = true
+                a.refresh()
+                break
+            }
+        }
+    }
+}

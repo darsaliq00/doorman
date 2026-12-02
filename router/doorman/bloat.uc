@@ -89,9 +89,22 @@ function sqm_section(c) {
 	return found;
 }
 
+// What SQM needs that isn't there yet (a half-finished install leaves
+// sqm-scripts without tc or the cake/ifb kernel modules).
+function sqm_missing() {
+	let kmod = (m) => fs.stat(sprintf('/lib/modules/%s/%s.ko', trim(core.sh('uname -r')), m));
+	let out = [];
+	if (!fs.stat('/etc/init.d/sqm')) push(out, 'sqm-scripts');
+	if (!fs.stat('/usr/sbin/tc') && !fs.stat('/sbin/tc')) push(out, 'tc-tiny');
+	if (!kmod('sch_cake')) push(out, 'kmod-sched-cake');
+	if (!kmod('ifb')) push(out, 'kmod-ifb');
+	return out;
+}
+
 function sqm_status() {
+	let missing = sqm_missing();
 	let installed = !!fs.stat('/etc/init.d/sqm');
-	if (!installed) return { installed: false, package: 'sqm-scripts' };
+	if (!installed || length(missing)) return { installed: false, package: 'sqm-scripts', missing };
 	let c = core.cursor();
 	let id = sqm_section(c);
 	if (!id) return { installed: true, configured: false };
@@ -166,7 +179,9 @@ function test(force) {
 }
 
 function last() {
-	return core.read_json(LAST, null) ?? { none: true, sqm: sqm_status() };
+	let r = core.read_json(LAST, null) ?? { none: true };
+	r.sqm = sqm_status();       // now, not as it was at the last test
+	return r;
 }
 
 function history() {

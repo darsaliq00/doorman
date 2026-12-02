@@ -440,7 +440,33 @@ function job() {
 	return j;
 }
 
+// Run a package command in the background; job() reports its progress.
+function run_job(action, name, cmd) {
+	core.ensure_dir(core.RUN);
+	fs.unlink(core.RUN + '/pkgjob.done');
+	fs.writefile(JOBLOG, '');
+	core.write_json(JOB, { state: 'running', action, name, started: core.now() });
+	system(sprintf("(%s > %s 2>&1; echo $? > %s/pkgjob.done) </dev/null >/dev/null 2>&1 &", cmd, JOBLOG, core.RUN));
+	return { ok: true, started: true, action, name };
+}
+
 function start(action, name) {
+	// Several packages at once ("a b c"): install them together, or update
+	// them all in one go. Core packages are never touched this way.
+	let names = filter(split(trim('' + (name ?? '')), /[ ,]+/), (n) => length(n));
+	if (length(names) > 1) {
+		for (let n in names) if (!good_name(n)) return { error: 'bad package name' };
+		if (job().state == 'running') return { error: 'another package job is still running' };
+		let list = join(' ', map(names, core.shq));
+		let cmd;
+		if (action == 'install')
+			cmd = apk() ? 'apk update && apk add ' + list : 'opkg update && opkg install ' + list;
+		else if (action == 'update') {
+			for (let n in names) if (is_protected(n)) return { error: n + ' is a core package: update it with a firmware upgrade' };
+			cmd = apk() ? 'apk update && apk add --upgrade ' + list : 'opkg update && opkg upgrade ' + list;
+		} else return { error: 'unknown action' };
+		return run_job(action, join(' ', names), cmd);
+	}
 	if (!good_name(name)) return { error: 'bad package name' };
 	let cur = job();
 	if (cur.state == 'running') return { error: 'another package job is still running (' + cur.name + ')' };
@@ -481,13 +507,7 @@ function start(action, name) {
 	} else if (action == 'refresh') {
 		cmd = apk() ? 'apk update' : 'opkg update';
 	} else return { error: 'unknown action' };
-
-	core.ensure_dir(core.RUN);
-	fs.unlink(core.RUN + '/pkgjob.done');
-	fs.writefile(JOBLOG, '');
-	core.write_json(JOB, { state: 'running', action, name, started: core.now() });
-	system(sprintf("(%s > %s 2>&1; echo $? > %s/pkgjob.done) </dev/null >/dev/null 2>&1 &", cmd, JOBLOG, core.RUN));
-	return { ok: true, started: true, action, name };
+	return run_job(action, name, cmd);
 }
 
 // --- Store home: storage, top picks, updates, categories ---

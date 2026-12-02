@@ -256,6 +256,42 @@ function set_enforce(on) {
 	return apply_rules() ? { ok: true } : { error: 'firewall update failed' };
 }
 
+// With flow offloading on, established connections skip the firewall, so
+// the nft counters miss most traffic (all of it with hardware offload).
+// Conntrack still counts offloaded connections: sum them per device instead.
+function offloading() {
+	let on = false;
+	core.cursor().foreach('firewall', 'defaults', (s) => { if (s.flow_offloading == '1') on = true; });
+	return on;
+}
+
+function conntrack_bytes() {
+	if (trim(fs.readfile('/proc/sys/net/netfilter/nf_conntrack_acct') ?? '1') == '0') {
+		fs.writefile('/proc/sys/net/netfilter/nf_conntrack_acct', '1');
+		fs.writefile('/etc/sysctl.d/90-doorman.conf', 'net.netfilter.nf_conntrack_acct=1\n');
+	}
+	let up = {}, down = {};
+	// Per LAN address: bytes it sent (original direction) and received (reply).
+	let awk = core.RUN + '/ct.awk';
+	if (!fs.stat(awk)) {
+		core.ensure_dir(core.RUN);
+		fs.writefile(awk, join('\n', [
+			'/^ipv4/ { s = ""; ob = ""; rb = ""',
+			'  for (i = 1; i <= NF; i++) {',
+			'    if (s == "" && $i ~ /^src=/) s = substr($i, 5)',
+			'    else if ($i ~ /^bytes=/) { if (ob == "") ob = substr($i, 7); else if (rb == "") rb = substr($i, 7) }',
+			'  }',
+			'  if (s ~ /^(10|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.]/ && ob != "") { u[s] += ob; d[s] += rb }',
+			'}',
+			'END { for (k in u) printf "%s %.0f %.0f\\n", k, u[k], d[k] }', '']));
+	}
+	for (let line in split(core.sh('awk -f ' + awk + ' /proc/net/nf_conntrack 2>/dev/null'), '\n')) {
+		let f = split(line, ' ');
+		if (length(f) == 3) { up[f[0]] = +f[1]; down[f[0]] = +f[2]; }
+	}
+	return { up, down };
+}
+
 // Live speed per device: byte counters now vs the previous call.
 function speed() {
 	let read = (set) => {
@@ -269,8 +305,12 @@ function speed() {
 				if (e.elem?.val) out[e.elem.val] = e.elem.counter?.bytes ?? 0;
 		return out;
 	};
-	let cur = { t: core.mono(), up: read('up4'), down: read('down4') };
+	let off = offloading();
+	let ct = off ? conntrack_bytes() : null;
+	let cur = off ? { t: core.mono(), up: ct.up, down: ct.down, src: 'conntrack' }
+	              : { t: core.mono(), up: read('up4'), down: read('down4'), src: 'nft' };
 	let prev = core.read_json(SPEED, null);
+	if (prev && prev.src != cur.src) prev = null;      // switched counting method: start over
 	core.write_json(SPEED, cur);
 	let ipmac = {};
 	for (let line in split(fs.readfile('/proc/net/arp') ?? '', '\n')) {

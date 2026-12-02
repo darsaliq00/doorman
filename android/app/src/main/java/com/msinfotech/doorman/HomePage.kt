@@ -99,9 +99,12 @@ class HomePage(a: MainActivity) : Page(a) {
                     a.act("Router rebooting") { a.api.post("reboot") }
                 }
             }
+            // The router remembers whether "all lights off" is on (older routers don't say).
+            val lightsOn = info?.optBoolean("lights_on", this@HomePage.lightsOn) ?: this@HomePage.lightsOn
             row(if (lightsOn) "Turn router lights off" else "Turn router lights on", null, icon = R.drawable.ic_shield) {
-                lightsOn = !lightsOn
-                a.act(if (lightsOn) "Lights on" else "Lights off") { a.api.post("lights", JSONObject().put("on", lightsOn)) }
+                val on = !lightsOn
+                this@HomePage.lightsOn = on
+                a.act(if (on) "Lights on" else "Lights off") { a.api.post("lights", JSONObject().put("on", on)) }
             }
             if (a.pro) row("Router settings (LuCI)", "Opens already logged in", icon = R.drawable.ic_tune) {
                 a.startActivity(Intent(a, RouterActivity::class.java))

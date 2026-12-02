@@ -29,7 +29,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var pages: Map<Int, Page>
-    private var current: Page? = null
+    var current: Page? = null
+        private set
     private var ticker: Job? = null
 
     // File pickers used by the Router tab (backup / restore).

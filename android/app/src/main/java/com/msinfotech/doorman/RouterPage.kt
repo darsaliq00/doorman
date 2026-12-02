@@ -214,12 +214,19 @@ class RouterPage(a: MainActivity) : Page(a) {
 
             // SQM status and the suggested fix
             when {
-                !sqm.optBoolean("installed", true) ->
-                    row("SQM not installed", "SQM (cake) is the fix for bufferbloat. Tap to install sqm-scripts") {
-                        a.confirm("Install SQM?", "Installs sqm-scripts on the router. Nothing changes until you turn it on.", "Install") {
-                            a.act("SQM installed") { a.api.post("install", JSONObject().put("package", "sqm-scripts")) }
+                !sqm.optBoolean("installed", true) -> {
+                    // What's missing (a half-finished install leaves some of it out).
+                    val missing = sqm.optJSONArray("missing")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+                        ?.ifEmpty { null } ?: listOf("sqm-scripts")
+                    val partly = "sqm-scripts" !in missing
+                    row(if (partly) "SQM is missing parts" else "SQM not installed",
+                        (if (partly) "Needs: " + missing.joinToString(", ") else "SQM (cake) is the fix for bufferbloat") + ". Tap to install") {
+                        val pkgs = (missing + "luci-app-sqm").distinct()
+                        a.confirm("Install SQM?", "Installs ${pkgs.joinToString(", ")} on the router. Nothing changes until you turn it on.", "Install") {
+                            PkgJob.run(a, "pkg_install", pkgs, "Installing SQM", "SQM installed")
                         }
                     }
+                }
                 sqm.optBoolean("configured") ->
                     switchRow("SQM (smart queue)", "${sqm.optString("interface")} · down ${kbit(sqm.optLong("download"))} · up ${kbit(sqm.optLong("upload"))}",
                         sqm.optBoolean("enabled")) { on ->

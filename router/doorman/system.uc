@@ -47,6 +47,7 @@ function info() {
 		lan_ip: core.cursor().get('network', 'lan', 'ipaddr') ?? '',
 		tailscale_ip: trim(core.sh('tailscale ip -4 2>/dev/null | head -1')),
 		pending_change: core.pending_change(),
+		lights_on: core.cursor().get('doorman', 'main', 'lights_off') != '1',
 		time: core.now(),
 	};
 }
@@ -107,8 +108,42 @@ function port_lights(on) {
 }
 
 // All lights off/on. Restores the router's own light setup when turning on.
+// Each light's state before "all lights off", so "on" can put back exactly
+// what the router had (also lights it sets up itself at boot, which
+// /etc/init.d/led doesn't know about).
+const LED_SAVED = '/etc/doorman/leds_saved.json';
+const LED_EXTRA = ['device_name', 'link', 'tx', 'rx', 'interval', 'delay_on', 'delay_off', 'invert'];
+
+function led_snapshot() {
+	let out = {};
+	for (let p in fs.glob('/sys/class/leds/*')) {
+		let m = match(fs.readfile(p + '/trigger') ?? '', /\[([^\]]+)\]/);
+		let s = { trigger: m ? m[1] : 'none', brightness: trim(fs.readfile(p + '/brightness') ?? '0') };
+		for (let k in LED_EXTRA) {
+			let v = fs.readfile(p + '/' + k);
+			if (v != null) s[k] = trim(v);
+		}
+		out[replace(p, /^.*\//, '')] = s;
+	}
+	return out;
+}
+
+function led_restore(saved) {
+	for (let name, s in saved) {
+		let p = '/sys/class/leds/' + name;
+		if (!fs.stat(p)) continue;
+		fs.writefile(p + '/trigger', s.trigger);
+		if (s.trigger == 'none') { fs.writefile(p + '/brightness', s.brightness); continue; }
+		// Trigger settings (netdev's device and link/tx/rx, timer delays…)
+		// appear once the trigger is set.
+		for (let k in LED_EXTRA)
+			if (s[k] != null && fs.stat(p + '/' + k)) fs.writefile(p + '/' + k, s[k]);
+	}
+}
+
 function lights(on) {
 	let c = core.cursor();
+	let was_off = c.get('doorman', 'main', 'lights_off') == '1';
 	c.set('doorman', 'main', 'lights_off', on ? '0' : '1');
 	c.commit('doorman');
 	// A fixed colour chosen in the app replaces the router's status script.
@@ -117,10 +152,13 @@ function lights(on) {
 	let script = fs.stat('/etc/init.d/ledstatus') && !fixed;
 	if (fs.stat('/etc/init.d/ledstatus') && !on) system('/etc/init.d/ledstatus stop');
 	if (on) {
+		let saved = core.read_json(LED_SAVED, null);
+		if (saved) { led_restore(saved); fs.unlink(LED_SAVED); }
 		system('/etc/init.d/led restart >/dev/null 2>&1');
 		if (script) system('/etc/init.d/ledstatus restart >/dev/null 2>&1');
 		rgb.reapply();
 	} else {
+		if (!was_off) { core.ensure_dir('/etc/doorman'); core.write_json(LED_SAVED, led_snapshot()); }
 		for (let p in fs.glob('/sys/class/leds/*')) {
 			fs.writefile(p + '/trigger', 'none');
 			fs.writefile(p + '/brightness', '0');

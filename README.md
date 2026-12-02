@@ -100,7 +100,8 @@ server.
 
 ## Requirements
 
-- OpenWrt 23.05 or newer (works with `opkg` and with `apk` on 25.x), with the
+- OpenWrt 23.05 or newer (works with `opkg` and with `apk` on 25.x; tested on
+  25.12; reports from 23.05 and 24.10 welcome), with the
   standard `ucode`, `nftables` (fw4) and `uhttpd`. 22.03 may work.
 - To use it away from home: Tailscale on the router (`doorman pair` sets it
   up). At home, or with your own VPN, **Direct connection** needs nothing extra.

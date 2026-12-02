@@ -62,7 +62,7 @@ class StorePage(a: MainActivity) : Page(a) {
     private fun cacheKey() = "${Prefs(a).current?.id}|$mode|$query|$categoryId"
 
     /** Store pages loaded recently, in memory and (home page) on disk. */
-    private object Cache {
+    object Cache {
         private const val MAX_AGE = 30 * 60 * 1000L
         private val mem = HashMap<String, Pair<Long, JSONObject>>()
 
@@ -342,8 +342,15 @@ class StorePage(a: MainActivity) : Page(a) {
         val list = d.optJSONArray("updates")?.objects().orEmpty()
         lastUpdates = list.size
         if (list.isEmpty()) { root.card { row("Everything is up to date", "No package updates right now.") }; return }
+        // Everything except the core system can be updated in one go.
+        val safe = list.filter { !it.optBoolean("core") && !it.optBoolean("protected") }.map { it.optString("name") }
         root.card {
-            note("Update packages one at a time. For OpenWrt itself (kernel, core system) use Router → Firmware: a full upgrade is safer than mixing versions.")
+            note("Core system packages (kernel, firmware, base files) are left out of \"Update all\": for those use Router → Firmware, a full upgrade is safer than mixing versions.")
+            if (canChange && safe.isNotEmpty()) buttons("Update all (${safe.size})" to {
+                a.confirm("Update ${safe.size} packages?", safe.joinToString(", "), "Update all") {
+                    PkgJob.run(a, "pkg_update", safe, "Updating ${safe.size} packages", "Packages updated")
+                }
+            })
         }
         root.sectionTitle("Updates · ${list.size}")
         root.card {
