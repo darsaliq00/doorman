@@ -41,6 +41,24 @@ class StorePage(a: MainActivity) : Page(a) {
 
     private val canChange get() = a.role != "viewer"
 
+    // Live progress: views of each package row and of the queue card, updated
+    // in place on every poll instead of redrawing the page.
+    private class RowRef(val status: TextView, val bar: LinearProgressIndicator, val btn: MaterialButton)
+    private val rows = HashMap<String, MutableList<RowRef>>()
+    private var queueCard: Triple<TextView, LinearProgressIndicator, TextView>? = null
+
+    init {
+        PkgQueue.listeners += { j -> if (a.current === this) onQueue(j) }
+        PkgQueue.finishedListeners += { j ->
+            Cache.clear(a)
+            force = true
+            val items = j.optJSONArray("items")?.objects().orEmpty()
+            val bad = items.count { it.optString("state") == "failed" }
+            a.toast(if (bad == 0 && j.optString("state") == "done") "Done" else "Some packages didn't install: see Details")
+            if (a.current === this) a.refresh()
+        }
+    }
+
     override suspend fun load() {
         // Store pages change rarely: reuse what was loaded in the last 30
         // minutes (also across app restarts for the home page). Pull down to
@@ -57,6 +75,8 @@ class StorePage(a: MainActivity) : Page(a) {
             Mode.SEARCH -> a.api.get("pkg_search", "q=" + Uri.encode(query) + "&n=100")
         }
         data?.takeIf { !it.has("error") }?.let { Cache.put(a, key, it, disk = mode == Mode.HOME) }
+        // A queue started elsewhere (Router page, another phone): pick it up.
+        if (!PkgQueue.running) PkgQueue.resume(a)
     }
 
     private fun cacheKey() = "${Prefs(a).current?.id}|$mode|$query|$categoryId"
@@ -95,9 +115,11 @@ class StorePage(a: MainActivity) : Page(a) {
     }
 
     override fun render(root: LinearLayout) {
+        rows.clear(); queueCard = null
         errorCard(root)
         searchBar(root)
         chips(root)
+        queueCardView(root)
         val d = data ?: run { root.card { row("Loading the store…", "Asking your router what it can install") }; return }
         if (d.has("error")) { root.card { row(d.optString("error")) }; return }
         when (mode) {
@@ -348,7 +370,7 @@ class StorePage(a: MainActivity) : Page(a) {
             note("Core system packages (kernel, firmware, base files) are left out of \"Update all\": for those use Router → Firmware, a full upgrade is safer than mixing versions.")
             if (canChange && safe.isNotEmpty()) buttons("Update all (${safe.size})" to {
                 a.confirm("Update ${safe.size} packages?", safe.joinToString(", "), "Update all") {
-                    PkgJob.run(a, "pkg_update", safe, "Updating ${safe.size} packages", "Packages updated")
+                    start("pkg_update", safe.joinToString(" "), "Updating ${safe.size} packages")
                 }
             })
         }
@@ -401,9 +423,109 @@ class StorePage(a: MainActivity) : Page(a) {
             text = meta; alpha = 0.55f
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelSmall)
         })
+        val status = TextView(a).apply {
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium)
+            setTextColor(a.attrColor(androidx.appcompat.R.attr.colorPrimary))
+            visibility = View.GONE
+        }
+        val bar = LinearProgressIndicator(a).apply {
+            trackCornerRadius = a.dp(2); setPadding(0, a.dp(4), 0, 0); visibility = View.GONE
+        }
+        texts.addView(status); texts.addView(bar)
         row.addView(texts)
-        row.addView(actionButton(p))
+        val btn = actionButton(p)
+        row.addView(btn)
         parent.addView(row)
+        val ref = RowRef(status, bar, btn)
+        rows.getOrPut(name) { mutableListOf() } += ref
+        applyRow(ref, PkgQueue.item(name))
+    }
+
+    /** A package row following its queue item: waiting, downloading %, installing, done. */
+    private fun applyRow(r: RowRef, it: JSONObject?) {
+        val st = it?.optString("state")
+        val show = it != null && (st == "queued" || st == "running" || st == "failed" || PkgQueue.running)
+        if (!show) { r.status.visibility = View.GONE; r.bar.visibility = View.GONE; return }
+        it!!
+        r.status.visibility = View.VISIBLE
+        r.status.text = PkgQueue.statusText(it)
+        val active = st == "queued" || st == "running"
+        if (active) {
+            val pct = PkgQueue.percent(it)
+            val wantIndeterminate = pct == null
+            if (r.bar.isIndeterminate != wantIndeterminate) {
+                // The bar must be hidden to switch between busy and percentage.
+                r.bar.visibility = View.INVISIBLE
+                r.bar.isIndeterminate = wantIndeterminate
+            }
+            r.bar.visibility = View.VISIBLE
+            if (pct != null) r.bar.setProgressCompat(pct, true)
+        } else r.bar.visibility = View.GONE
+        when (st) {
+            "queued" -> { r.btn.text = "Cancel"; r.btn.isEnabled = canChange; r.btn.setOnClickListener { cancelQueue() } }
+            "running" -> { r.btn.text = PkgQueue.percent(it)?.let { p -> "$p%" } ?: "…"; r.btn.isEnabled = false }
+            "done" -> if (it.optString("action") == "remove") { r.btn.text = "Removed"; r.btn.isEnabled = false }
+                      else { r.btn.text = "Open"; r.btn.isEnabled = true; r.btn.setOnClickListener { _ -> details(it.optString("name")) } }
+            "failed" -> { r.btn.text = "Details"; r.btn.isEnabled = true; r.btn.setOnClickListener { queueDetails() } }
+        }
+    }
+
+    /** "Installing 2 of 5" card at the top while the router works through the queue. */
+    private fun queueCardView(root: LinearLayout) {
+        val j = PkgQueue.job ?: return
+        if (!PkgQueue.running) return
+        root.card(a.attrColor(com.google.android.material.R.attr.colorSecondaryContainer)) {
+            val title = TextView(a).apply {
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+                setPadding(a.dp(18), a.dp(14), a.dp(18), 0)
+            }
+            val bar = LinearProgressIndicator(a).apply { trackCornerRadius = a.dp(3); setPadding(a.dp(18), a.dp(10), a.dp(18), 0) }
+            val sub = TextView(a).apply { setPadding(a.dp(18), a.dp(6), a.dp(18), 0); alpha = 0.8f }
+            addView(title); addView(bar); addView(sub)
+            if (canChange) buttons("Details" to { queueDetails() }, "Cancel the rest" to { cancelQueue() }, outlined = true)
+            else buttons("Details" to { queueDetails() }, outlined = true)
+            queueCard = Triple(title, bar, sub)
+        }
+        updateQueueCard(j)
+    }
+
+    private fun updateQueueCard(j: JSONObject) {
+        val (title, bar, sub) = queueCard ?: return
+        title.text = PkgQueue.title(j)
+        val items = j.optJSONArray("items")?.objects().orEmpty()
+        val cur = items.firstOrNull { it.optString("state") == "running" }
+        sub.text = (cur?.let { PkgQueue.statusText(it) } ?: "Starting…") +
+            if (items.size > 1) " · ${j.optInt("percent")}% of everything" else ""
+        bar.setProgressCompat(if (items.size > 1) j.optInt("percent") else (cur?.let { PkgQueue.percent(it) } ?: 0), true)
+    }
+
+    private fun onQueue(j: JSONObject) {
+        // The queue card appears: draw the page again (the scroll position is kept).
+        if (j.optString("state") == "running" && queueCard == null) { a.redraw(); return }
+        updateQueueCard(j)
+        val byName = j.optJSONArray("items")?.objects().orEmpty().associateBy { it.optString("name") }
+        for ((name, refs) in rows) refs.forEach { applyRow(it, byName[name]) }
+    }
+
+    private fun cancelQueue() {
+        a.confirm("Cancel the rest?", "The package being worked on now finishes; the ones still waiting are skipped.", "Cancel the rest") {
+            a.lifecycleScope.launch {
+                try { a.api.post("pkg_cancel"); a.toast("The rest is cancelled") } catch (e: Exception) { a.toast(e.message ?: "failed") }
+            }
+        }
+    }
+
+    /** The router's own output for the queue, for when something fails. */
+    private fun queueDetails() {
+        a.lifecycleScope.launch {
+            val j = try { a.api.get("pkg_job") } catch (e: Exception) { PkgQueue.job ?: return@launch }
+            val out = TextView(a).apply {
+                typeface = Typeface.MONOSPACE; textSize = 11f; setPadding(a.dp(20), a.dp(8), a.dp(20), 0)
+                text = j.optString("output").trim().ifEmpty { "No output yet." }.takeLast(3500); setTextIsSelectable(true)
+            }
+            MaterialAlertDialogBuilder(a).setTitle(PkgQueue.title(j))
+                .setView(ScrollView(a).apply { addView(out) }).setPositiveButton("Close", null).show()
+        }
     }
 
     private fun actionButton(p: JSONObject): MaterialButton {
@@ -532,36 +654,13 @@ class StorePage(a: MainActivity) : Page(a) {
     private fun start(action: String, name: String, title: String) {
         a.lifecycleScope.launch {
             try {
-                a.api.post(action, JSONObject().put("name", name))
-                watchJob(title)
+                val r = a.api.post(action, JSONObject().put("name", name))
+                if (r.optBoolean("queued")) a.toast("Added to the queue")
+                PkgQueue.watch(a)
+                // An older router without the queue: show its output as before.
+                delay(700)
+                if (PkgQueue.job?.has("items") == false) PkgJob.watchLegacy(a, title)
             } catch (e: Exception) { a.toast(e.message?.take(160) ?: "failed") }
-        }
-    }
-
-    /** Show the running job's output until it finishes, then reload. */
-    private fun watchJob(title: String) {
-        val out = TextView(a).apply {
-            typeface = Typeface.MONOSPACE; textSize = 11f; setPadding(a.dp(20), a.dp(8), a.dp(20), 0); text = "Starting…"
-        }
-        val bar = LinearProgressIndicator(a).apply { isIndeterminate = true; setPadding(a.dp(20), a.dp(8), a.dp(20), 0) }
-        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(bar); addView(out) }
-        val dlg = MaterialAlertDialogBuilder(a).setTitle(title)
-            .setView(ScrollView(a).apply { addView(box) })
-            .setCancelable(false).setPositiveButton("Hide", null).show()
-        a.lifecycleScope.launch {
-            while (true) {
-                val j = try { a.api.get("pkg_job") } catch (e: Exception) { delay(2000); continue }
-                out.text = j.optString("output").trim().ifEmpty { "Working…" }.takeLast(2500)
-                if (j.optString("state") == "running") { delay(1500); continue }
-                bar.visibility = View.GONE
-                val ok = j.optString("state") == "done"
-                dlg.setTitle(if (ok) "Done" else "Didn't work")
-                a.toast(if (ok) "Done: ${j.optString("name")}" else "Failed: see the output")
-                Cache.clear(a)
-                force = true
-                a.refresh()
-                return@launch
-            }
         }
     }
 }

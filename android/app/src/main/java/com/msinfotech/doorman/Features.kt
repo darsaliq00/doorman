@@ -310,11 +310,52 @@ fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }
 
 /** Runs a package job on the router (install or update, one or several packages) and shows its progress. */
 object PkgJob {
+    /** Start a package job (outside the Store) and show its progress in a small dialog. */
     fun run(a: MainActivity, action: String, names: List<String>, title: String, done: String) {
         a.lifecycleScope.launch {
             try {
                 a.api.post(action, JSONObject().put("name", names.joinToString(" ")))
             } catch (e: Exception) { a.toast(e.message?.take(160) ?: "failed"); return@launch }
+            PkgQueue.watch(a)
+            kotlinx.coroutines.delay(700)
+            if (PkgQueue.job?.has("items") == false) { watchLegacy(a, title, done); return@launch }
+            val head = android.widget.TextView(a).apply { setPadding(a.dp(20), a.dp(8), a.dp(20), 0) }
+            val bar = com.google.android.material.progressindicator.LinearProgressIndicator(a).apply {
+                trackCornerRadius = a.dp(3); setPadding(a.dp(20), a.dp(10), a.dp(20), a.dp(8))
+            }
+            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(head); addView(bar) }
+            val dlg = MaterialAlertDialogBuilder(a).setTitle(title).setView(box)
+                .setPositiveButton("Hide", null).show()
+            fun show(j: JSONObject) {
+                dlg.setTitle(PkgQueue.title(j))
+                val items = j.optJSONArray("items")?.objects().orEmpty()
+                val cur = items.firstOrNull { it.optString("state") == "running" }
+                head.text = cur?.let { PkgQueue.statusText(it) } ?: "Starting…"
+                val pct = if (items.size > 1) j.optInt("percent") else cur?.let { PkgQueue.percent(it) }
+                if ((pct == null) != bar.isIndeterminate) { bar.visibility = View.INVISIBLE; bar.isIndeterminate = pct == null; bar.visibility = View.VISIBLE }
+                if (pct != null) bar.setProgressCompat(pct, true)
+            }
+            val onUpdate: (JSONObject) -> Unit = { show(it) }
+            lateinit var onDone: (JSONObject) -> Unit
+            onDone = { j ->
+                PkgQueue.listeners -= onUpdate; PkgQueue.finishedListeners -= onDone
+                val ok = j.optString("state") == "done"
+                if (dlg.isShowing) dlg.dismiss()
+                a.toast(if (ok) done else "Didn't work: open Store for details")
+                StorePage.Cache.clear(a)
+                a.current?.force = true
+                a.refresh()
+            }
+            PkgQueue.listeners += onUpdate
+            PkgQueue.finishedListeners += onDone
+            dlg.setOnDismissListener { PkgQueue.listeners -= onUpdate }
+            PkgQueue.job?.let { show(it) }
+        }
+    }
+
+    /** Routers before 2.9.6 have no queue: show the raw output until the job ends. */
+    fun watchLegacy(a: MainActivity, title: String, done: String = "Done") {
+        a.lifecycleScope.launch {
             val out = android.widget.TextView(a).apply {
                 typeface = android.graphics.Typeface.MONOSPACE; textSize = 11f
                 setPadding(a.dp(20), a.dp(8), a.dp(20), 0); text = "Starting…"

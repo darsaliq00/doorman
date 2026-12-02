@@ -146,6 +146,7 @@ let routes = {
 	pkg_remove:      ['POST', () => require('doorman.pkgs').start('remove', body.name)],
 	pkg_update:      ['POST', () => require('doorman.pkgs').start('update', body.name)],
 	pkg_refresh:     ['POST', () => require('doorman.pkgs').start('refresh', 'catalogue')],
+	pkg_cancel:      ['POST', () => require('doorman.pkgs').cancel()],
 
 	// Terminal (owner/admin: POST) and ad blocking with AdGuard Home
 	terminal:        ['POST', () => require('doorman.terminal').start(getenv('SERVER_ADDR'))],

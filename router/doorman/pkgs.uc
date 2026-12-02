@@ -424,92 +424,203 @@ function free_kb() {
 	return length(f) >= 4 ? +f[3] : null;
 }
 
+// The queue: one package at a time, like an app store. Each item has its own
+// small shell script (RUN/pkgq/N.sh); a runner works through them in order
+// and writes each one's state. apk reports bytes through --progress-fd, which
+// gives a real percentage while it downloads; opkg only says what it's doing.
+const Q = core.RUN + '/pkgq';
+
+const RUNNER = '#!/bin/sh\n' +
+	'Q="$1"; LOG="$2"; DONE="$3"\n' +
+	'fails=0\n' +
+	'while :; do\n' +
+	'	i=0\n' +
+	'	while [ -f "$Q/$i.sh" ]; do\n' +
+	'		if [ -s "$Q/$i.state" ]; then i=$((i+1)); continue; fi\n' +
+	'		if [ -f "$Q/cancel" ]; then echo cancelled > "$Q/$i.state"; i=$((i+1)); continue; fi\n' +
+	'		echo running > "$Q/$i.state"\n' +
+	'		echo "== $(cat "$Q/$i.title" 2>/dev/null)" >> "$LOG"\n' +
+	'		I=$i Q="$Q" sh "$Q/$i.sh" 3>"$Q/$i.prog" >> "$LOG" 2>&1\n' +
+	'		if [ $? = 0 ]; then echo done > "$Q/$i.state"; else echo failed > "$Q/$i.state"; fails=$((fails+1)); fi\n' +
+	'		i=$((i+1))\n' +
+	'	done\n' +
+	'	# Something added while the last one ran? Go round again.\n' +
+	'	n=0; more=0\n' +
+	'	while [ -f "$Q/$n.sh" ]; do [ -s "$Q/$n.state" ] || more=1; n=$((n+1)); done\n' +
+	'	[ $more = 1 ] || break\n' +
+	'done\n' +
+	'[ $fails = 0 ] && echo 0 > "$DONE" || echo 1 > "$DONE"\n';
+
+function file_size(f) { return fs.stat(f)?.size ?? 0; }
+
+// Last "done/total stage" line apk wrote to the progress file.
+function apk_progress(f) {
+	let lines = filter(split(fs.readfile(f) ?? '', '\n'), (l) => length(l));
+	let m = length(lines) ? match(lines[-1], /^([0-9]+)\/([0-9]+)/) : null;
+	return m ? { done: +m[1], total: +m[2] } : null;
+}
+
+function item_status(n, it, log) {
+	let st = trim(fs.readfile(sprintf('%s/%d.state', Q, n)) ?? '') || 'queued';
+	let out = { name: it.name, action: it.action, state: st, phase: null, done: 0, total: 0, percent: null };
+	if (st != 'running') return out;
+	let phase = trim(fs.readfile(sprintf('%s/%d.phase', Q, n)) ?? '') || 'start';
+	let p = apk_progress(sprintf('%s/%d.prog', Q, n));
+	if (phase == 'download' && it.file) {
+		// A GitHub package being downloaded with curl: compare with its size.
+		out.done = file_size(it.file); out.total = it.size ?? 0;
+	} else if (p && p.total > 0) {
+		out.done = p.done; out.total = p.total;
+		if (phase == 'download' && p.done >= p.total) phase = 'install';
+	} else if (!apk() && phase == 'download' && match(log, /(Installing|Configuring|Upgrading) [^\n]*$/))
+		phase = 'install';
+	if (out.total > 0) out.percent = min(100, int(out.done * 100 / out.total));
+	out.phase = phase;
+	return out;
+}
+
 function job() {
 	let j = core.read_json(JOB, null);
 	if (!j) return { state: 'idle' };
-	j.output = substr(fs.readfile(JOBLOG) ?? '', -4000);
+	let log = fs.readfile(JOBLOG) ?? '';
+	j.output = substr(log, -4000);
 	if (j.state == 'running' && fs.stat(core.RUN + '/pkgjob.done')) {
 		let rc = +trim(fs.readfile(core.RUN + '/pkgjob.done') ?? '1');
 		j.state = rc == 0 ? 'done' : 'failed';
 		j.finished = core.now();
 		fs.unlink(core.RUN + '/pkgjob.done');
-		core.write_json(JOB, { ...j, output: null });
 		fs.unlink(CAT);     // installed/available changed: rebuild next time
+		for (let it in j.items ?? []) if (it.file) fs.unlink(it.file);
 		core.event('package', { action: j.action, name: j.name, ok: rc == 0 });
 	}
+	let items = [];
+	for (let n, it in j.items ?? []) push(items, item_status(n, it, substr(log, -300)));
+	if (j.state != 'running') {
+		// Keep the final states once the queue files are gone.
+		if (length(items) && fs.stat(Q)) {
+			core.write_json(JOB, { ...j, output: null, final: items });
+			system('rm -rf ' + Q);
+		}
+		items = j.final ?? items;
+	} else core.write_json(JOB, { ...j, output: null });
+	j.items = items;
+	delete j.final;
+	let total = length(items);
+	let finished = length(filter(items, (x) => x.state != 'queued' && x.state != 'running'));
+	let cur = filter(items, (x) => x.state == 'running')[0];
+	j.count = total; j.finished_count = finished;
+	j.current = cur?.name ?? null;
+	// Overall: finished items count whole, the running one by its percent.
+	j.percent = total ? int((finished * 100 + (cur?.percent ?? 0)) / total) : null;
 	return j;
 }
 
-// Run a package command in the background; job() reports its progress.
-function run_job(action, name, cmd) {
-	core.ensure_dir(core.RUN);
-	fs.unlink(core.RUN + '/pkgjob.done');
-	fs.writefile(JOBLOG, '');
-	core.write_json(JOB, { state: 'running', action, name, started: core.now() });
-	system(sprintf("(%s > %s 2>&1; echo $? > %s/pkgjob.done) </dev/null >/dev/null 2>&1 &", cmd, JOBLOG, core.RUN));
-	return { ok: true, started: true, action, name };
+// Shell for one queue item. $Q and $I are set by the runner; fd 3 is the
+// progress file.
+function item_script(action, name) {
+	let upd = apk() ? 'apk update' : 'opkg update';
+	let refresh = sprintf('[ -f "$Q/updated" ] || { echo update > "$Q/$I.phase"; %s && touch "$Q/updated"; }\n', upd);
+	let phase = (p) => sprintf('echo %s > "$Q/$I.phase"\n', p);
+	let tp = (action == 'install' || action == 'update') ? third_party(name) : null;
+	if (tp?.url) {
+		// Download the release package, then install it with its dependencies
+		// from the normal repositories. Not signed by OpenWrt: the app asked first.
+		let f = '/tmp/' + tp.file;
+		return { file: f, size: tp.size, sh: refresh + phase('download') +
+			replace(download_cmd(f, tp.url), / && $/, '') + ' || exit 1\n' + phase('install') +
+			(apk() ? 'apk add --progress-fd 3 --allow-untrusted '
+				: (action == 'update' ? 'opkg install --force-reinstall ' : 'opkg install ')) + core.shq(f) +
+			'\nrc=$?; rm -f ' + core.shq(f) + '; exit $rc\n' };
+	}
+	if (action == 'install')
+		return { sh: refresh + phase('download') + (apk() ? 'apk add --progress-fd 3 ' : 'opkg install ') + core.shq(name) + '\n' };
+	if (action == 'update')
+		return { sh: refresh + phase('download') + (apk() ? 'apk add --progress-fd 3 --upgrade ' : 'opkg upgrade ') + core.shq(name) + '\n' };
+	if (action == 'remove') {
+		let sh = phase('remove') + (apk() ? 'apk del --progress-fd 3 ' : 'opkg remove ') + core.shq(name) + '\n';
+		// Removing the theme LuCI uses would leave LuCI without one: go back to Bootstrap.
+		if (match(name, /^luci-theme-/))
+			sh += 'rc=$?; t=$(uci -q get luci.main.mediaurlbase); ' +
+				'if [ -n "$t" ] && [ ! -d "/www$t" ]; then uci set luci.main.mediaurlbase=/luci-static/bootstrap; ' +
+				'uci commit luci; echo "LuCI theme set back to Bootstrap"; fi; exit $rc\n';
+		return { sh };
+	}
+	if (action == 'refresh') return { sh: phase('update') + upd + '\n' };
+	return { error: 'unknown action' };
 }
 
-function start(action, name) {
-	// Several packages at once ("a b c"): install them together, or update
-	// them all in one go. Core packages are never touched this way.
-	let names = filter(split(trim('' + (name ?? '')), /[ ,]+/), (n) => length(n));
-	if (length(names) > 1) {
-		for (let n in names) if (!good_name(n)) return { error: 'bad package name' };
-		if (job().state == 'running') return { error: 'another package job is still running' };
-		let list = join(' ', map(names, core.shq));
-		let cmd;
-		if (action == 'install')
-			cmd = apk() ? 'apk update && apk add ' + list : 'opkg update && opkg install ' + list;
-		else if (action == 'update') {
-			for (let n in names) if (is_protected(n)) return { error: n + ' is a core package: update it with a firmware upgrade' };
-			cmd = apk() ? 'apk update && apk add --upgrade ' + list : 'opkg update && opkg upgrade ' + list;
-		} else return { error: 'unknown action' };
-		return run_job(action, join(' ', names), cmd);
+// Add items to the queue, starting the runner when nothing is running.
+function enqueue(list) {
+	let j = core.read_json(JOB, null);
+	let running = j?.state == 'running' && !fs.stat(core.RUN + '/pkgjob.done') && !!fs.stat(Q);
+	if (running) {
+		for (let n, it in j.items)
+			for (let x in list)
+				if (it.name == x.name && !fs.stat(sprintf('%s/%d.state', Q, n)))
+					return { error: x.name + ' is already in the queue' };
+	} else {
+		system('rm -rf ' + Q);
+		fs.unlink(core.RUN + '/pkgjob.done');
+		fs.writefile(JOBLOG, '');
+		j = { state: 'running', action: list[0].action, started: core.now(), items: [] };
 	}
+	core.ensure_dir(Q);
+	for (let x in list) {
+		let n = length(j.items);
+		fs.writefile(sprintf('%s/%d.title', Q, n), x.action + ' ' + x.name);
+		fs.writefile(sprintf('%s/%d.sh', Q, n), x.sh);
+		push(j.items, { name: x.name, action: x.action, file: x.file ?? null, size: x.size ?? 0 });
+	}
+	j.name = join(' ', map(j.items, (x) => x.name));
+	core.write_json(JOB, j);
+	if (!running) {
+		fs.writefile(Q + '/run.sh', RUNNER);
+		system(sprintf("(sh %s/run.sh %s %s %s/pkgjob.done) </dev/null >/dev/null 2>&1 &", Q, Q, JOBLOG, core.RUN));
+	}
+	return { ok: true, started: !running, queued: running, action: list[0].action, name: join(' ', map(list, (x) => x.name)) };
+}
+
+// Stop after the package being worked on now; the rest are skipped.
+function cancel() {
+	if (job().state != 'running') return { ok: true, nothing: true };
+	fs.writefile(Q + '/cancel', '1');
+	return { ok: true };
+}
+
+// Check one item and build its script.
+function plan(action, name, many) {
 	if (!good_name(name)) return { error: 'bad package name' };
-	let cur = job();
-	if (cur.state == 'running') return { error: 'another package job is still running (' + cur.name + ')' };
-	let cmd;
 	if (action == 'install') {
 		let d = details(name);
 		if (d.error) return d;
 		if (d.installed) return { error: name + ' is already installed' };
 		let free = free_kb();
 		if (free != null && d.size > 0 && d.size / 1024 + 512 > free)
-			return { error: sprintf('not enough space: needs about %d KB, %d KB free', d.size / 1024, free) };
-		let tp = third_party(name);
-		if (tp) {
-			// Download the release package, then install it with its dependencies
-			// from the normal repositories. Not signed by OpenWrt: the app asked first.
-			let f = '/tmp/' + tp.file;
-			cmd = download_cmd(f, tp.url) +
-				(apk() ? 'apk update && apk add --allow-untrusted ' : 'opkg update && opkg install ') + core.shq(f) +
-				'; rc=$?; rm -f ' + core.shq(f) + '; exit $rc';
-			cmd = '(' + cmd + ')';
-		} else
-			cmd = apk() ? 'apk update && apk add ' + core.shq(name) : 'opkg update && opkg install ' + core.shq(name);
+			return { error: sprintf('not enough space for %s: needs about %d KB, %d KB free', name, d.size / 1024, free) };
 	} else if (action == 'remove') {
 		if (is_protected(name)) return { error: name + ' is a core package and can\'t be removed from the app' };
-		cmd = apk() ? 'apk del ' + core.shq(name) : 'opkg remove ' + core.shq(name);
 		// DNS that goes through AdGuard Home must come back to dnsmasq first.
 		if (name == 'adguardhome') require('doorman.adguard').unwire();
-		// Removing the theme LuCI uses would leave LuCI without one: go back to Bootstrap.
-		if (match(name, /^luci-theme-/))
-			cmd = '(' + cmd + '; rc=$?; t=$(uci -q get luci.main.mediaurlbase); ' +
-				'if [ -n "$t" ] && [ ! -d "/www$t" ]; then uci set luci.main.mediaurlbase=/luci-static/bootstrap; ' +
-				'uci commit luci; echo "LuCI theme set back to Bootstrap"; fi; exit $rc)';
-	} else if (action == 'update' && third_party(name)?.url) {
-		let tp = third_party(name), f = '/tmp/' + tp.file;
-		cmd = '(' + download_cmd(f, tp.url) +
-			(apk() ? 'apk add --allow-untrusted ' : 'opkg install --force-reinstall ') + core.shq(f) +
-			'; rc=$?; rm -f ' + core.shq(f) + '; exit $rc)';
 	} else if (action == 'update') {
-		cmd = apk() ? 'apk update && apk add --upgrade ' + core.shq(name) : 'opkg update && opkg upgrade ' + core.shq(name);
-	} else if (action == 'refresh') {
-		cmd = apk() ? 'apk update' : 'opkg update';
+		if (many && is_protected(name)) return { error: name + ' is a core package: update it with a firmware upgrade' };
 	} else return { error: 'unknown action' };
-	return run_job(action, name, cmd);
+	let s = item_script(action, name);
+	if (s.error) return s;
+	return { action, name, ...s };
+}
+
+function start(action, name) {
+	// Several packages at once ("a b c") are queued one after another.
+	if (action == 'refresh') return enqueue([{ action, name: 'package lists', ...item_script('refresh', '') }]);
+	let names = filter(split(trim('' + (name ?? '')), /[ ,]+/), (n) => length(n));
+	if (!length(names)) return { error: 'bad package name' };
+	let list = [];
+	for (let n in names) {
+		let p = plan(action, n, length(names) > 1);
+		if (p.error) return p;
+		push(list, p);
+	}
+	return enqueue(list);
 }
 
 // --- Store home: storage, top picks, updates, categories ---
@@ -590,4 +701,4 @@ function category(id, limit) {
 	return { id, title: c[1], icon: c[2], total: length(out), packages: slice(out, 0, limit) };
 }
 
-return { search, featured, installed, updates, details, job, start, is_protected, home, category, storage };
+return { search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };
