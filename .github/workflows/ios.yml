@@ -22,7 +22,15 @@ jobs:
           go-version-file: tsbridge/go.mod
           cache-dependency-path: tsbridge/go.sum
 
+      - name: Cached Tailscale library
+        id: tscache
+        uses: actions/cache@v4
+        with:
+          path: ios/Frameworks/Tsbridge.xcframework
+          key: tsbridge-ios-${{ hashFiles('tsbridge/**', 'ios/build-tsbridge.sh') }}
+
       - name: Tailscale library (Tsbridge.xcframework)
+        if: steps.tscache.outputs.cache-hit != 'true'
         run: sh ios/build-tsbridge.sh
 
       - name: Xcode project
@@ -34,7 +42,8 @@ jobs:
         run: |
           xcodebuild -project ios/Doorman.xcodeproj -scheme Doorman -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tail -40
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build > sim-build.log 2>&1 || {
+              grep -E "error:|: error" sim-build.log | sort -u | head -60; tail -5 sim-build.log; exit 1; }
           test -d build/sim/Build/Products/Debug-iphonesimulator/Doorman.app
 
       - name: Screenshots (demo mode in the simulator)
@@ -60,7 +69,8 @@ jobs:
         run: |
           xcodebuild -project ios/Doorman.xcodeproj -scheme Doorman -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dev \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > dev-build.log 2>&1 || {
+              grep -E "error:|: error" dev-build.log | sort -u | head -60; tail -5 dev-build.log; exit 1; }
           mkdir -p Payload
           cp -R build/dev/Build/Products/Release-iphoneos/Doorman.app Payload/
           zip -qr Doorman-unsigned.ipa Payload
