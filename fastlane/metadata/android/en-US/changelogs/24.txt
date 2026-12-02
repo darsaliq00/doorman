@@ -1,0 +1,4 @@
+Doorman 3.0
+• MAC filter: allowed and blocked lists. Add a device by its MAC before it ever connects, or paste a whole list; move devices between the lists or remove them.
+• Optional: blocked devices can't even join the WiFi.
+• Set up Doorman on a router from the app with its password.

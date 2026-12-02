@@ -23,6 +23,7 @@ const GUEST = [['network', 'dhcp', 'firewall', 'wireless', 'doorman'],
 // Actions whose settings can be put back: [config files, reload commands].
 const UNDOABLE = {
 	approve: DOORMAN, block: DOORMAN, forget: DOORMAN, rename: DOORMAN,
+	mac_add: DOORMAN, mac_bulk: DOORMAN, wifi_block: DOORMAN,
 	device_set: DOORMAN, enforce: DOORMAN,
 	wifi_set: WIFI, radio_set: WIFI,
 	guest_setup: GUEST, guest_enable: GUEST,
@@ -84,6 +85,9 @@ function describe(a, b, q, res) {
 	case 'approve':     return 'approved ' + device_name(mac);
 	case 'block':       return 'blocked ' + device_name(mac);
 	case 'forget':      return 'forgot ' + device_name(mac);
+	case 'mac_add':     return sprintf('%s %s by MAC', b.state == 'blocked' ? 'blocked' : 'allowed', b.name || b.mac || '');
+	case 'mac_bulk':    return sprintf('%s a list of MAC addresses', b.state == 'blocked' ? 'blocked' : 'allowed');
+	case 'wifi_block':  return b.on ? 'turned on: blocked devices can\'t join the WiFi' : 'turned off blocking devices from the WiFi';
 	case 'rename':      return sprintf('renamed %s to "%s"', device_name(mac, true), b.name ?? q.name ?? '');
 	case 'device_set':
 		if (b.paused === true) return 'paused ' + device_name(mac);

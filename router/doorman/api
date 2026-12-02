@@ -58,12 +58,15 @@ let routes = {
 	confirm:         ['POST', () => core.confirm()],
 
 	// Devices
-	list:            ['GET',  () => ({ enforce: core.settings().enforce, seq: core.seq(), devices: dev().list() })],
+	list:            ['GET',  () => ({ enforce: core.settings().enforce, wifi_block: dev().wifi_block_on(), seq: core.seq(), devices: dev().list() })],
 	speed:           ['GET',  () => dev().speed()],
 	usage:           ['GET',  () => dev().usage()],
 	approve:         ['POST', () => dev().set_state(q.mac ?? body.mac, 'approved')],
 	block:           ['POST', () => dev().set_state(q.mac ?? body.mac, 'blocked')],
 	forget:          ['POST', () => dev().forget(q.mac ?? body.mac)],
+	mac_add:         ['POST', () => dev().add(body.mac, body.name, body.state)],
+	mac_bulk:        ['POST', () => dev().add_bulk(body.text, body.state)],
+	wifi_block:      ['POST', () => dev().set_wifi_block(!!body.on)],
 	rename:          ['POST', () => dev().set_fields(q.mac ?? body.mac, { name: q.name ?? body.name })],
 	device_set:      ['POST', () => dev().set_fields(body.mac, body)],
 	enforce:         ['POST', () => dev().set_enforce((q.on ?? ('' + body.on)) in ['1', 'true'])],

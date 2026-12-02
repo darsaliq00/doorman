@@ -40,7 +40,7 @@ function all() {
 	c.foreach('doorman', 'device', (s) => {
 		push(out, {
 			mac: s.mac, name: s.name ?? '', hostname: s.hostname ?? '',
-			state: s.state ?? 'pending', first_seen: +(s.first_seen ?? 0),
+			state: s.state ?? 'pending', first_seen: +(s.first_seen ?? 0), added: s.added == '1',
 			paused: s.paused == '1',
 			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
 			limit: +(s.limit_mb ?? 0) > 0 ? { mb: +s.limit_mb, action: s.limit_action ?? 'alert' } : null,
@@ -185,6 +185,84 @@ function list() {
 	return out;
 }
 
+// --- WiFi block: blocked devices can't even join the WiFi ---
+//
+// hostapd bans a MAC for a while (it can't associate, and is kicked if it
+// is connected). The watcher renews the bans every loop, so a device that is
+// approved again can join within BAN_MS.
+const BAN_MS = 120000;
+
+function wifi_block_on() { return core.cursor().get('doorman', 'main', 'wifi_block') == '1'; }
+
+function hostapd_objects() {
+	return filter(split(trim(core.sh("ubus list 'hostapd.*' 2>/dev/null")), '\n'), (o) => match(o, /^hostapd\.[^.]+$/) && !match(o, /\.phy[0-9]+$/));
+}
+
+function wifi_bans(macs) {
+	if (!wifi_block_on()) return;
+	macs ??= map(filter(all(), (d) => d.state == 'blocked'), (d) => d.mac);
+	if (!length(macs)) return;
+	let cmds = '';
+	for (let o in hostapd_objects())
+		for (let m in macs)
+			cmds += sprintf("ubus call %s del_client '%J' >/dev/null 2>&1\n", o,
+				{ addr: m, reason: 5, deauth: true, ban_time: BAN_MS });
+	system(cmds);
+}
+
+function set_wifi_block(on) {
+	let c = core.cursor();
+	c.set('doorman', 'main', 'wifi_block', on ? '1' : '0');
+	c.commit('doorman');
+	core.bump();
+	wifi_bans();
+	return { ok: true };
+}
+
+// --- MAC filter: add devices by MAC before they ever connect ---
+
+// "aa:bb:cc:dd:ee:ff", "AA-BB-CC-DD-EE-FF" or "aabbccddeeff" -> aa:bb:cc:dd:ee:ff
+function parse_mac(x) {
+	let h = replace(lc(trim('' + (x ?? ''))), /[^0-9a-f]/g, '');
+	if (length(h) != 12) return null;
+	return join(':', map([0, 2, 4, 6, 8, 10], (i) => substr(h, i, 2)));
+}
+
+// Add (or change) a device by MAC: state approved | blocked, optional name.
+function add(mac, name, state) {
+	mac = parse_mac(mac);
+	if (!mac) return { error: 'not a MAC address (like aa:bb:cc:dd:ee:ff)' };
+	if (!(state in ['approved', 'blocked'])) return { error: 'state must be approved or blocked' };
+	let c = core.cursor();
+	if (!c.get('doorman', sid(mac))) {
+		c.set('doorman', sid(mac), 'device');
+		c.set('doorman', sid(mac), 'mac', mac);
+		c.set('doorman', sid(mac), 'first_seen', '' + core.now());
+		c.set('doorman', sid(mac), 'added', '1');
+	}
+	c.set('doorman', sid(mac), 'state', state);
+	let n = substr(replace(trim('' + (name ?? '')), /[[:cntrl:]]/g, ''), 0, 40);
+	if (length(n)) c.set('doorman', sid(mac), 'name', n);
+	c.commit('doorman');
+	core.bump();
+	apply_rules();
+	if (state == 'blocked') wifi_bans([mac]);
+	return { ok: true, mac };
+}
+
+// Many at once, one per line: "MAC [name]". Lines that aren't a MAC are skipped.
+function add_bulk(text, state) {
+	let done = 0, skipped = [];
+	for (let line in split('' + (text ?? ''), /\r?\n/)) {
+		line = trim(line);
+		if (!length(line) || substr(line, 0, 1) == '#') continue;
+		let m = match(line, /^([0-9A-Fa-f]{2}([-:.]?[0-9A-Fa-f]{2}){5})\s*(.*)$/);
+		let r = m ? add(m[1], m[3], state) : { error: 'bad' };
+		if (r.error) push(skipped, substr(line, 0, 40)); else done++;
+	}
+	return { ok: true, added: done, skipped };
+}
+
 function set_state(mac, state) {
 	mac = norm_mac(mac);
 	if (!mac || !(state in ['approved', 'blocked', 'pending'])) return { error: 'bad mac or state' };
@@ -193,7 +271,9 @@ function set_state(mac, state) {
 	c.set('doorman', sid(mac), 'state', state);
 	c.commit('doorman');
 	core.event('device_' + state, { mac });
-	return apply_rules() ? { ok: true } : { error: 'firewall update failed' };
+	let ok = apply_rules();
+	if (state == 'blocked') wifi_bans([mac]);
+	return ok ? { ok: true } : { error: 'firewall update failed' };
 }
 
 function set_fields(mac, f) {
@@ -355,6 +435,7 @@ function wake(mac) {
 }
 
 return {
+	add, add_bulk, wifi_bans, set_wifi_block, wifi_block_on,
 	norm_mac, all, list, scan, seen, set_state, set_fields, forget, set_enforce,
 	apply_rules, remove_rules, refresh_pauses, speed, usage, wake,
 };

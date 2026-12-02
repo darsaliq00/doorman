@@ -85,6 +85,10 @@ class DevicesPage(a: MainActivity) : Page(a) {
         val inf = LayoutInflater.from(a)
         val all = snap?.devices.orEmpty()
         root.addView(inf.inflate(R.layout.item_header, root, false).also { bindHeader(it, all) })
+        root.card {
+            row("MAC filter", "Allowed ${all.count { it.state == "approved" }} · blocked ${all.count { it.state == "blocked" }} · add devices by MAC",
+                icon = R.drawable.ic_shield) { MacFilter.open(a) }
+        }
 
         val shown = when (filter) {
             R.id.chipOnline -> all.filter { it.online }

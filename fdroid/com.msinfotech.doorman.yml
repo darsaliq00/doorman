@@ -21,20 +21,22 @@ RepoType: git
 Repo: https://github.com/darsaliq00/doorman.git
 
 Builds:
-  - versionName: 2.9.10
+  - versionName: 3.0.0
     versionCode: 24
-    commit: v2.9.10
+    commit: v3.0.0
     subdir: android/app
     sudo:
       - apt-get update
       - apt-get install -y -t trixie-backports golang-go
     gradle:
       - fdroid
-    prebuild: sed -i -e '/signingConfig = /d' -e '/else signingConfigs/d' build.gradle.kts
+    prebuild:
+      - sdkmanager 'platforms;android-35'
+      - sed -i -e '/signingConfig = /d' -e '/else signingConfigs/d' build.gradle.kts
     build: ANDROID_NDK_HOME=$$NDK$$ ../../tsbridge/build-android.sh
     ndk: r27c
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: 2.9.10
+CurrentVersion: 3.0.0
 CurrentVersionCode: 24
