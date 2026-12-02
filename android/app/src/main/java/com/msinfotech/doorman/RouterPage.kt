@@ -115,8 +115,23 @@ class RouterPage(a: MainActivity) : Page(a) {
             } else {
                 row(if (f.optBoolean("up_to_date")) "Up to date" else "Update available",
                     "Installed ${f.optString("current")}" + (if (f.optString("latest").isNotEmpty()) " · latest ${f.optString("latest")}" else ""))
+                // Packages from outside OpenWrt's repositories: left out of the new
+                // firmware and installed again from GitHub on its first boot.
+                val outside = f.optJSONArray("outside")?.objects().orEmpty()
+                val back = outside.filter { it.optBoolean("reinstall") }.map { it.optString("name") }
+                val lost = outside.filter { !it.optBoolean("reinstall") }.map { it.optString("name") }
+                if (back.isNotEmpty()) row("Put back after the upgrade", back.joinToString(", ") +
+                    "\nNot in OpenWrt's repositories: installed again from GitHub when the new firmware first starts.")
+                if (lost.isNotEmpty()) row("Not kept by the upgrade", lost.joinToString(", ") + "\nNo known source: install these again yourself afterwards.")
+                f.optString("blocked").takeIf { it.isNotEmpty() && it != "null" }?.let { row("The upgrade check found a problem", it) }
+                f.optString("last_reinstall").takeIf { it.isNotEmpty() && it != "null" }?.let { log ->
+                    row("After the last upgrade", log.lines().filter { it.contains(": ") || it.startsWith("==") }.takeLast(8).joinToString("\n"))
+                }
+                val upMsg = "The router builds and installs the new version, keeping settings and packages, then reboots. This takes several minutes. Don't unplug it." +
+                    (if (back.isNotEmpty()) "\n\nPut back automatically after the restart: ${back.joinToString(", ")}." else "") +
+                    (if (lost.isNotEmpty()) "\n\nNot kept: ${lost.joinToString(", ")}." else "")
                 if (!f.optBoolean("up_to_date")) buttons("Upgrade now" to {
-                    a.confirm("Upgrade firmware?", "The router builds and installs the new version, keeping settings and packages, then reboots. This takes several minutes. Don't unplug it.", "Upgrade") {
+                    a.confirm("Upgrade firmware?", upMsg, "Upgrade") {
                         a.act("Upgrade started") { a.api.post("firmware_upgrade") }
                     }
                 })

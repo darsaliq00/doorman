@@ -191,26 +191,136 @@ function luci_session() {
 }
 
 // --- Firmware (needs owut, the OpenWrt upgrade tool) ---
+//
+// owut builds a new firmware image with every installed package that is in
+// OpenWrt's repositories, so those survive an upgrade by themselves. Packages
+// from elsewhere (Doorman itself, themes from GitHub) make owut refuse to
+// build. They are left out of the build, listed in /etc/doorman (kept across
+// the upgrade) and installed again from their GitHub releases on the first
+// boot of the new firmware.
+
+const REINSTALL_LIST = '/etc/doorman/reinstall.list';
+const REINSTALL_SH = '/etc/doorman/reinstall.sh';
+const REINSTALL_LOG = '/etc/doorman/reinstall.log';
+const RC_MARK = '# doorman-reinstall';
+
+// Where packages outside OpenWrt's repositories come from.
+const EXTRA_REPOS = {
+	'doorman': 'darsaliq00/doorman',
+	'luci-app-argon-config': 'jerrykuku/luci-app-argon-config',
+};
+
+function repo_for(name) {
+	if (EXTRA_REPOS[name]) return EXTRA_REPOS[name];
+	for (let t in require('doorman.pkgs').THIRD_PARTY) if (t.name == name) return t.repo;
+	return null;
+}
+
+// "  name   1.2.3-r1   missing to-version" lines of owut check -v.
+function outside_pkgs(out) {
+	let names = [];
+	for (let line in split(out, '\n')) {
+		let m = match(line, /^\s+(\S+)\s+\S+\s+missing to-version/);
+		if (m) push(names, m[1]);
+	}
+	return names;
+}
+
+function owut_check(removed) {
+	let r = length(removed) ? ' -r ' + core.shq(join(',', removed)) : '';
+	return core.sh('owut check -v' + r + ' 2>&1');
+}
 
 function firmware_check() {
 	if (!fs.stat('/usr/bin/owut')) return { available: false, install: 'owut' };
-	let out = core.sh('owut check 2>&1');
+	let out = owut_check([]);
+	let outside = outside_pkgs(out);
+	if (length(outside)) out = owut_check(outside);
 	let cur = match(out, /Version-from\s+(\S+)/), to = match(out, /Version-to\s+(\S+)/);
+	let blocked = match(out, /Checks reveal errors|ERROR: [^\n]*/);
 	return {
 		available: true,
 		current: cur?.[1] ?? info().version, latest: to?.[1] ?? '',
 		up_to_date: !!match(out, /up-to-date|no changes|not necessary/i) || (cur?.[1] && cur[1] == to?.[1]),
+		blocked: blocked ? trim(match(out, /ERROR: [^\n]*/)?.[0] ?? blocked[0]) : null,
+		outside: map(outside, (n) => ({ name: n, reinstall: !!repo_for(n) })),
+		last_reinstall: fs.stat(REINSTALL_LOG) ? substr(fs.readfile(REINSTALL_LOG), -1500) : null,
 		details: substr(out, -1500),
 	};
+}
+
+// Runs from /etc/rc.local on each boot until it has put everything back.
+const REINSTALL_SCRIPT = '#!/bin/sh\n' +
+	'# Doorman: install again the packages a firmware upgrade left out\n' +
+	'# (they are not in OpenWrt\'s repositories). Lines of reinstall.list: name repo\n' +
+	'LIST=/etc/doorman/reinstall.list\n' +
+	'LOG=/etc/doorman/reinstall.log\n' +
+	'T=/tmp/doorman-reinstall\n' +
+	'[ -s "$LIST" ] || exit 0\n' +
+	'# Already installed (no upgrade happened yet, or done before)? Nothing to do.\n' +
+	'have() { if command -v apk >/dev/null; then apk info -e "$1" >/dev/null 2>&1; else opkg list-installed "$1" 2>/dev/null | grep -q .; fi; }\n' +
+	'missing=0; while read -r n r; do have "$n" || missing=1; done < "$LIST"\n' +
+	'if [ $missing = 0 ]; then rm -f "$LIST"; sed -i "/doorman-reinstall/d" /etc/rc.local; exit 0; fi\n' +
+	'exec >> "$LOG" 2>&1\n' +
+	'echo "== $(date) putting back packages after the firmware upgrade"\n' +
+	'fetch() { if command -v curl >/dev/null; then curl -fsSL -m 120 ${3:+-H "Accept: $3"} -o "$2" "$1"; else uclient-fetch -q -T 60 ${3:+--header="Accept: $3"} -O "$2" "$1"; fi; }\n' +
+	'n=0; until fetch https://api.github.com/zen /tmp/.dm-zen; do n=$((n+1)); [ $n -gt 90 ] && { echo "no internet after 15 minutes, trying again next boot"; exit 1; }; sleep 10; done\n' +
+	'if command -v apk >/dev/null; then MGR=apk; EXT=.apk; apk update >/dev/null 2>&1; else MGR=opkg; EXT=_all.ipk; opkg update >/dev/null 2>&1; fi\n' +
+	'mkdir -p "$T"; fail=0\n' +
+	'# A theme\'s install script makes itself the LuCI theme: keep the one chosen before.\n' +
+	'theme=$(uci -q get luci.main.mediaurlbase)\n' +
+	'while read -r name repo; do\n' +
+	'	have "$name" && { echo "$name: already installed"; continue; }\n' +
+	'	[ -n "$repo" ] || { echo "$name: not in OpenWrt\'s repositories and no known source, install it yourself"; continue; }\n' +
+	'	fetch "https://api.github.com/repos/$repo/releases/latest" "$T/rel.json" || { echo "$name: GitHub lookup failed"; fail=1; continue; }\n' +
+	'	i=0; url=""\n' +
+	'	while a=$(jsonfilter -i "$T/rel.json" -e "@.assets[$i].name" 2>/dev/null); do\n' +
+	'		case "$a" in "$name"[-_][0-9]*"$EXT") url=$(jsonfilter -i "$T/rel.json" -e "@.assets[$i].url"); f="$T/$a"; break;; esac\n' +
+	'		i=$((i+1))\n' +
+	'	done\n' +
+	'	[ -n "$url" ] || { echo "$name: no $MGR package in the latest release of $repo"; continue; }\n' +
+	'	fetch "$url" "$f" application/octet-stream || { echo "$name: download failed"; fail=1; continue; }\n' +
+	'	if [ $MGR = apk ]; then apk add --allow-untrusted "$f"; else opkg install "$f"; fi && echo "$name: installed again" || { echo "$name: install failed"; fail=1; }\n' +
+	'done < "$LIST"\n' +
+	'rm -rf "$T"\n' +
+	'if [ -n "$theme" ] && [ -d "/www$theme" ]; then uci set luci.main.mediaurlbase="$theme"; uci commit luci; fi\n' +
+	'if [ $fail = 0 ]; then rm -f "$LIST"; sed -i "/doorman-reinstall/d" /etc/rc.local; echo "== done"; else echo "== some failed, trying again next boot"; fi\n';
+
+function prepare_reinstall(outside) {
+	core.ensure_dir('/etc/doorman');
+	fs.writefile(REINSTALL_LIST, join('', map(outside, (n) => n + ' ' + (repo_for(n) ?? '') + '\n')));
+	fs.writefile(REINSTALL_SH, REINSTALL_SCRIPT);
+	fs.unlink(REINSTALL_LOG);
+	// /etc/doorman and /etc/rc.local are kept across the upgrade.
+	let keep = fs.readfile('/etc/sysupgrade.conf') ?? '';
+	let kl = map(split(keep, '\n'), (l) => trim(l));
+	if (!('/etc/doorman/' in kl) && !('/etc/doorman' in kl))
+		fs.writefile('/etc/sysupgrade.conf', keep + (length(keep) && substr(keep, -1) != '\n' ? '\n' : '') + '/etc/doorman/\n');
+	let rc = fs.readfile('/etc/rc.local') ?? 'exit 0\n';
+	if (index(rc, RC_MARK) < 0) {
+		let line = '[ -f ' + REINSTALL_SH + ' ] && (sh ' + REINSTALL_SH + ' &) ' + RC_MARK;
+		// Before the final "exit 0", or at the end.
+		let ls = split(rc, '\n'), at = -1;
+		for (let i, l in ls) if (trim(l) == 'exit 0') at = i;
+		if (at >= 0) { splice(ls, at, 0, line); rc = join('\n', ls); }
+		else rc += (substr(rc, -1) == '\n' ? '' : '\n') + line + '\n';
+		fs.writefile('/etc/rc.local', rc);
+	}
 }
 
 function firmware_upgrade() {
 	if (!fs.stat('/usr/bin/owut')) return { error: 'owut not installed' };
 	core.ensure_dir(core.RUN);
+	let outside = outside_pkgs(owut_check([]));
+	let r = '';
+	if (length(outside)) {
+		prepare_reinstall(outside);
+		r = ' -r ' + core.shq(join(',', outside));
+	}
 	require('doorman.alerts').mark_planned('upgrade');
-	core.event('upgrade', { status: 'started' });
-	system('(owut upgrade --force-refresh --yes > /tmp/doorman/upgrade.log 2>&1) </dev/null >/dev/null 2>&1 &');
-	return { ok: true };
+	core.event('upgrade', { status: 'started', outside });
+	system('(owut upgrade --force-refresh --yes' + r + ' > /tmp/doorman/upgrade.log 2>&1) </dev/null >/dev/null 2>&1 &');
+	return { ok: true, reinstall: outside };
 }
 
 function firmware_log() {
@@ -252,5 +362,5 @@ function install(name) {
 
 return {
 	info, wan_status, temperature, reboot, leds, led_set, lights, port_lights, luci_session,
-	firmware_check, firmware_upgrade, firmware_log, backup, restore, install,
+	firmware_check, firmware_upgrade, firmware_log, prepare_reinstall, backup, restore, install,
 };

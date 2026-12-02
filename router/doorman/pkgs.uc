@@ -701,4 +701,4 @@ function category(id, limit) {
 	return { id, title: c[1], icon: c[2], total: length(out), packages: slice(out, 0, limit) };
 }
 
-return { search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };
+return { THIRD_PARTY, search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };
