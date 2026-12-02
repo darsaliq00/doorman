@@ -63,7 +63,7 @@ object Updater {
         c.connectTimeout = 10_000; c.readTimeout = 15_000
         c.setRequestProperty("Accept", "application/vnd.github+json")
         val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-        val apk = j.optJSONArray("assets")?.objects().orEmpty().firstOrNull { it.optString("name").endsWith(".apk") && it.optString("name").startsWith("Doorman") }
+        val apk = j.optJSONArray("assets")?.objects().orEmpty().firstOrNull { it.optString("name") == "Doorman.apk" }   // the GitHub build
         Release(
             version = j.optString("tag_name").removePrefix("v"),
             apkUrl = apk?.optString("browser_download_url"),
@@ -79,7 +79,7 @@ object Updater {
     /** The update card at the top of Home, when anything is out of date. */
     fun card(a: MainActivity, root: LinearLayout) {
         val rel = latest ?: return
-        val app = appBehind(a)
+        val app = BuildConfig.SELF_UPDATE && appBehind(a)   // F-Droid updates the app itself
         val rt = routerBehind() && a.role != "viewer"
         if (!app && !rt) return
         if (dismissed == rel.version) return

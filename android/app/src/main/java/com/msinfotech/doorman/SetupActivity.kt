@@ -41,6 +41,10 @@ class SetupActivity : AppCompatActivity() {
                     "(or type the router's address and token)."
             else getString(R.string.setup_intro)
         }
+        findViewById<Button>(R.id.installNew).setOnClickListener {
+            startActivity(android.content.Intent(this, RouterSetupActivity::class.java))
+            finish()
+        }
         direct.isChecked = !adding && prefs.current?.direct == true
         showMode(direct.isChecked)
         direct.setOnCheckedChangeListener { _, d -> showMode(d) }

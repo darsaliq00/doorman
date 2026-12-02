@@ -8,7 +8,8 @@
 //   doorman forget MAC                 remove (shows as new next time)
 //   doorman enforce on|off             protection: hold new devices
 //   doorman import                     approve every device known right now
-//   doorman pair                       show what the app needs to connect
+//   doorman pair [--json]              show what the app needs to connect
+//   doorman tailscale-login            start the router's Tailscale login (JSON)
 //   doorman info                       router status (JSON)
 //   doorman apply                      rebuild firewall rules
 //   doorman revert                     undo the last unconfirmed change
@@ -29,6 +30,16 @@ let dev = require('doorman.devices');
 const a = ARGV;
 function out(v) { print(sprintf('%.J\n', v)); }
 function done(r) { if (r?.error) { warn(r.error + '\n'); exit(1); } exit(0); }
+
+// Tailscale on the router: none (not installed), needs_login, running...
+function ts_state() {
+	if (!fs.stat('/usr/sbin/tailscale') && !fs.stat('/usr/bin/tailscale')) return { tailscale: 'none', tailscale_ip: '', auth_url: '' };
+	let s = core.parse_json(core.sh('tailscale status --json 2>/dev/null'), null) ?? {};
+	let ip = (filter(s.Self?.TailscaleIPs ?? [], (x) => match(x, /^100\./)))[0] ?? '';
+	let st = s.BackendState ?? 'Stopped';
+	return { tailscale: st == 'Running' && ip ? 'running' : st == 'NeedsLogin' ? 'needs_login' : lc(st),
+		tailscale_ip: ip, auth_url: s.AuthURL ?? '' };
+}
 
 switch (a[0]) {
 case 'list':
@@ -86,8 +97,34 @@ case 'import': {
 	break;
 }
 
+// Used by the app's router setup: start the router's Tailscale login and
+// print its state (with the login link); run again to see if it finished.
+case 'tailscale-login': {
+	let ts = ts_state();
+	if (ts.tailscale == 'none') { out(ts); exit(1); }
+	if (ts.tailscale != 'running' && !length(ts.auth_url)) {
+		system('/etc/init.d/tailscale enable >/dev/null 2>&1; /etc/init.d/tailscale start >/dev/null 2>&1');
+		system('(tailscale up --accept-dns=false --timeout=600s >/dev/null 2>&1 &) </dev/null');
+		for (let i = 0; i < 20 && ts.tailscale != 'running' && !length(ts.auth_url); i++) {
+			system('sleep 1');
+			ts = ts_state();
+		}
+	}
+	out(ts);
+	break;
+}
+
 case 'pair': {
 	let ip = trim(core.sh('tailscale ip -4 2>/dev/null | head -1'));
+	// For the app's router setup (over SSH): everything it needs, no QR.
+	if (a[1] == '--json') {
+		// ipaddr may be a list of "192.168.1.1/24" (OpenWrt 25) or a plain address.
+		let lan = core.cursor().get('network', 'lan', 'ipaddr') ?? '';
+		if (type(lan) == 'array') lan = lan[0] ?? '';
+		out({ token: core.settings().token, name: require('doorman.users').router_name(),
+			lan_ip: replace(lan, /\/.*/, ''), port: 8099, ...ts_state() });
+		exit(0);
+	}
 	// Step 1: the router itself must be signed in to Tailscale.
 	if (!match(ip, /^100\./)) {
 		if (!fs.stat('/usr/sbin/tailscale') && !fs.stat('/usr/bin/tailscale')) {

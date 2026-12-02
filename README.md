@@ -121,7 +121,15 @@ something needed is missing. Tested routers are listed in
 
 ## 1. Install on the router
 
-**One line** (recommended). On the router (SSH in, e.g. `ssh root@192.168.1.1`):
+**From the app** (easiest). Connect the phone to the router's WiFi, open
+Doorman, tap **Set up Doorman on a router (with its password)** and type the
+router's address and admin password. The app installs Doorman over SSH (the
+router downloads what it needs), can install and sign in Tailscale for use
+away from home, and connects itself. The password is only used for that and is
+never saved; the router's SSH key is remembered, so the app won't send the
+password to a different machine at that address later.
+
+**One line** from the router's command line. On the router (SSH in, e.g. `ssh root@192.168.1.1`):
 
 ```sh
 wget -qO- https://raw.githubusercontent.com/darsaliq00/doorman/main/install.sh | sh
@@ -274,11 +282,16 @@ cd tsbridge
 gomobile init
 gomobile bind -target=android/arm64 -androidapi 26 -ldflags="-s -w" -o ..\android\app\libs\tsbridge.aar .
 
-# App
+# App: one build per store
 cd ..\android
-.\gradlew.bat assembleRelease
-# APK: android\app\build\outputs\apk\release\app-release.apk
+.\gradlew.bat assembleGithubRelease   # updates itself, carries the router package
+.\gradlew.bat assembleFdroidRelease   # updated by F-Droid, downloads the router package
+# APKs: android\app\build\outputs\apk\<github|fdroid>\release\
 ```
+
+The GitHub build bundles the router packages of the same version from
+`dist/packages/` (build those first, see below); without them it downloads
+them from the release, like the F-Droid build.
 
 Set `sdk.dir` in `android/local.properties` (not committed).
 

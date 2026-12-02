@@ -21,10 +21,26 @@ android {
         applicationId = "com.msinfotech.doorman"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "2.9.8"
+        versionCode = 23
+        versionName = "2.9.9"
         ndk { abiFilters += "arm64-v8a" }
     }
+
+    // One code base, a build per store. github: updates itself and carries the
+    // router package. fdroid: updated by F-Droid, downloads the router package
+    // from the matching GitHub release when setting up a router.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        create("fdroid") {
+            dimension = "store"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
+    }
+    sourceSets["github"].assets.srcDir(layout.buildDirectory.dir("routerpkg"))
 
     signingConfigs {
         if (hasReleaseKey) {
@@ -53,7 +69,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { viewBinding = false }
+    buildFeatures { viewBinding = false; buildConfig = true }
 }
 
 dependencies {
@@ -66,5 +82,20 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // SSH to the router for setting up Doorman on it.
+    implementation("com.github.mwiede:jsch:0.2.20")
     // Google Play Billing for the one-time Pro unlock.
 }
+
+// The GitHub build carries the router packages of the same version (built by
+// the OpenWrt SDK into ../../dist/packages); without them the app downloads
+// them from the GitHub release.
+val copyRouterPackages by tasks.registering(Copy::class) {
+    val v = android.defaultConfig.versionName
+    from(rootProject.file("../dist/packages")) {
+        include("doorman-$v-r1.apk", "doorman_$v-r1_all.ipk")
+    }
+    into(layout.buildDirectory.dir("routerpkg/router"))
+}
+tasks.matching { it.name.startsWith("pre") && it.name.contains("Github") && it.name.endsWith("Build") }
+    .configureEach { dependsOn(copyRouterPackages) }

@@ -6,6 +6,16 @@
 -keep class go.** { *; }
 -keepclasseswithmembernames class * { native <methods>; }
 
+# JSch (SSH for router setup) loads its ciphers and key exchanges by name.
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn com.jcraft.jsch.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.newsclub.**
+-dontwarn com.sun.jna.**
+-dontwarn org.ietf.jgss.**
+-dontwarn org.slf4j.**
+-dontwarn org.apache.logging.**
+
 # ZXing (QR scan/encode) reaches some classes by name.
 -keep class com.journeyapps.barcodescanner.** { *; }
 -keep class com.google.zxing.** { *; }
