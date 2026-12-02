@@ -10,7 +10,6 @@ cd "$(dirname "$0")"
 
 export GOTOOLCHAIN="${GOTOOLCHAIN:-auto}"
 export GOFLAGS="${GOFLAGS:--trimpath}"
-export CGO_ENABLED=1
 
 if [ -z "$ANDROID_NDK_HOME" ] && [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/ndk" ]; then
 	ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)"
@@ -21,7 +20,8 @@ fi
 # gomobile and gobind at the versions in go.mod, into ./.bin
 BIN="$PWD/.bin"
 mkdir -p "$BIN"
-GOBIN="$BIN" go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+# The tools themselves are plain Go (no C compiler needed for them).
+CGO_ENABLED=0 GOBIN="$BIN" go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 PATH="$BIN:$PATH"
 
 mkdir -p ../android/app/libs
