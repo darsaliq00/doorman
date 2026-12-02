@@ -132,7 +132,11 @@ enum Tailnet {
     static func ensureUp() async throws {
         if TsbridgeRunning() { return }
         if !joined { throw AppError("Sign in with Tailscale first (Settings).") }
-        try await run { try TsbridgeStart(dir, "", hostname) }
+        try await run {
+            var e: NSError?
+            _ = TsbridgeStart(dir, "", hostname, &e)
+            if let e { throw AppError(e.localizedDescription) }
+        }
     }
 
     /// The login page to open, or "" when already signed in.
