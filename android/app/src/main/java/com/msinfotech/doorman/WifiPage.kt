@@ -12,7 +12,12 @@ import org.json.JSONObject
 class WifiPage(a: MainActivity) : Page(a) {
     private var data: JSONObject? = null
 
-    override suspend fun load() { data = a.api.get("wifi") }
+    private var steer: JSONObject? = null
+
+    override suspend fun load() {
+        data = a.api.get("wifi")
+        steer = try { a.api.get("wifi_steer") } catch (e: Exception) { null }   // routers before 2.9.8
+    }
 
     override fun render(root: LinearLayout) {
         errorCard(root)
@@ -24,6 +29,7 @@ class WifiPage(a: MainActivity) : Page(a) {
             row("WiFi doctor", "Signal of every device, and the quietest channel", icon = R.drawable.ic_wifi) { WifiDoctor.open(a) }
         }
         root.sectionTitle("Your WiFi")
+        steer?.let { s -> oneName(root, s) }
         d.optJSONArray("networks")?.objects().orEmpty().filter { !it.optBoolean("guest") }.forEach { n ->
             val id = n.optString("id")
             val clients = n.optJSONArray("clients")?.length() ?: 0
@@ -86,6 +92,58 @@ class WifiPage(a: MainActivity) : Page(a) {
         root.card {
             row("Restart WiFi", "Fixes most WiFi hiccups; devices reconnect in seconds", icon = R.drawable.ic_refresh) {
                 a.act("WiFi restarting") { a.api.post("wifi_restart") }
+            }
+        }
+    }
+
+    /** One name for 2.4 and 5 GHz; the router moves each device to the better band. */
+    private fun oneName(root: LinearLayout, s: JSONObject) {
+        val nets = s.optJSONArray("networks")?.objects().orEmpty().filter { it.optBoolean("enabled") }
+        if (nets.size < 2) return
+        val on = s.optBoolean("on")
+        root.card {
+            switchRow("One WiFi name for 2.4 and 5 GHz",
+                if (on) "On: devices near the router use 5 GHz, far ones 2.4 GHz" + if (!s.optBoolean("running")) " (steering not running)" else ""
+                else "Off: " + nets.joinToString(" and ") { "\"${it.optString("ssid")}\" (${band(it.optString("band"))})" },
+                on) { want ->
+                if (want) enableOneName(s, nets) else a.confirm("Separate names again?",
+                    "The networks get their old names back. Devices on the 5 GHz network have to join it again.", "Separate") {
+                    a.act("Separate names again") { a.api.change("wifi_steer_set", JSONObject().put("on", false)) }
+                }
+                // The switch follows the router after it answers.
+                a.redraw()
+            }
+        }
+    }
+
+    private fun enableOneName(s: JSONObject, nets: List<JSONObject>) {
+        val base = nets.first()
+        val others = nets.drop(1).filter { it.optString("ssid") != base.optString("ssid") }
+        val moved = others.sumOf { it.optInt("clients") }
+        val msg = buildString {
+            append("Both bands get one name and password. The router then moves each device: to 5 GHz (faster) when it's near, ")
+            append("to 2.4 GHz (reaches further) when it's far.")
+            if (others.isNotEmpty()) append("\n\n" + others.joinToString { "\"${it.optString("ssid")}\"" } +
+                " goes away" + (if (moved > 0) ": its $moved connected device(s) must join the new name" else "") + ".")
+            if (!s.optBoolean("usteer")) append("\n\nThe usteer package (about 60 KB) is installed first.")
+        }
+        a.formDialog("One WiFi name", listOf(
+            Triple("Name", base.optString("ssid"), TEXT),
+            Triple("Password (blank = keep the ${band(base.optString("band"))} one)", "", PASSWORD),
+        ), message = msg, ok = "Turn on") { (name, key) ->
+            val set = JSONObject().put("ssid", name)
+            if (key.isNotEmpty()) set.put("key", key)
+            a.act("One WiFi name on") {
+                if (!s.optBoolean("usteer")) {
+                    a.api.post("pkg_install", JSONObject().put("name", "usteer"))
+                    var ok = false
+                    for (i in 0 until 90) {
+                        kotlinx.coroutines.delay(2000)
+                        if (try { a.api.get("wifi_steer").optBoolean("usteer") } catch (e: Exception) { false }) { ok = true; break }
+                    }
+                    if (!ok) throw Exception("usteer didn't install: see Store for details")
+                }
+                a.api.change("wifi_steer_set", JSONObject().put("on", true).put("set", set))
             }
         }
     }

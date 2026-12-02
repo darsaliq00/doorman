@@ -3,6 +3,7 @@
 // app confirms it.
 'use strict';
 
+let fs = require('fs');
 let core = require('doorman.core');
 
 const GUEST_NET = 'guest';
@@ -226,4 +227,102 @@ function guest_timer() {
 	}
 }
 
-return { radios, networks, set_network, set_radio, restart, guest_status, guest_setup, guest_enable, guest_timer };
+// --- One WiFi name for 2.4 and 5 GHz (band steering) ---
+//
+// The main network of every radio gets the same name and password, 802.11k/v
+// is turned on so the router can suggest a band to a device, and usteer moves
+// devices: to 5 GHz while they are near (strong signal), back to 2.4 GHz when
+// they go far and 5 GHz gets weak. Turning it off gives the networks their
+// old names back.
+
+const USTEER_SVC = "sh -c '[ \"$(uci -q get doorman.steer.on)\" = 1 ] && { /etc/init.d/usteer enable; /etc/init.d/usteer restart; } || { /etc/init.d/usteer stop; /etc/init.d/usteer disable; }'";
+
+function have_usteer() { return !!fs.stat('/usr/sbin/usteerd') || !!fs.stat('/sbin/usteerd'); }
+
+// The first non-guest access point of each radio.
+function main_ifaces(c) {
+	let out = {}, bands = {};
+	c.foreach('wireless', 'wifi-device', (r) => { bands[r['.name']] = r.band ?? (r.hwmode == '11a' ? '5g' : '2g'); });
+	c.foreach('wireless', 'wifi-iface', (s) => {
+		if ((s.mode ?? 'ap') != 'ap' || s.network == GUEST_NET || out[s.device]) return;
+		out[s.device] = { id: s['.name'], radio: s.device, band: bands[s.device] ?? '', ssid: s.ssid ?? '',
+			key: s.key ?? '', encryption: s.encryption ?? 'none', enabled: s.disabled != '1',
+			kv: s.ieee80211k == '1' && s.bss_transition == '1' };
+	});
+	return sort(values(out), (a, b) => a.band < b.band ? -1 : a.band > b.band ? 1 : 0);
+}
+
+function steer_status() {
+	let c = core.cursor();
+	let m = main_ifaces(c), on = filter(m, (x) => x.enabled);
+	let same = length(on) > 1 && length(filter(on, (x) => x.ssid == on[0].ssid && x.key == on[0].key && x.encryption == on[0].encryption)) == length(on);
+	let installed = have_usteer();
+	let names = ifnames();
+	return {
+		on: c.get('doorman', 'steer', 'on') == '1' && same, same, usteer: installed,
+		running: installed && system('pidof usteerd >/dev/null 2>&1') == 0,
+		kv: length(on) > 0 && length(filter(on, (x) => x.kv)) == length(on),
+		networks: map(m, (x) => ({ id: x.id, radio: x.radio, band: x.band, ssid: x.ssid, enabled: x.enabled,
+			clients: names[x.id] ? length(clients(names[x.id])) : 0 })),
+	};
+}
+
+// f: { ssid, key } (default: the 2.4 GHz network's name and password)
+function steer_enable(f) {
+	if (!have_usteer()) return { error: 'usteer is not installed', need: 'usteer' };
+	f ??= {};
+	return core.apply(['wireless', 'usteer', 'doorman'], ['wifi reload', USTEER_SVC], (c) => {
+		let m = filter(main_ifaces(c), (x) => x.enabled);
+		if (length(m) < 2) return { error: 'needs a WiFi network on two radios (2.4 and 5 GHz)' };
+		let base = m[0];
+		let ssid = f.ssid ?? base.ssid, key = f.key ?? base.key;
+		let enc = base.encryption == 'none' && f.key ? 'sae-mixed' : base.encryption;
+		if (!valid_ssid(ssid)) return { error: 'name must be 1-32 characters' };
+		if (enc != 'none' && !valid_key(key)) return { error: 'password must be 8-63 characters' };
+		// Old names, for turning it off again.
+		if (c.get('doorman', 'steer', 'on') != '1') {
+			c.set('doorman', 'steer', 'steer');
+			c.set('doorman', 'steer', 'prev', sprintf('%J', map(m, (x) => ({ id: x.id, ssid: x.ssid, key: x.key, encryption: x.encryption }))));
+		}
+		c.set('doorman', 'steer', 'on', '1');
+		for (let x in m) {
+			c.set('wireless', x.id, 'ssid', ssid);
+			c.set('wireless', x.id, 'encryption', enc);
+			if (enc != 'none') c.set('wireless', x.id, 'key', key);
+			c.set('wireless', x.id, 'ieee80211k', '1');
+			c.set('wireless', x.id, 'bss_transition', '1');
+		}
+		let u = null;
+		c.foreach('usteer', 'usteer', (s) => { u ??= s['.name']; });
+		if (!u) u = c.add('usteer', 'usteer');
+		c.set('usteer', u, 'network', 'lan');
+		c.set('usteer', u, 'ssid_list', [ssid]);
+		c.set('usteer', u, 'band_steering_interval', '60000');   // near: try 5 GHz every minute
+		c.set('usteer', u, 'band_steering_min_snr', '-60');      // "near" = stronger than -60 dBm
+		c.set('usteer', u, 'roam_scan_snr', '-75');              // far: ask the device to look around
+		c.set('usteer', u, 'roam_trigger_snr', '-80');           // very far: move it
+	});
+}
+
+function steer_disable() {
+	let cfgs = have_usteer() ? ['wireless', 'usteer', 'doorman'] : ['wireless', 'doorman'];
+	return core.apply(cfgs, have_usteer() ? ['wifi reload', USTEER_SVC] : ['wifi reload'], (c) => {
+		let prev = core.parse_json(c.get('doorman', 'steer', 'prev') ?? '[]', []);
+		for (let p in prev) {
+			if (c.get('wireless', p.id) != 'wifi-iface') continue;
+			c.set('wireless', p.id, 'ssid', p.ssid);
+			c.set('wireless', p.id, 'encryption', p.encryption);
+			if (length(p.key)) c.set('wireless', p.id, 'key', p.key);
+		}
+		c.foreach('wireless', 'wifi-iface', (s) => {
+			c.delete('wireless', s['.name'], 'ieee80211k');
+			c.delete('wireless', s['.name'], 'bss_transition');
+		});
+		c.set('doorman', 'steer', 'steer');
+		c.set('doorman', 'steer', 'on', '0');
+		c.delete('doorman', 'steer', 'prev');
+	});
+}
+
+return { radios, networks, set_network, set_radio, restart, guest_status, guest_setup, guest_enable, guest_timer,
+	steer_status, steer_enable, steer_disable };

@@ -9,7 +9,8 @@ import org.json.JSONObject
 
 /**
  * Router → Interfaces: the router's network interfaces (start, stop, restart,
- * edit, add, delete) and network devices (MTU, MAC address, bridge ports).
+ * edit, add, delete), network devices (MTU, MAC address, bridge ports) and
+ * VLANs (on a bridge, or tagged on one port).
  * Changes are undone by the router after 90 s unless the app can confirm them.
  */
 object Interfaces {
@@ -60,6 +61,7 @@ object Interfaces {
                     (if (ports.isNotEmpty()) "\nPorts: " + ports.joinToString(", ") else ""),
             ) { if (canChange) deviceMenu(a, d, devices) }
         }
+        r.optJSONObject("vlans")?.let { v -> vlanSection(a, box, v, r, canChange) }
         dialog = MaterialAlertDialogBuilder(a).setTitle("Interfaces")
             .setView(ScrollView(a).apply { addView(box) })
             .apply { if (canChange) setPositiveButton("Add interface") { _, _ -> add(a, r) } }
@@ -204,4 +206,118 @@ object Interfaces {
             }.setNegativeButton("Cancel", null).show()
     }
 
+
+    // --- VLANs ---
+
+    private fun vlanSection(a: MainActivity, box: LinearLayout, v: JSONObject, r: JSONObject, canChange: Boolean) {
+        box.sectionTitle("VLANs")
+        val bv = v.optJSONArray("bridge")?.objects().orEmpty()
+        val tv = v.optJSONArray("tagged")?.objects().orEmpty()
+        if (bv.isEmpty() && tv.isEmpty()) box.note("No VLANs. A VLAN splits ports into separate networks " +
+            "(cameras, smart-home, work), or carries several networks on one cable to a switch or access point.")
+        fun used(x: JSONObject) = x.optJSONArray("interfaces")?.strings().orEmpty()
+            .let { if (it.isEmpty()) "\nNo interface uses it yet" else "\nUsed by " + it.joinToString(", ") }
+        bv.forEach { x ->
+            val ports = x.optJSONArray("ports")?.objects().orEmpty()
+            box.row("VLAN ${x.optInt("vid")} on ${x.optString("bridge")}",
+                (if (ports.isEmpty()) "No ports" else ports.joinToString(", ") {
+                    it.optString("port") + if (it.optBoolean("tagged")) " (tagged)" else ""
+                }) + used(x)) { if (canChange) vlanMenu(a, x, v, r) }
+        }
+        tv.forEach { x ->
+            box.row(x.optString("device"), "VLAN ${x.optInt("vid")} tagged on ${x.optString("port")}" + used(x)) {
+                if (canChange) vlanMenu(a, x, v, r)
+            }
+        }
+        if (canChange) box.row("Add VLAN", "On the LAN ports, or tagged on one port (e.g. an ISP VLAN on wan)") { addVlan(a, v, r) }
+    }
+
+    private fun vlanMenu(a: MainActivity, x: JSONObject, v: JSONObject, r: JSONObject) {
+        val bridge = x.has("bridge")
+        val title = if (bridge) "VLAN ${x.optInt("vid")} on ${x.optString("bridge")}" else x.optString("device")
+        val items = buildList<Pair<String, () -> Unit>> {
+            if (bridge) add("Ports" to {
+                val members = v.optJSONArray("bridges")?.objects().orEmpty()
+                    .firstOrNull { it.optString("name") == x.optString("bridge") }?.optJSONArray("ports")?.strings().orEmpty()
+                val cur = x.optJSONArray("ports")?.objects().orEmpty().associate { it.optString("port") to if (it.optBoolean("tagged")) 2 else 1 }
+                portsDialog(a, "Ports in $title", members, cur) { ports ->
+                    reopen(a, "Saved") { a.api.change("vlan_edit", JSONObject().put("id", x.optString("id")).put("set", JSONObject().put("ports", ports))) }
+                }
+            })
+            add("Delete" to {
+                a.confirm("Delete $title?", "Interfaces on it stop working until you give them another device. " +
+                    "Its ports go back to VLAN 1. If the router stops answering, the change is undone after 90 seconds.", "Delete") {
+                    reopen(a, "VLAN deleted") { a.api.change("vlan_delete", JSONObject().put("id", x.optString("id"))) }
+                }
+            })
+        }
+        MaterialAlertDialogBuilder(a).setTitle(title)
+            .setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
+            .show()
+    }
+
+    /** Each port: not in the VLAN, untagged (its own traffic is this VLAN) or tagged (carries it to a VLAN-aware switch). */
+    private fun portsDialog(a: MainActivity, title: String, members: List<String>, cur: Map<String, Int>, onSave: (JSONArray) -> Unit) {
+        val modes = listOf("Not in this VLAN", "Untagged", "Tagged")
+        val state = members.associateWith { cur[it] ?: 0 }.toMutableMap()
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        box.note("Tap a port to change it. Untagged: a device plugged into it is on this VLAN (a port is untagged in one VLAN only, " +
+            "so it leaves its other one). Tagged: the port carries this VLAN to a switch or access point that understands VLANs.")
+        members.forEach { p ->
+            val row = box.row(p, modes[state[p]!!])
+            val sub = (row.getChildAt(0) as LinearLayout).getChildAt(1) as android.widget.TextView
+            row.setOnClickListener { state[p] = (state[p]!! + 1) % 3; sub.text = modes[state[p]!!] }
+        }
+        MaterialAlertDialogBuilder(a).setTitle(title)
+            .setView(ScrollView(a).apply { addView(box) })
+            .setPositiveButton("Save") { _, _ ->
+                onSave(JSONArray(state.filter { it.value > 0 }.map { (p, m) -> JSONObject().put("port", p).put("tagged", m == 2) }))
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun addVlan(a: MainActivity, v: JSONObject, r: JSONObject) {
+        val bridges = v.optJSONArray("bridges")?.objects().orEmpty().filter { (it.optJSONArray("ports")?.length() ?: 0) > 0 }
+        val ports = v.optJSONArray("ports")?.strings().orEmpty()
+        val kinds = bridges.map { "On ${it.optString("name")} (split its ports)" } + "Tagged on one port"
+        MaterialAlertDialogBuilder(a).setTitle("Add VLAN")
+            .setItems(kinds.toTypedArray()) { _, n ->
+                if (n < bridges.size) {
+                    val b = bridges[n]
+                    vlanForm(a, r, "VLAN on ${b.optString("name")}", dhcpDefault = false) { vid, iface, set ->
+                        portsDialog(a, "Ports in VLAN $vid", b.optJSONArray("ports")?.strings().orEmpty(), emptyMap()) { sel ->
+                            send(a, JSONObject().put("kind", "bridge").put("bridge", b.optString("name")).put("vid", vid).put("ports", sel), iface, set)
+                        }
+                    }
+                } else MaterialAlertDialogBuilder(a).setTitle("Which port?")
+                    .setItems(ports.toTypedArray()) { _, k ->
+                        vlanForm(a, r, "Tagged VLAN on ${ports[k]}", dhcpDefault = true) { vid, iface, set ->
+                            send(a, JSONObject().put("kind", "tagged").put("port", ports[k]).put("vid", vid), iface, set)
+                        }
+                    }.show()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun vlanForm(a: MainActivity, r: JSONObject, title: String, dhcpDefault: Boolean, next: (Int, String, JSONObject) -> Unit) {
+        val zones = r.optJSONArray("zones")?.strings().orEmpty()
+        a.formDialog(title, listOf(
+            Triple("VLAN id (1-4094)", "", NUMBER),
+            Triple("New interface name (blank = none yet)", "", TEXT),
+            Triple(if (dhcpDefault) "Static address (blank = DHCP client)" else "Router address on it, e.g. 192.168.10.1", "", IP),
+            Triple("Firewall zone (${zones.joinToString("/")})", "", TEXT)),
+            message = "VLAN 1 is made for the ports' current network the first time, so nothing already connected changes.",
+            ok = "Next",
+        ) { (vid, iface, ip, z) ->
+            val id = vid.toIntOrNull()
+            if (id == null || id !in 1..4094) { a.toast("The VLAN id must be 1-4094"); return@formDialog }
+            val set = JSONObject()
+            if (ip.isNotEmpty()) set.put("proto", "static").put("ipaddr", ip) else if (dhcpDefault) set.put("proto", "dhcp")
+            if (z.isNotEmpty()) set.put("zone", z)
+            next(id, iface.trim(), set)
+        }
+    }
+
+    private fun send(a: MainActivity, f: JSONObject, iface: String, set: JSONObject) {
+        if (iface.isNotEmpty()) f.put("iface", iface).put("set", set)
+        reopen(a, "VLAN ${f.optInt("vid")} added") { a.api.change("vlan_add", JSONObject().put("set", f)) }
+    }
 }

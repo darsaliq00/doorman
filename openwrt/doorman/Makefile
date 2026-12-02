@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doorman
-PKG_VERSION:=2.9.7
+PKG_VERSION:=2.9.8
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Mohammad Saliq (github.com/darsaliq00)
@@ -63,6 +63,7 @@ define Package/doorman/install
 	$(INSTALL_DIR) $(1)/usr/share/doorman
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/setup.sh $(1)/usr/share/doorman/setup.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/uninstall.sh $(1)/usr/share/doorman/uninstall.sh
+	echo "$(PKG_VERSION)" > $(1)/usr/share/doorman/version
 endef
 
 define Package/doorman/postinst

@@ -68,6 +68,44 @@ function devices(c) {
 	return out;
 }
 
+function is_dev(x) { return !!match('' + (x ?? ''), /^[A-Za-z0-9_.@-]{1,32}$/); }
+function valid_vid(v) { return match('' + v, /^[0-9]{1,4}$/) && +v >= 1 && +v <= 4094; }
+
+// "lan1:u*" -> { port: lan1, tagged: false }
+function parse_port(p) {
+	let m = match(p, /^([^:*]+)(:([tu]))?(\*)?$/);
+	return m ? { port: m[1], tagged: m[3] == 't' } : null;
+}
+
+function bridge_sections(c) {
+	let b = {};
+	c.foreach('network', 'device', (s) => { if (s.type == 'bridge' && s.name) b[s.name] = s; });
+	return b;
+}
+
+function vlans(c) {
+	c ??= core.cursor();
+	let users = {};
+	c.foreach('network', 'interface', (s) => { let d = s.device ?? s.ifname; if (d) users[d] = [...(users[d] ?? []), s['.name']]; });
+	let bridge = [], tagged = [];
+	c.foreach('network', 'bridge-vlan', (s) => {
+		let dev = s.device + '.' + s.vlan;
+		push(bridge, { id: s['.name'], bridge: s.device ?? '', vid: +s.vlan, device: dev,
+			ports: filter(map(as_list(s.ports), parse_port), (p) => p), interfaces: users[dev] ?? [] });
+	});
+	c.foreach('network', 'device', (s) => {
+		if (s.type != '8021q' && s.type != '8021ad') return;
+		let dev = s.name ?? (s.ifname + '.' + s.vid);
+		push(tagged, { id: s['.name'], port: s.ifname ?? '', vid: +s.vid, device: dev, qinq: s.type == '8021ad',
+			interfaces: users[dev] ?? [] });
+	});
+	let bridges = [];
+	for (let n, s in bridge_sections(c)) push(bridges, { name: n, ports: as_list(s.ports) });
+	let ports = filter(map(fs.glob('/sys/class/net/*'), (p) => replace(p, /.*\//, '')),
+		(n) => !fs.stat('/sys/class/net/' + n + '/dsa') && !match(n, /^(lo|br-|ifb|teql|gre|ip6|sit|erspan|phy|wlan|tailscale|wg|tun|ppp|bond)/) && !match(n, /\./));
+	return { bridge, tagged, bridges, ports: sort(ports) };
+}
+
 function list(addr) {
 	let c = core.cursor();
 	let live = {};
@@ -93,7 +131,7 @@ function list(addr) {
 			current: n == mine, loopback: n == 'loopback',
 		});
 	});
-	return { interfaces: out, devices: devices(c), protos: PROTOS, zones: zone_names(c) };
+	return { interfaces: out, devices: devices(c), protos: PROTOS, zones: zone_names(c), vlans: vlans(c) };
 }
 
 function exists(c, name) { return c.get('network', name) == 'interface'; }
@@ -219,4 +257,149 @@ function device_edit(dev, f) {
 	});
 }
 
-return { list, action, edit, add, del, device_edit };
+// --- VLANs ---
+//
+// Two kinds, as in LuCI:
+//  - bridge VLANs (uci "bridge-vlan"): a VLAN on a bridge such as br-lan, with
+//    each port untagged (its normal traffic goes to this VLAN) or tagged
+//    (carries this VLAN to a switch or access point that understands VLANs).
+//    The VLAN's device is br-lan.<id>, which an interface can use.
+//  - tagged devices (uci "device" of type 8021q) on a single port, e.g. wan.10
+//    for an ISP that needs a VLAN id.
+//
+// Turning on the first VLAN of a bridge turns on VLAN filtering for it, after
+// which untagged traffic only flows in a VLAN. So the first time, VLAN 1 is
+// made with every port untagged, and interfaces on the bridge move to
+// <bridge>.1: nothing changes for what is already connected.
+
+function bridge_vlan_section(c, bridge, vid) {
+	let sec = null;
+	c.foreach('network', 'bridge-vlan', (s) => { if (s.device == bridge && s.vlan == '' + vid) sec = s['.name']; });
+	return sec;
+}
+
+// The first VLAN on a bridge: keep everything working through VLAN 1.
+function start_filtering(c, bridge) {
+	let any = false;
+	c.foreach('network', 'bridge-vlan', (s) => { if (s.device == bridge) any = true; });
+	if (any) return;
+	let ports = as_list(bridge_sections(c)[bridge]?.ports);
+	let sec = c.add('network', 'bridge-vlan');
+	c.set('network', sec, 'device', bridge);
+	c.set('network', sec, 'vlan', '1');
+	c.set('network', sec, 'ports', map(ports, (p) => p + ':u*'));
+	c.foreach('network', 'interface', (s) => {
+		if (s.device == bridge) c.set('network', s['.name'], 'device', bridge + '.1');
+	});
+}
+
+// ports: [{ port, tagged }]. A port is untagged in one VLAN only, so making it
+// untagged here takes it out of the others' untagged ports.
+function set_bridge_ports(c, sec, bridge, ports) {
+	let members = as_list(bridge_sections(c)[bridge]?.ports);
+	let list = [];
+	for (let p in ports ?? []) {
+		if (!(p.port in members)) return { error: p.port + ' is not a port of ' + bridge };
+		push(list, p.tagged ? p.port + ':t' : p.port + ':u*');
+	}
+	c.set('network', sec, 'ports', list);
+	for (let p in ports ?? []) {
+		if (p.tagged) continue;
+		c.foreach('network', 'bridge-vlan', (s) => {
+			if (s['.name'] == sec || s.device != bridge) return;
+			let keep = filter(as_list(s.ports), (x) => parse_port(x)?.port != p.port || parse_port(x)?.tagged);
+			if (length(keep) != length(as_list(s.ports))) c.set('network', s['.name'], 'ports', keep);
+		});
+	}
+	return null;
+}
+
+// f: { kind: 'bridge', bridge, vid, ports: [{port, tagged}] }
+//  | { kind: 'tagged', port, vid }
+// With f.iface (a new interface name) an interface is made on the VLAN too,
+// with f.proto / f.ipaddr / f.zone like iface_add.
+function vlan_add(f) {
+	return core.apply(['network', 'firewall'], RELOAD, (c) => {
+		if (!valid_vid(f.vid)) return { error: 'the VLAN id must be 1-4094' };
+		let dev;
+		if (f.kind == 'bridge') {
+			if (!bridge_sections(c)[f.bridge]) return { error: 'no such bridge' };
+			if (bridge_vlan_section(c, f.bridge, f.vid)) return { error: 'that VLAN already exists on ' + f.bridge };
+			start_filtering(c, f.bridge);
+			let sec = bridge_vlan_section(c, f.bridge, f.vid);
+			if (!sec) {
+				sec = c.add('network', 'bridge-vlan');
+				c.set('network', sec, 'device', f.bridge);
+				c.set('network', sec, 'vlan', '' + int(f.vid));
+			}
+			let e = set_bridge_ports(c, sec, f.bridge, f.ports);
+			if (e) return e;
+			dev = f.bridge + '.' + int(f.vid);
+		} else if (f.kind == 'tagged') {
+			if (!is_dev(f.port) || !fs.stat('/sys/class/net/' + f.port)) return { error: 'no such port' };
+			dev = f.port + '.' + int(f.vid);
+			let taken = false;
+			c.foreach('network', 'device', (s) => { if (s.name == dev) taken = true; });
+			if (taken) return { error: dev + ' already exists' };
+			let sec = c.add('network', 'device');
+			c.set('network', sec, 'type', '8021q');
+			c.set('network', sec, 'ifname', f.port);
+			c.set('network', sec, 'vid', '' + int(f.vid));
+			c.set('network', sec, 'name', dev);
+		} else return { error: 'kind must be bridge or tagged' };
+		if (f.iface) {
+			if (!is_name(f.iface)) return { error: 'the interface name can use letters, digits and _ (up to 15)' };
+			if (c.get('network', f.iface)) return { error: 'that interface name is taken' };
+			c.set('network', f.iface, 'interface');
+			c.set('network', f.iface, 'proto', 'none');
+			let e = set_fields(c, f.iface, { ...(f.set ?? {}), device: dev });
+			if (e) return e;
+			if (f.set?.zone) return set_zone(c, f.iface, '' + f.set.zone);
+		}
+	});
+}
+
+// Change the ports of a bridge VLAN.
+function vlan_edit(id, f) {
+	return core.apply(['network'], ['/etc/init.d/network reload'], (c) => {
+		if (c.get('network', id) != 'bridge-vlan') return { error: 'no such VLAN' };
+		return set_bridge_ports(c, id, c.get('network', id, 'device'), f.ports);
+	});
+}
+
+// Delete a VLAN; interfaces on it lose their device. The VLAN the app is
+// connected through is refused, except when it is the bridge's last VLAN:
+// then VLAN filtering goes off and its interfaces go back on the bridge.
+function vlan_del(id, addr) {
+	return core.apply(['network'], ['/etc/init.d/network reload'], (c) => {
+		let t = c.get('network', id);
+		let dev;
+		if (t == 'bridge-vlan') dev = c.get('network', id, 'device') + '.' + c.get('network', id, 'vlan');
+		else if (t == 'device' && match(c.get('network', id, 'type') ?? '', /^8021/)) dev = c.get('network', id, 'name');
+		else return { error: 'no such VLAN' };
+		if (t == 'bridge-vlan') {
+			let bridge = c.get('network', id, 'device'), others = 0;
+			c.foreach('network', 'bridge-vlan', (s) => { if (s.device == bridge && s['.name'] != id) others++; });
+			if (!others) c.foreach('network', 'interface', (s) => {
+				if (index(s.device ?? '', bridge + '.') == 0) c.set('network', s['.name'], 'device', bridge);
+			});
+			// Its untagged ports, if in no other VLAN now, go back to VLAN 1.
+			let one = bridge_vlan_section(c, bridge, 1);
+			if (others && one && one != id) {
+				let inuse = {};
+				c.foreach('network', 'bridge-vlan', (s) => {
+					if (s.device == bridge && s['.name'] != id) for (let p in as_list(s.ports)) inuse[parse_port(p)?.port] = true;
+				});
+				let back = filter(map(as_list(c.get('network', id, 'ports')), parse_port), (p) => p && !p.tagged && !inuse[p.port]);
+				if (length(back)) c.set('network', one, 'ports', [...as_list(c.get('network', one, 'ports')), ...map(back, (p) => p.port + ':u*')]);
+			}
+		}
+		let mine = app_iface(addr), uses = [];
+		c.foreach('network', 'interface', (s) => { if ((s.device ?? s.ifname) == dev) push(uses, s['.name']); });
+		if (mine in uses) return { error: 'the app is connected through this VLAN, so it can\'t be deleted from here' };
+		for (let u in uses) c.delete('network', u, 'device');
+		c.delete('network', id);
+	});
+}
+
+return { list, action, edit, add, del, device_edit, vlans, vlan_add, vlan_edit, vlan_del };

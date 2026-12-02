@@ -37,6 +37,10 @@ const UNDOABLE = {
 	iface_add: [['network', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload']],
 	iface_delete: [['network', 'firewall', 'dhcp'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/etc/init.d/dnsmasq reload']],
 	device_edit: [['network'], ['/etc/init.d/network reload']],
+	vlan_add: [['network', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload']],
+	vlan_edit: [['network'], ['/etc/init.d/network reload']],
+	vlan_delete: [['network'], ['/etc/init.d/network reload']],
+	wifi_steer_set: [['wireless', 'doorman'], ['wifi reload']],
 };
 
 // Changes worth recording that can't be undone.
@@ -132,6 +136,10 @@ function describe(a, b, q, res) {
 	case 'iface_add': return sprintf('added interface %s', b.name ?? '');
 	case 'iface_delete': return sprintf('deleted interface %s', b.name ?? '');
 	case 'device_edit': return sprintf('changed network device %s', b.name ?? '');
+	case 'vlan_add': return sprintf('added VLAN %s', '' + (b.set?.vid ?? ''));
+	case 'vlan_edit': return 'changed the ports of a VLAN';
+	case 'vlan_delete': return 'deleted a VLAN';
+	case 'wifi_steer_set': return b.on ? 'gave 2.4 and 5 GHz one WiFi name' : 'gave 2.4 and 5 GHz their own WiFi names again';
 	case 'adguard_setup': return 'set up AdGuard Home';
 	case 'adguard_dns': return b.on ? 'sent DNS through AdGuard Home' : 'stopped sending DNS through AdGuard Home';
 	case 'adguard_set':

@@ -40,10 +40,24 @@ class DevicesPage(a: MainActivity) : Page(a) {
     private val liveDetail = mutableMapOf<String, Pair<TextView, Device>>()
     private var liveHeader: TextView? = null
 
+    private var ticks = 0
+
+    /** What the list shows apart from speeds: when it changes, the list is drawn again. */
+    private fun shape(s: Snapshot?) = s?.devices.orEmpty().map {
+        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip)
+    }.toString() + s?.enforce
+
     override suspend fun tick(): Boolean {
         rates = try { a.api.speed() } catch (e: Exception) { return false }
+        // Every third tick (~9 s) also look for new devices, approvals and
+        // devices going online or offline. Speeds alone update in place.
+        if (++ticks % 3 == 0) {
+            val fresh = try { a.api.list() } catch (e: Exception) { null }
+            if (fresh != null && shape(fresh) != shape(snap)) { snap = fresh; return true }
+            if (fresh != null) snap = fresh
+        }
         liveHeader?.text = headerLine()
-        for ((tv, d) in liveDetail.values) tv.text = detailLine(d)
+        for ((tv, d) in liveDetail.values) tv.text = detailLine(snap?.devices?.firstOrNull { it.mac == d.mac } ?: d)
         return false
     }
 

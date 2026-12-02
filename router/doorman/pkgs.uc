@@ -300,6 +300,10 @@ const THIRD_PARTY = [
 	{ name: 'luci-theme-uniwrt', repo: 'ox1d3x3/uniwrt-luci', title: 'UniWrt',
 	  description: 'Theme inspired by UniFi OS.' },
 ];
+// Doorman's own router package: updated from its GitHub releases like the
+// themes above, but not listed in the Store.
+const SELF = { name: 'doorman', repo: 'darsaliq00/doorman', title: 'Doorman', description: 'Router side of Doorman.' };
+const ALL_TP = [...THIRD_PARTY, SELF];
 const TP_CACHE = core.RUN + '/pkg_thirdparty.json';
 
 function third_party_info() {
@@ -309,12 +313,12 @@ function third_party_info() {
 	// Ask GitHub about all of them at once (each answer to its own file).
 	core.ensure_dir(core.RUN + '/tp');
 	let jobs = '';
-	for (let i, t in THIRD_PARTY)
+	for (let i, t in ALL_TP)
 		jobs += sprintf('uclient-fetch -q -T 15 -O %s/tp/%d.json %s >/dev/null 2>&1 &\n', core.RUN, i,
 			core.shq('https://api.github.com/repos/' + t.repo + '/releases/latest'));
 	system(jobs + 'wait');
 	let items = [];
-	for (let i, t in THIRD_PARTY) {
+	for (let i, t in ALL_TP) {
 		let rel = core.read_json(sprintf('%s/tp/%d.json', core.RUN, i), null);
 		let asset = null;
 		for (let a in rel?.assets ?? []) {
@@ -343,7 +347,7 @@ function download_cmd(f, url) {
 }
 
 function third_party(name) {
-	for (let t in THIRD_PARTY) if (t.name == name) {
+	for (let t in ALL_TP) if (t.name == name) {
 		for (let i in third_party_info()) if (i.name == name) return i;
 	}
 	return null;
@@ -363,7 +367,7 @@ function third_party_packages(inst, upg) {
 	let official = {};
 	for (let line in split(core.sh(sprintf("grep -o '^luci-theme-[^\t]*' %s", CAT)), '\n')) official[line] = true;
 	for (let i in third_party_info()) {
-		if (official[i.name]) continue;
+		if (official[i.name] || i.name == SELF.name) continue;
 		if (!i.url && !(i.name in inst)) continue;      // no package for this router's package manager
 		push(out, tp_update(decorate({ name: i.name, version: i.version ?? '', size: i.size, category: 'themes',
 			description: i.description, third_party: { repo: i.repo, title: i.title } }, inst, upg), i));
@@ -701,4 +705,24 @@ function category(id, limit) {
 	return { id, title: c[1], icon: c[2], total: length(out), packages: slice(out, 0, limit) };
 }
 
-return { THIRD_PARTY, search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };
+// The installed router package and the newest one on GitHub.
+function self_version(fresh) {
+	if (fresh) fs.unlink(TP_CACHE);
+	let have = trim(fs.readfile('/usr/share/doorman/version') ?? '');
+	if (!length(have)) have = replace(trim(core.sh(apk()
+		? "apk query --fields version doorman 2>/dev/null | sed -n 's/^Version: //p'"
+		: "opkg status doorman 2>/dev/null | sed -n 's/^Version: //p'")), /-r?[0-9]+$/, '');
+	let latest = null;
+	for (let i in third_party_info()) if (i.name == SELF.name) latest = i;
+	let to = latest?.version ? replace(latest.version, /[-_]r?[0-9]+$/, '') : null;
+	// Newer only: a router running a build ahead of the release isn't offered a downgrade.
+	let newer = (x, y) => {
+		let p = map(split(x, /[.-]/), (n) => +n), q = map(split(y, /[.-]/), (n) => +n);
+		for (let i = 0; i < max(length(p), length(q)); i++)
+			if ((p[i] ?? 0) != (q[i] ?? 0)) return (p[i] ?? 0) > (q[i] ?? 0);
+		return false;
+	};
+	return { installed: have, latest: to, update: !!(to && length(have) && newer(to, have)), size: latest?.size ?? 0 };
+}
+
+return { THIRD_PARTY, self_version, search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };

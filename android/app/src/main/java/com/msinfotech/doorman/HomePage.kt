@@ -22,6 +22,7 @@ class HomePage(a: MainActivity) : Page(a) {
         events = a.api.events(0).optJSONArray("events")?.objects()?.takeLast(8)?.reversed().orEmpty()
         rates = a.api.speed()
         game = try { a.api.get("game") } catch (e: Exception) { null }
+        Updater.check(a, force)
     }
 
     private var game: JSONObject? = null
@@ -44,6 +45,7 @@ class HomePage(a: MainActivity) : Page(a) {
         errorCard(root)
         val i = info ?: run { root.card { row("Connecting to your router…", "Through the app's own Tailscale connection") }; return }
         val wan = i.optJSONObject("wan") ?: JSONObject()
+        Updater.card(a, root)
 
         // Status card
         root.card(a.attrColor(com.google.android.material.R.attr.colorPrimaryContainer)) {
