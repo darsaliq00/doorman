@@ -1,0 +1,6 @@
+#!/bin/sh
+# Set Doorman up: its config, the API web server on port 8099 and the
+# firewall rules for Tailscale. Runs when the package is installed, or on
+# the first boot of a firmware image that includes it. Safe to run again.
+sh /usr/share/doorman/setup.sh --package
+exit 0

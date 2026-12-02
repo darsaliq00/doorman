@@ -64,13 +64,10 @@ define Package/doorman/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/setup.sh $(1)/usr/share/doorman/setup.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/uninstall.sh $(1)/usr/share/doorman/uninstall.sh
 	echo "$(PKG_VERSION)" > $(1)/usr/share/doorman/version
-endef
-
-define Package/doorman/postinst
-#!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] && exit 0
-sh /usr/share/doorman/setup.sh --package
-exit 0
+	# Setup runs from uci-defaults: right away when the package is installed,
+	# or on the first boot of a firmware image that includes Doorman.
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/doorman.uci-defaults $(1)/etc/uci-defaults/90-doorman
 endef
 
 define Package/doorman/prerm
