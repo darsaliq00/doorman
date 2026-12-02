@@ -1,0 +1,33 @@
+<p>Doorman manages your <b>OpenWrt</b> router from your phone, at home or from anywhere. The app has Tailscale built in, so it reaches the router over your own private tailnet: nothing is opened to the internet and no server sits in the middle.</p>
+
+<p><b>Set up in a minute.</b> Connect the phone to the router's WiFi, type the router's address and admin password, and Doorman installs itself on the router, with everything it needs. The password is never saved.</p>
+
+<p><b>Devices</b></p>
+<ul>
+<li>New devices get no internet until you approve them; your phone alerts you with Approve / Block.</li>
+<li>Pause a device, or give it a bedtime schedule. Data limits per month.</li>
+<li>Live speed and data use per device, Wake-on-LAN, fixed addresses, device maker.</li>
+</ul>
+
+<p><b>WiFi</b></p>
+<ul>
+<li>Change name and password, hide networks, share with a QR code.</li>
+<li>Guest WiFi in one tap, with an optional timer.</li>
+<li>One WiFi name for 2.4 and 5 GHz: the router moves near devices to 5 GHz and far ones to 2.4 GHz.</li>
+<li>WiFi doctor: signal of every device and the quietest channel.</li>
+</ul>
+
+<p><b>Router</b></p>
+<ul>
+<li>Status, connection health with alerts when your ISP drops packets, ping, traceroute and speed test.</li>
+<li>Lag under load (bufferbloat) test with one-tap SQM setup. Game mode.</li>
+<li>Interfaces and VLANs, port forwarding, home network settings.</li>
+<li>Package store with progress, like an app store; AdGuard Home ad blocking.</li>
+<li>Firmware upgrades that keep your packages, backup and restore, terminal, LuCI inside the app.</li>
+</ul>
+
+<p><b>Several routers and people</b>: manage home, parents and office from one app; invite others as Admin or Viewer; an activity log with Undo.</p>
+
+<p><b>Safe changes</b>: settings that could cut you off are undone by the router after 90 seconds unless the app confirms them.</p>
+
+<p>Needs an OpenWrt router (23.05 or newer). For use away from home, Tailscale on the router (the app can install it). Doorman is free software (GPL-3.0); the router part is in the same repository.</p>

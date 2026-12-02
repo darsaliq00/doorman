@@ -1,0 +1,43 @@
+# F-Droid build recipe for Doorman, for https://gitlab.com/fdroid/fdroiddata
+# (metadata/com.msinfotech.doorman.yml). Kept here so it can be tested with
+# fdroidserver before it is submitted, and updated with the app.
+Categories:
+  - Connectivity
+  - System
+License: GPL-3.0-or-later
+AuthorName: Mohammad Saliq
+SourceCode: https://github.com/darsaliq00/doorman
+IssueTracker: https://github.com/darsaliq00/doorman/issues
+Changelog: https://github.com/darsaliq00/doorman/releases
+
+AutoName: Doorman
+
+AntiFeatures:
+  NonFreeNet:
+    en-US: To reach the router away from home it uses Tailscale, whose coordination
+      server is not free software.
+
+RepoType: git
+Repo: https://github.com/darsaliq00/doorman.git
+
+Builds:
+  - versionName: 2.9.10
+    versionCode: 24
+    commit: v2.9.10
+    subdir: android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y -t bookworm-backports golang-go
+    gradle:
+      - fdroid
+    rm:
+      - android/app/libs/*.aar
+      - android/app/libs/*.jar
+    prebuild: sed -i -e '/signingConfig = /d' -e '/else signingConfigs/d' build.gradle.kts
+    build: ANDROID_NDK_HOME=$$NDK$$ ../../tsbridge/build-android.sh
+    ndk: r27c
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+CurrentVersion: 2.9.10
+CurrentVersionCode: 24

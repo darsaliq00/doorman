@@ -1,0 +1,3 @@
+• Set up Doorman on a router from the app: its address and admin password are enough. The app installs Doorman and what it needs, can set up Tailscale for use away from home, and connects itself.
+• VLANs, one WiFi name for 2.4 and 5 GHz with band steering, update the router from the app.
+• The Devices page refreshes by itself again.
