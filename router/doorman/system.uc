@@ -228,7 +228,7 @@ function outside_pkgs(out) {
 
 function owut_check(removed) {
 	let r = length(removed) ? ' -r ' + core.shq(join(',', removed)) : '';
-	return core.sh('owut check -v' + r + ' 2>&1');
+	return core.sh('nice -n 19 owut check -v' + r + ' 2>&1');
 }
 
 function firmware_check() {

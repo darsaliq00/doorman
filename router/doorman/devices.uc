@@ -78,6 +78,10 @@ function apply_rules() {
 	let el = (l) => length(l) ? sprintf('elements = { %s }', join(', ', l)) : '';
 	let verdict = st.enforce ? 'counter drop' : 'counter';
 	let lan = st.lan;
+	// The bridge the LAN is on (br-lan, also when the LAN is VLAN br-lan.1).
+	// Only that bridge is filtered: other bridges (VoIP, IoT, guest) are not
+	// Doorman's, and filtering them cut off their devices.
+	let bridge = replace(lan, /\.[0-9]+$/, '');
 	let rules = `
 table inet doorman {
 	set approved { type ether_addr; ${el(ok)} }
@@ -99,7 +103,7 @@ table bridge doorman {
 	set approved { type ether_addr; ${el(ok)} }
 	chain check {
 		type filter hook forward priority filter - 5; policy accept;
-		ether saddr != @approved ${verdict} comment "doorman: not approved"
+		meta ibrname "${bridge}" ether saddr != @approved ${verdict} comment "doorman: not approved"
 	}
 }
 `;

@@ -17,6 +17,12 @@ const PLANNED = '/etc/doorman/planned_reboot';
 const HOT = 85, COOL = 80, HOT_MINUTES = 5;
 const FLASH_LOW_KB = 1024;
 const FW_EVERY = 86400;
+const FW_MIN_MEM_MB = 160;
+
+function mem_available_mb() {
+	let m = match(fs.readfile('/proc/meminfo') ?? '', /MemAvailable:\s+([0-9]+)/);
+	return m ? +m[1] / 1024 : 0;
+}
 
 // Restarts started from the app or by an upgrade leave a marker first.
 function mark_planned(why) {
@@ -112,11 +118,19 @@ function check() {
 		else if (free > 2 * FLASH_LOW_KB) st.flash_alert = false;
 	}
 
-	// New firmware, once a day (first look 10 minutes after start)
+	// New firmware, once a day (first look 10 minutes after start). owut loads
+	// the full package lists into memory: on a router short of memory that
+	// can make the kernel kill pppd or netifd and take the internet down, so
+	// the check is skipped unless plenty is free (or turned off:
+	// uci set doorman.main.fw_check=0).
 	if (!st.fw_next) st.fw_next = now + 600;
 	if (now >= st.fw_next && !core.small() && fs.stat('/usr/bin/owut')) {
 		st.fw_next = now + FW_EVERY;
 		core.write_json(STATE, st);       // the check takes a while
+		if (core.cursor().get('doorman', 'main', 'fw_check') == '0' || mem_available_mb() < FW_MIN_MEM_MB) {
+			core.write_json(STATE, st);
+			return;
+		}
 		let f = sys.firmware_check();
 		if (f.available && !f.up_to_date && length(f.latest ?? '') && f.latest != st.fw_alerted) {
 			st.fw_alerted = f.latest;
