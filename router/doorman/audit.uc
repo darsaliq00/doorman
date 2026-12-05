@@ -132,7 +132,7 @@ function describe(a, b, q, res) {
 	case 'speedtest':   return 'ran a speed test';
 	case 'bloat_test':  return 'ran a lag test (' + (res?.grade ?? '?') + ')';
 	case 'terminal':    return 'opened a terminal';
-	case 'rgb_set':     return b.color == 'auto' ? 'set the light colour to automatic'
+	case 'rgb_set':     return b.color == 'status' ? 'set the light to show the internet status' : b.color == 'auto' ? 'set the light colour to automatic'
 		: sprintf('set the light colour to %s%s', b.color ?? '?', b.blink ? ' (blinking)' : '');
 	case 'adguard_login': return 'connected AdGuard Home';
 	case 'iface_action': return sprintf('%s interface %s', b.action == 'down' ? 'stopped' : b.action == 'up' ? 'started' : 'restarted', b.name ?? '');

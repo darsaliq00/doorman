@@ -3,6 +3,7 @@ package com.msinfotech.doorman
 import android.content.Intent
 import android.util.Base64
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 
@@ -90,6 +91,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             groups.forEach { g ->
                 val mode = g.optString("mode")
                 val now = if (mode == "auto") "Automatic (showing ${g.optString("showing")})"
+                          else if (mode == "status") "Internet status (now ${g.optString("showing")})"
                           else mode.replaceFirstChar { it.uppercase() } + if (g.optBoolean("blink")) ", blinking" else ""
                 row("${prettyLed(g.optString("name")).removeSuffix(" light")} light colour", now) { pickColor(g, rgb) }
             }
@@ -348,6 +350,34 @@ class RouterPage(a: MainActivity) : Page(a) {
         }
     }
 
+    /** Status mode: one colour while the internet works, one when it doesn't answer, one when WAN is down (those two blink). */
+    private fun statusColors(g: JSONObject, colors: List<String>, dot: Map<String, String>) {
+        val cur = g.optJSONObject("status")
+        val states = listOf("ok" to "Internet works", "noinet" to "Connected, but no internet", "down" to "No connection to the ISP (WAN or gateway down)")
+        val chosen = states.associate { (k, _) -> k to (cur?.optString(k)?.ifEmpty { null } ?: mapOf("ok" to "green", "noinet" to "yellow", "down" to "red")[k]!!) }.toMutableMap()
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        box.note("The two problem states blink, so they stand out.")
+        states.forEach { (k, label) ->
+            val row = box.row(label, "${dot[chosen[k]] ?: ""}  ${chosen[k]!!.replaceFirstChar { it.uppercase() }}")
+            val sub = (row.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
+            row.setOnClickListener {
+                MaterialAlertDialogBuilder(a).setTitle(label)
+                    .setItems(colors.map { "${dot[it] ?: ""}  ${it.replaceFirstChar { c -> c.uppercase() }}" }.toTypedArray()) { _, i ->
+                        chosen[k] = colors[i]
+                        sub.text = "${dot[colors[i]] ?: ""}  ${colors[i].replaceFirstChar { c -> c.uppercase() }}"
+                    }.show()
+            }
+        }
+        MaterialAlertDialogBuilder(a).setTitle("Light shows the internet status")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val st = JSONObject(); chosen.forEach { (k, v) -> st.put(k, v) }
+                a.act("The light now shows the internet status") {
+                    a.api.post("rgb_set", JSONObject().put("name", g.optString("name")).put("color", "status").put("status", st))
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     /** Automatic, or one of the 8 colours the red, green and blue LEDs can mix, optionally blinking. */
     private fun pickColor(g: JSONObject, rgb: JSONObject?) {
         val colors = rgb?.optJSONArray("colors")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
@@ -355,11 +385,13 @@ class RouterPage(a: MainActivity) : Page(a) {
         val autoLabel = if (rgb?.optBoolean("auto_script") == true) "Automatic (router's status colours)" else "Automatic (router decides)"
         val dot = mapOf("red" to "🔴", "green" to "🟢", "blue" to "🔵", "yellow" to "🟡", "purple" to "🟣",
             "cyan" to "🩵", "white" to "⚪", "off" to "⚫")
-        val labels = listOf(autoLabel) + colors.map { "${dot[it] ?: ""}  ${it.replaceFirstChar { c -> c.uppercase() }}" }
-        val opts = listOf("auto") + colors
+        val labels = listOf(autoLabel, "📶  Show the internet status (pick a colour for each)") +
+            colors.map { "${dot[it] ?: ""}  ${it.replaceFirstChar { c -> c.uppercase() }}" }
+        val opts = listOf("auto", "status") + colors
         var pick = opts.indexOf(g.optString("mode")).coerceAtLeast(0)
         fun apply(blink: Boolean) {
             val c = opts[pick]
+            if (c == "status") { statusColors(g, colors, dot); return }
             val b = blink && c != "off" && c != "auto"
             a.act(if (c == "auto") "Light back to automatic" else "Light set to $c" + if (b) ", blinking" else "") {
                 a.api.post("rgb_set", JSONObject().put("name", g.optString("name")).put("color", c).put("blink", b))

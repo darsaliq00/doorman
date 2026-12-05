@@ -35,6 +35,26 @@ function current(g) {
 	return 'off';
 }
 
+// --- "Status" mode: a colour for each state of the internet connection ---
+//   ok      internet works
+//   noinet  WAN is up but nothing on the internet answers (last health minute)
+//   down    no WAN / no gateway
+// The bad states blink. Checked by the watch loop every few seconds.
+const STATUS_DEFAULT = { ok: 'green', noinet: 'yellow', down: 'red' };
+const STATUS_FILE = core.RUN + '/rgb_status';
+
+function net_state() {
+	let w = require('doorman.system').wan_status();
+	if (!w.up) return 'down';
+	let h = core.parse_json(trim(core.sh('tail -n 1 ' + core.RUN + '/health.jsonl 2>/dev/null')), null);
+	if (h && core.now() - (h.time ?? 0) < 180 && (h.net?.sent ?? 0) > 0 && h.net.lost >= h.net.sent) return 'noinet';
+	return 'ok';
+}
+
+function status_color(c, g, state) {
+	return c.get('doorman', sid(g.name), 's_' + state) ?? STATUS_DEFAULT[state];
+}
+
 function status() {
 	let c = core.cursor();
 	return {
@@ -43,6 +63,7 @@ function status() {
 			mode: c.get('doorman', sid(g.name), 'color') ?? 'auto',
 			blink: c.get('doorman', sid(g.name), 'blink') == '1',
 			showing: current(g),
+			status: { ok: status_color(c, g, 'ok'), noinet: status_color(c, g, 'noinet'), down: status_color(c, g, 'down') },
 		})),
 		colors: keys(COLORS),
 		auto_script: !!fs.stat('/etc/init.d/ledstatus'),
@@ -72,11 +93,38 @@ function auto_script(run) {
 	           : '/etc/init.d/ledstatus stop; /etc/init.d/ledstatus disable');
 }
 
-function set(name, color, blink) {
+// Show each status-mode light for the current state (only when it changed, unless forced).
+function tick(force) {
+	let c = core.cursor();
+	if (c.get('doorman', 'main', 'lights_off') == '1') return;
+	let gs = filter(groups(), (g) => c.get('doorman', sid(g.name), 'color') == 'status');
+	if (!length(gs)) return;
+	let state = net_state();
+	if (!force && trim(fs.readfile(STATUS_FILE) ?? '') == state) return;
+	core.ensure_dir(core.RUN);
+	fs.writefile(STATUS_FILE, state);
+	for (let g in gs) show(g, status_color(c, g, state), state != 'ok');
+}
+
+// color: auto, one of COLORS, or "status" with f = { ok, noinet, down } colours.
+function set(name, color, blink, f) {
 	let g = null;
 	for (let x in groups()) if (x.name == name) g = x;
 	if (!g) return { error: 'no colour light called ' + name };
 	let c = core.cursor();
+	if (color == 'status') {
+		for (let s in keys(STATUS_DEFAULT))
+			if (!((f?.[s] ?? STATUS_DEFAULT[s]) in keys(COLORS))) return { error: 'colour must be one of ' + join(', ', keys(COLORS)) };
+		c.set('doorman', sid(name), 'rgb');
+		c.set('doorman', sid(name), 'color', 'status');
+		c.set('doorman', sid(name), 'blink', '0');
+		for (let s in keys(STATUS_DEFAULT)) c.set('doorman', sid(name), 's_' + s, f?.[s] ?? STATUS_DEFAULT[s]);
+		c.commit('doorman');
+		auto_script(false);
+		tick(true);
+		return { ok: true, mode: 'status' };
+	}
+	for (let s in keys(STATUS_DEFAULT)) c.delete('doorman', sid(name), 's_' + s);
 	if (color == 'auto') {
 		c.delete('doorman', sid(name));
 		c.commit('doorman');
@@ -101,8 +149,9 @@ function reapply() {
 	if (c.get('doorman', 'main', 'lights_off') == '1') return;
 	for (let g in groups()) {
 		let color = c.get('doorman', sid(g.name), 'color');
-		if (color) show(g, color, c.get('doorman', sid(g.name), 'blink') == '1');
+		if (color && color != 'status') show(g, color, c.get('doorman', sid(g.name), 'blink') == '1');
 	}
+	tick(true);
 }
 
-return { status, set, reapply, COLORS };
+return { status, set, reapply, tick, net_state, COLORS };

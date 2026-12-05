@@ -152,20 +152,39 @@ function seen(mac, ip, host, approve_new) {
 	return approve_new ? 'approved' : 'pending';
 }
 
-// Devices present now: complete ARP entries on the LAN plus WiFi clients.
+// A neighbour that stopped answering stays "complete" in /proc/net/arp
+// (state STALE) for hours, so a device that left looked online. Here a
+// wired device counts as present when the kernel confirmed it in the last
+// STALE_OK seconds (ip -s neigh), and a WiFi client while it is associated
+// and was heard from in the last WIFI_IDLE_MS.
+const STALE_OK = 300;
+const WIFI_IDLE_MS = 300000;
+
+// Devices present now: LAN neighbours recently confirmed, plus WiFi clients.
 function scan() {
 	let lan = core.settings().lan, found = {}, names = {};
-	for (let line in split(fs.readfile('/proc/net/arp') ?? '', '\n')) {
-		let f = split(trim(line), /\s+/);
-		if (length(f) >= 6 && f[5] == lan && f[2] == '0x2') found[lc(f[3])] = { ip: f[0] };
+	let neigh = core.parse_json(core.sh('ip -j -s neigh show dev ' + core.shq(lan) + ' 2>/dev/null'), null);
+	if (type(neigh) == 'array') {
+		for (let n in neigh) {
+			if (!n.lladdr || !n.dst || index(n.dst, ':') >= 0) continue;     // IPv4 only, like before
+			let st = n.state?.[0] ?? '';
+			if (st in ['REACHABLE', 'DELAY', 'PROBE', 'PERMANENT'] || (st == 'STALE' && (n.confirmed ?? 1e9) <= STALE_OK))
+				found[lc(n.lladdr)] = { ip: n.dst };
+		}
+	} else {
+		// No JSON-capable "ip" (busybox only): the old way.
+		for (let line in split(fs.readfile('/proc/net/arp') ?? '', '\n')) {
+			let f = split(trim(line), /\s+/);
+			if (length(f) >= 6 && f[5] == lan && f[2] == '0x2') found[lc(f[3])] = { ip: f[0] };
+		}
 	}
 	for (let line in split(fs.readfile('/tmp/dhcp.leases') ?? '', '\n')) {
 		let f = split(trim(line), ' ');
 		if (length(f) >= 4) names[lc(f[1])] = { host: f[3] != '*' ? f[3] : '', ip: f[2] };
 	}
 	for (let line in split(core.sh("for i in $(iwinfo 2>/dev/null | grep -oE '^[a-z0-9.-]+-ap[0-9]+|^wlan[0-9-]+'); do iwinfo $i assoclist; done"), '\n')) {
-		let m = match(line, /^([0-9A-Fa-f:]{17})\s/);
-		if (m) found[lc(m[1])] ??= { ip: '' };
+		let m = match(line, /^([0-9A-Fa-f:]{17})\s.*\s([0-9]+) ms ago/);
+		if (m && +m[2] <= WIFI_IDLE_MS) found[lc(m[1])] ??= { ip: '' };
 	}
 	for (let m in keys(found)) {
 		found[m].host = names[m]?.host ?? '';

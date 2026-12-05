@@ -197,6 +197,7 @@ case 'watch':
 		for (let mac, v in dev.scan()) dev.seen(mac, v.ip, v.host, false);
 		dev.refresh_pauses();
 		dev.wifi_bans();
+		try { require('doorman.rgb').tick(); } catch (e) {}
 		wifi.guest_timer();
 		alerts.check();
 		system(core.small() ? 'sleep 20' : 'sleep 10');

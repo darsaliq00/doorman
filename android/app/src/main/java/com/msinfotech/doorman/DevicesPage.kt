@@ -96,12 +96,20 @@ class DevicesPage(a: MainActivity) : Page(a) {
             R.id.chipBlocked -> all.filter { it.state == "blocked" || it.pausedNow }
             else -> all
         }
+        if (all.size > 5) searchBox(root)
+        searchRows.clear()
         val order = compareBy<Device>({ !it.online }, { -(rates[it.mac]?.down ?: 0) }, { it.label.lowercase() })
         fun group(title: String, list: List<Device>) {
             if (list.isEmpty()) return
             root.sectionTitle("$title · ${list.size}")
+            val header = root.getChildAt(root.childCount - 1)
             list.sortedWith(order).forEach { d ->
-                root.addView(inf.inflate(R.layout.item_device, root, false).also { bindDevice(it, d) })
+                val v = inf.inflate(R.layout.item_device, root, false).also { bindDevice(it, d) }
+                root.addView(v)
+                // Searchable: name, what it calls itself, address, MAC (with or without colons) and maker.
+                val hay = listOf(d.label, d.hostname, d.ip, d.mac, d.mac.replace(":", ""), Vendors.of(a, d.mac) ?: "")
+                    .joinToString(" ").lowercase()
+                searchRows += Triple(v, hay, header)
             }
         }
         group("Waiting for approval", shown.filter { it.state == "pending" })
@@ -109,6 +117,42 @@ class DevicesPage(a: MainActivity) : Page(a) {
         group("Approved", shown.filter { it.state == "approved" && !it.pausedNow })
         group("Blocked", shown.filter { it.state == "blocked" })
         if (snap != null && shown.isEmpty()) root.note("Nothing here.")
+        applySearch()
+    }
+
+    // --- Search: hides rows in place (no redraw, so the keyboard stays up) ---
+    private var query = ""
+    private val searchRows = mutableListOf<Triple<View, String, View>>()
+
+    private fun searchBox(root: LinearLayout) {
+        val box = com.google.android.material.textfield.TextInputLayout(a, null,
+            com.google.android.material.R.attr.textInputOutlinedStyle).apply {
+            hint = "Search by name, IP, MAC or maker"
+            endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT
+            setPadding(a.dp(16), a.dp(4), a.dp(16), a.dp(4))
+        }
+        val field = com.google.android.material.textfield.TextInputEditText(box.context).apply {
+            setText(query); isSingleLine = true
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { query = s?.toString().orEmpty(); applySearch() }
+            })
+        }
+        box.addView(field)
+        root.addView(box)
+    }
+
+    private fun applySearch() {
+        val q = query.trim().lowercase().replace("-", ":")
+        val words = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val shownHeaders = mutableSetOf<View>()
+        for ((row, hay, header) in searchRows) {
+            val match = words.all { hay.contains(it) || hay.contains(it.replace(":", "")) }
+            row.visibility = if (match) View.VISIBLE else View.GONE
+            if (match) shownHeaders += header
+        }
+        searchRows.map { it.third }.toSet().forEach { it.visibility = if (it in shownHeaders) View.VISIBLE else View.GONE }
     }
 
     private fun bindHeader(v: View, all: List<Device>) {
