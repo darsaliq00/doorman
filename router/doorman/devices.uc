@@ -28,11 +28,22 @@ function norm_mac(m) {
 
 function sid(mac) { return 'm_' + replace(mac, /:/g, ''); }
 
-function load_seen() { return core.read_json(SEEN, {}); }
+// Last address and time per device live in RAM (written every few seconds);
+// a copy on flash, written at most every 6 hours, brings the last known
+// addresses back after a reboot.
+const SEEN_KEEP = '/etc/doorman/seen.json';
+const SEEN_KEEP_EVERY = 6 * 3600;
+
+function load_seen() { return core.read_json(SEEN, null) ?? core.read_json(SEEN_KEEP, {}); }
 
 function save_seen(s) {
 	core.ensure_dir(core.RUN);
 	core.write_json(SEEN, s);
+	let st = fs.stat(SEEN_KEEP);
+	if (!st || core.now() - st.mtime > SEEN_KEEP_EVERY) {
+		core.ensure_dir('/etc/doorman');
+		core.write_json(SEEN_KEEP, s);
+	}
 }
 
 function all() {
@@ -74,6 +85,9 @@ function apply_rules() {
 	let st = core.settings();
 	let devs = all();
 	let ok = map(filter(devs, (d) => d.state == 'approved'), (d) => d.mac);
+	// Blocked devices are dropped whether protection is on or off (with it
+	// off, the "not approved" rule only counts), over IPv4 and IPv6 alike.
+	let bad = map(filter(devs, (d) => d.state == 'blocked'), (d) => d.mac);
 	let pz = paused_now();
 	let el = (l) => length(l) ? sprintf('elements = { %s }', join(', ', l)) : '';
 	let verdict = st.enforce ? 'counter drop' : 'counter';
@@ -85,11 +99,13 @@ function apply_rules() {
 	let rules = `
 table inet doorman {
 	set approved { type ether_addr; ${el(ok)} }
+	set blocked { type ether_addr; ${el(bad)} }
 	set paused { type ether_addr; ${el(pz)} }
 	set up4 { type ipv4_addr; size 1024; flags dynamic; counter; }
 	set down4 { type ipv4_addr; size 1024; flags dynamic; counter; }
 	chain check {
 		type filter hook forward priority filter - 5; policy accept;
+		iifname "${lan}" ether saddr @blocked counter drop comment "doorman: blocked"
 		iifname "${lan}" ether saddr != @approved ${verdict} comment "doorman: not approved"
 		iifname "${lan}" ether saddr @paused counter drop comment "doorman: paused"
 	}
@@ -101,8 +117,10 @@ table inet doorman {
 }
 table bridge doorman {
 	set approved { type ether_addr; ${el(ok)} }
+	set blocked { type ether_addr; ${el(bad)} }
 	chain check {
 		type filter hook forward priority filter - 5; policy accept;
+		meta ibrname "${bridge}" ether saddr @blocked counter drop comment "doorman: blocked"
 		meta ibrname "${bridge}" ether saddr != @approved ${verdict} comment "doorman: not approved"
 	}
 }
@@ -127,11 +145,13 @@ function refresh_pauses() {
 	}
 }
 
-function seen(mac, ip, host, approve_new) {
+// absent: known from a DHCP lease or fixed address, not seen on the network
+// right now (so its last-seen time stays as it was).
+function seen(mac, ip, host, approve_new, absent) {
 	mac = norm_mac(mac);
 	if (!mac) return null;
 	let s = load_seen();
-	s[mac] = { ip: ip || s[mac]?.ip || '', last: core.now(), host: host || s[mac]?.host || '' };
+	s[mac] = { ip: ip || s[mac]?.ip || '', last: absent ? (s[mac]?.last ?? 0) : core.now(), host: host || s[mac]?.host || '' };
 	save_seen(s);
 
 	let c = core.cursor();
@@ -166,10 +186,16 @@ function scan() {
 	let neigh = core.parse_json(core.sh('ip -j -s neigh show dev ' + core.shq(lan) + ' 2>/dev/null'), null);
 	if (type(neigh) == 'array') {
 		for (let n in neigh) {
-			if (!n.lladdr || !n.dst || index(n.dst, ':') >= 0) continue;     // IPv4 only, like before
+			if (!n.lladdr || !n.dst) continue;
 			let st = n.state?.[0] ?? '';
-			if (st in ['REACHABLE', 'DELAY', 'PROBE', 'PERMANENT'] || (st == 'STALE' && (n.confirmed ?? 1e9) <= STALE_OK))
-				found[lc(n.lladdr)] = { ip: n.dst };
+			if (!(st in ['REACHABLE', 'DELAY', 'PROBE', 'PERMANENT'] || (st == 'STALE' && (n.confirmed ?? 1e9) <= STALE_OK)))
+				continue;
+			let mac = lc(n.lladdr);
+			if (index(n.dst, ':') < 0) { found[mac] ??= {}; found[mac].ip = n.dst; continue; }
+			// IPv6 too: a device that only talks IPv6 must still show up (to be
+			// approved or blocked). Its global address is shown when it has no IPv4.
+			found[mac] ??= { ip: '' };
+			if (!match(n.dst, /^fe80:/i)) found[mac].ip6 = n.dst;
 		}
 	} else {
 		// No JSON-capable "ip" (busybox only): the old way.

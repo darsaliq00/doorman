@@ -69,7 +69,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
     private fun detailLine(d: Device): String {
         val r = rates[d.mac]
         return listOfNotNull(
-            d.ip.ifEmpty { null },
+            d.ip.ifEmpty { null }?.let { if (d.online) it else "last $it" },
             when {
                 r != null && (r.down > 2000 || r.up > 2000) -> "↓ ${formatBits(r.down)} ↑ ${formatBits(r.up)}"
                 d.online -> "Online"

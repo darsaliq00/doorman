@@ -68,7 +68,15 @@ function record(m) {
 
 function run() {
 	while (true) {
-		record(sample_minute());
+		// While the internet connection is down (or still coming up after a
+		// boot), pings can't answer: that's an outage, not packet loss, and
+		// counting it made the health look bad for minutes after every restart.
+		let w = system_mod.wan_status();
+		if (!w.up) { system('sleep 10'); continue; }
+		let m = sample_minute();
+		let w2 = system_mod.wan_status();
+		if (!w2.up || (w2.uptime ?? 0) < 65) continue;   // the connection went down or restarted during the minute
+		record(m);
 		if (core.small()) system(sprintf('sleep %d', (SMALL_EVERY - 1) * 60));
 	}
 }

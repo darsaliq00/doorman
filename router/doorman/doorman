@@ -83,14 +83,14 @@ case 'import': {
 	// Everything present now, plus every device with a DHCP lease or a fixed
 	// address, so devices that happen to be off are not treated as new.
 	let n = 0;
-	for (let mac, v in dev.scan()) if (dev.seen(mac, v.ip, v.host, true) == 'approved') n++;
+	for (let mac, v in dev.scan()) if (dev.seen(mac, v.ip || v.ip6 || '', v.host, true) == 'approved') n++;
 	for (let line in split(fs.readfile('/tmp/dhcp.leases') ?? '', '\n')) {
 		let f = split(trim(line), ' ');
-		if (length(f) >= 4 && dev.seen(f[1], f[2], f[3] != '*' ? f[3] : '', true) == 'approved') n++;
+		if (length(f) >= 4 && dev.seen(f[1], f[2], f[3] != '*' ? f[3] : '', true, true) == 'approved') n++;
 	}
 	core.cursor().foreach('dhcp', 'host', (s) => {
 		for (let m in (type(s.mac) == 'array' ? s.mac : split(s.mac ?? '', ' ')))
-			if (dev.seen(m, s.ip ?? '', s.name ?? '', true) == 'approved') n++;
+			if (dev.seen(m, s.ip ?? '', s.name ?? '', true, true) == 'approved') n++;
 	});
 	dev.apply_rules();
 	print(`approved ${n} devices\n`);
@@ -194,7 +194,7 @@ case 'watch':
 	alerts.boot_check();
 	require('doorman.rgb').reapply();       // a fixed light colour survives restarts
 	while (true) {
-		for (let mac, v in dev.scan()) dev.seen(mac, v.ip, v.host, false);
+		for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
 		dev.refresh_pauses();
 		dev.wifi_bans();
 		try { require('doorman.rgb').tick(); } catch (e) {}
