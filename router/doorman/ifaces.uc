@@ -402,4 +402,6 @@ function vlan_del(id, addr) {
 	});
 }
 
-return { list, action, edit, add, del, device_edit, vlans, vlan_add, vlan_edit, vlan_del };
+return { list, action, edit, add, del, device_edit, vlans, vlan_add, vlan_edit, vlan_del,
+	// for networks.uc (inside its own core.apply)
+	start_filtering, set_bridge_ports, bridge_vlan_section, app_iface };

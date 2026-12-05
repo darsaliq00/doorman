@@ -33,6 +33,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.sectionTitle("Home network")
         root.card {
             row("Interfaces", "Start, stop, edit or add network interfaces, bridges and ports") { Interfaces.open(a) }
+            row("Networks", "Separate networks (IoT, cameras, guests) and what each can reach") { Networks.open(a) }
             row("Router or access point", "Use this router as an access point behind another router") { AccessPoint.open(a) }
             if (a.role != "viewer") switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"
                     else "Off: another router gives devices their addresses", dhcp.optBoolean("enabled", true)) { on ->

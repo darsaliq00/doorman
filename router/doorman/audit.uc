@@ -43,6 +43,9 @@ const UNDOABLE = {
 	vlan_delete: [['network'], ['/etc/init.d/network reload']],
 	wifi_steer_set: [['wireless', 'doorman'], ['wifi reload']],
 	dhcp_server: [['dhcp'], ['/etc/init.d/odhcpd reload', '/etc/init.d/dnsmasq reload']],
+	network_access: [['firewall'], ['/etc/init.d/firewall reload']],
+	network_add: [['network', 'dhcp', 'firewall', 'wireless', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']],
+	network_delete: [['network', 'dhcp', 'firewall', 'wireless', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']],
 };
 
 // Changes worth recording that can't be undone.
@@ -144,6 +147,9 @@ function describe(a, b, q, res) {
 	case 'vlan_add': return sprintf('added VLAN %s', '' + (b.set?.vid ?? ''));
 	case 'vlan_edit': return 'changed the ports of a VLAN';
 	case 'vlan_delete': return 'deleted a VLAN';
+	case 'network_access': return sprintf('changed what network %s can reach', b.name ?? '');
+	case 'network_add': return sprintf('added network %s', b.set?.name ?? '');
+	case 'network_delete': return sprintf('removed network %s', b.name ?? '');
 	case 'dhcp_server': return 'turned the DHCP server ' + (b.on ? 'on' : 'off');
 	case 'mode_set':    return b.mode == 'ap' ? 'switched to access point mode' : 'switched back to router mode';
 	case 'wifi_steer_set': return b.on ? 'gave 2.4 and 5 GHz one WiFi name' : 'gave 2.4 and 5 GHz their own WiFi names again';
