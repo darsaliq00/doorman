@@ -33,6 +33,11 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.sectionTitle("Home network")
         root.card {
             row("Interfaces", "Start, stop, edit or add network interfaces, bridges and ports") { Interfaces.open(a) }
+            row("Router or access point", "Use this router as an access point behind another router") { AccessPoint.open(a) }
+            if (a.role != "viewer") switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"
+                    else "Off: another router gives devices their addresses", dhcp.optBoolean("enabled", true)) { on ->
+                a.act(if (on) "DHCP server on" else "DHCP server off") { a.api.change("dhcp_server", JSONObject().put("on", on)) }
+            }
             row("Router address", "${l.optString("ipaddr")} / ${l.optString("netmask")}") {
                 a.formDialog("Router address", listOf(Triple("Address", l.optString("ipaddr"), IP)),
                     message = "Devices get new addresses after this. If the router can't be reached afterwards, it undoes the change by itself within 90 seconds.") { (ip) ->

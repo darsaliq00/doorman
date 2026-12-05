@@ -42,12 +42,13 @@ const UNDOABLE = {
 	vlan_edit: [['network'], ['/etc/init.d/network reload']],
 	vlan_delete: [['network'], ['/etc/init.d/network reload']],
 	wifi_steer_set: [['wireless', 'doorman'], ['wifi reload']],
+	dhcp_server: [['dhcp'], ['/etc/init.d/odhcpd reload', '/etc/init.d/dnsmasq reload']],
 };
 
 // Changes worth recording that can't be undone.
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
-	'terminal', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh',
+	'terminal', 'mode_set', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set'];
 
 function keep() { return core.small() ? 100 : 500; }
@@ -143,6 +144,8 @@ function describe(a, b, q, res) {
 	case 'vlan_add': return sprintf('added VLAN %s', '' + (b.set?.vid ?? ''));
 	case 'vlan_edit': return 'changed the ports of a VLAN';
 	case 'vlan_delete': return 'deleted a VLAN';
+	case 'dhcp_server': return 'turned the DHCP server ' + (b.on ? 'on' : 'off');
+	case 'mode_set':    return b.mode == 'ap' ? 'switched to access point mode' : 'switched back to router mode';
 	case 'wifi_steer_set': return b.on ? 'gave 2.4 and 5 GHz one WiFi name' : 'gave 2.4 and 5 GHz their own WiFi names again';
 	case 'adguard_setup': return 'set up AdGuard Home';
 	case 'adguard_dns': return b.on ? 'sent DNS through AdGuard Home' : 'stopped sending DNS through AdGuard Home';

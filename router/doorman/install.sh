@@ -27,7 +27,7 @@ rm -rf $lib
 put() { cp "$1" "$3" && chmod "$2" "$3"; }
 
 mkdir -p /usr/share/ucode/doorman /www-doorman/cgi-bin /usr/share/doorman
-for m in core devices wifi lan system diag health doctor bloat users audit alerts terminal adguard rgb pkgs limits game wifidoc sched ifaces; do
+for m in core devices wifi lan system diag health doctor bloat users audit alerts terminal adguard rgb pkgs limits game wifidoc sched ifaces mode; do
 	put "$m.uc" 0644 "/usr/share/ucode/doorman/$m.uc"
 done
 put doorman 0755 /usr/bin/doorman
