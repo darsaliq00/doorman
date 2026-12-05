@@ -52,6 +52,20 @@ function info() {
 	};
 }
 
+// Take Doorman off the router (owner only, after the app's confirmation):
+// its firewall rules, API server and service go, so every device has normal
+// internet again. Runs a few seconds later so this answer still reaches the
+// app. purge: also delete the device list, settings, token and activity log.
+function uninstall(purge) {
+	core.event('uninstall', { purge: !!purge });
+	let rm_pkg = fs.stat('/usr/bin/apk') ? 'apk del doorman' : 'opkg remove doorman';
+	let installed = core.pkg_installed('doorman');
+	let cmd = installed ? rm_pkg : 'sh /usr/share/doorman/uninstall.sh';
+	if (purge) cmd += '; rm -f /etc/config/doorman; rm -rf /etc/doorman /tmp/doorman';
+	system('(sleep 3; ' + cmd + ') >/tmp/doorman-uninstall.log 2>&1 </dev/null &');
+	return { ok: true, package: installed, purge: !!purge };
+}
+
 function reboot() {
 	require('doorman.alerts').mark_planned('app');
 	core.event('reboot', { by: 'app' });
@@ -361,6 +375,7 @@ function install(name) {
 }
 
 return {
+	uninstall,
 	info, wan_status, temperature, reboot, leds, led_set, lights, port_lights, luci_session,
 	firmware_check, firmware_upgrade, firmware_log, prepare_reinstall, backup, restore, install,
 };

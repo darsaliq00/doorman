@@ -3,6 +3,7 @@ package com.msinfotech.doorman
 import android.content.Intent
 import android.util.Base64
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
@@ -203,6 +204,45 @@ class RouterPage(a: MainActivity) : Page(a) {
             }
             row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }
         }
+        if (a.role == "owner") root.card {
+            row("Remove Doorman from this router", "Takes Doorman off the router; every device gets normal internet again") { removeDoorman() }
+        }
+    }
+
+    /** Uninstall Doorman from the router: only after ticking that you understand. */
+    private fun removeDoorman() {
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(8), a.dp(20), 0) }
+        box.addView(TextView(a).apply {
+            text = "Doorman will be removed from this router:\n\n" +
+                "• New devices are no longer held for approval, and blocked or paused devices get internet again.\n" +
+                "• Schedules, data limits, game mode, router alerts and the activity log stop.\n" +
+                "• This app can't reach the router any more; it's taken out of the app.\n\n" +
+                "Your WiFi, network settings, installed packages and Tailscale stay as they are. " +
+                "You can install Doorman again later with \"Set up Doorman on a router\"."
+        })
+        val understand = com.google.android.material.checkbox.MaterialCheckBox(a).apply {
+            text = "I understand Doorman will be removed from this router"
+        }
+        val purge = com.google.android.material.checkbox.MaterialCheckBox(a).apply {
+            text = "Also delete its device list, names, settings and activity log (otherwise they're kept for a reinstall)"
+        }
+        box.addView(understand); box.addView(purge)
+        val dlg = MaterialAlertDialogBuilder(a).setTitle("Remove Doorman?")
+            .setView(ScrollView(a).apply { addView(box) })
+            .setPositiveButton("Remove") { _, _ ->
+                val prefs = Prefs(a)
+                val id = prefs.current?.id
+                a.act {
+                    a.api.post("uninstall", JSONObject().put("confirm", "remove doorman").put("purge", purge.isChecked))
+                    a.toast("Doorman is being removed from the router")
+                    if (id != null) prefs.removeRouter(id)
+                    if (prefs.routers.isEmpty()) a.startActivity(Intent(a, SetupActivity::class.java))
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
+        val remove = dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+        remove.isEnabled = false
+        understand.setOnCheckedChangeListener { _, on -> remove.isEnabled = on }
     }
 
     // --- Bufferbloat (lag when the line is busy) and SQM ---

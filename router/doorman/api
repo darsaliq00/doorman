@@ -91,6 +91,7 @@ let routes = {
 
 	// Router
 	reboot:          ['POST', () => sys().reboot()],
+	uninstall:       ['POST', () => body.confirm === 'remove doorman' ? sys().uninstall(!!body.purge) : { error: 'not confirmed' }],
 	leds:            ['GET',  () => sys().leds()],
 	led_set:         ['POST', () => sys().led_set(body.name, body)],
 	lights:          ['POST', () => sys().lights(!!body.on)],
