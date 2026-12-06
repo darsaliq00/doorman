@@ -25,6 +25,8 @@ data class Device(
     val schedule: Schedule? = null,
     val limitMb: Long = 0,
     val limitAction: String = "alert",
+    val dayMb: Long = 0,
+    val dayAction: String = "alert",
 ) {
     val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
 }
@@ -142,6 +144,8 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 schedule = s?.let { Schedule(it.optString("from"), it.optString("to"), it.optString("days", "1234567")) },
                 limitMb = d.optJSONObject("limit")?.optLong("mb") ?: 0,
                 limitAction = d.optJSONObject("limit")?.optString("action", "alert") ?: "alert",
+                dayMb = d.optJSONObject("day_limit")?.optLong("mb") ?: 0,
+                dayAction = d.optJSONObject("day_limit")?.optString("action", "alert") ?: "alert",
             )
         }
         return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices)

@@ -55,6 +55,7 @@ function all() {
 			paused: s.paused == '1',
 			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
 			limit: +(s.limit_mb ?? 0) > 0 ? { mb: +s.limit_mb, action: s.limit_action ?? 'alert' } : null,
+			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
 		});
 	});
 	return out;
@@ -376,6 +377,18 @@ function set_fields(mac, f) {
 		}
 	}
 	// Monthly data limit: { mb, action: "alert" | "pause" }, or null to remove.
+	// Daily data limit: { mb, action }, or null to remove. Resets at midnight.
+	if ('day_limit' in f) {
+		let l = f.day_limit;
+		let mb = l ? int(l.mb ?? 0) : 0;
+		if (mb > 0 && mb <= 1000000) {
+			c.set('doorman', sid(mac), 'day_mb', '' + mb);
+			c.set('doorman', sid(mac), 'day_action', l.action == 'pause' ? 'pause' : 'alert');
+		} else {
+			c.delete('doorman', sid(mac), 'day_mb');
+			c.delete('doorman', sid(mac), 'day_action');
+		}
+	}
 	if ('limit' in f) {
 		let l = f.limit;
 		let mb = l ? int(l.mb ?? 0) : 0;

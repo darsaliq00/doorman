@@ -141,6 +141,8 @@ class GuardService : Service() {
             "guest_off" to "Guest WiFi timer ended",
             "data_80" to "Device used 80% of its data",
             "data_limit" to "Device reached its data limit",
+            "data_day_80" to "Device used 80% of its daily data",
+            "data_day_limit" to "Device reached its daily data limit",
             "schedule" to "Scheduled action ran",
         )
 
@@ -169,6 +171,11 @@ class GuardService : Service() {
             "data_limit" -> "${who(d)} reached its data limit" to
                 "${formatBytes(d.optLong("used"))} of ${formatBytes(d.optLong("cap"))} this month." +
                     if (d.optBoolean("paused")) " Its internet is paused until next month (or until you resume it)." else ""
+            "data_day_80" -> "${who(d)} used 80% of today's data" to
+                "${formatBytes(d.optLong("used"))} of ${formatBytes(d.optLong("cap"))} today."
+            "data_day_limit" -> "${who(d)} reached its daily data limit" to
+                "${formatBytes(d.optLong("used"))} of ${formatBytes(d.optLong("cap"))} today." +
+                    if (d.optBoolean("paused")) " Its internet is paused until midnight (or until you resume it)." else ""
             "schedule" -> "Scheduled: ${d.optString("title")}" to "Done by the router's schedule."
             else -> null
         }

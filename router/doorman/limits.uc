@@ -12,12 +12,78 @@ let core = require('doorman.core');
 const FLAGS = '/etc/doorman/limits.json';
 const USED = core.RUN + '/limits_used.json';
 
+// Daily limits: nlbwmon counts per month, so "today" is the month's count
+// minus where it stood at the start of the day. The day's starting points
+// and flags live on flash, written once a day (and when a limit is hit).
+const DAY = '/etc/doorman/limits_day.json';
+
+function today_key() { let t = localtime(); return sprintf('%04d-%02d-%02d', t.year, t.mon, t.mday); }
+
+function total(b) { return (b?.down ?? 0) + (b?.up ?? 0); }
+
+// Today's state, starting a new day when the date changed.
+function day_state(u) {
+	let st = core.read_json(DAY, null);
+	if (st?.day == today_key()) return st;
+	let dev = require('doorman.devices');
+	// A new day: let devices paused by yesterday's limit back on.
+	let monthly = core.read_json(FLAGS, {});
+	for (let mac, f in st?.flags ?? {})
+		if (f.paused && !monthly[mac]?.paused_by_limit) { dev.set_fields(mac, { paused: false }); core.event('data_day_reset', { mac }); }
+	let base = {};
+	for (let mac, b in u.bytes ?? {}) base[mac] = total(b);
+	st = { day: today_key(), base, flags: {} };
+	core.ensure_dir('/etc/doorman');
+	core.write_json(DAY, st);
+	return st;
+}
+
+// Bytes a device used today (devices not counted at the start of the day
+// had used nothing yet; a counter that went down means a new month).
+function used_today(st, mac, b) {
+	let now = total(b), base = st.base?.[mac] ?? 0;
+	return now >= base ? now - base : now;
+}
+
+function check_days(dev, u, list) {
+	let st = day_state(u);
+	let changed = false;
+	for (let d in list) {
+		if (!d.day_limit) continue;
+		let used = used_today(st, d.mac, u.bytes[d.mac]);
+		let cap = d.day_limit.mb * 1048576;
+		let f = st.flags[d.mac] ?? {};
+		if (f.cap != null && f.cap != cap) {
+			if (f.paused && used < cap) dev.set_fields(d.mac, { paused: false });
+			f = {};
+		}
+		if (f.cap != cap) { f.cap = cap; changed = true; }
+		if (used >= cap * 0.8 && !f.warned) {
+			f.warned = true; changed = true;
+			core.event('data_day_80', { mac: d.mac, name: d.name || d.hostname, used, cap });
+		}
+		if (used >= cap && !f.hit) {
+			f.hit = true; changed = true;
+			if (d.day_limit.action == 'pause' && !d.paused) { dev.set_fields(d.mac, { paused: true }); f.paused = true; }
+			core.event('data_day_limit', { mac: d.mac, name: d.name || d.hostname, used, cap, paused: !!f.paused });
+		}
+		st.flags[d.mac] = f;
+	}
+	if (changed) core.write_json(DAY, st);
+}
+
 function check() {
 	let dev = require('doorman.devices');
-	let limited = filter(dev.list(), (d) => d.limit);
-	if (!length(limited)) return;
+	let all = dev.list();
+	let limited = filter(all, (d) => d.limit);
+	let daily = filter(all, (d) => d.day_limit);
+	// The day's starting points are needed for "data today" even without limits.
+	let new_day = core.read_json(DAY, null)?.day != today_key();
+	if (!length(limited) && !length(daily) && !new_day) return;
 	let u = dev.usage();
 	if (!u.available) return;
+	check_days(dev, u, daily);
+	if (!length(limited)) return;
 	let flags = core.read_json(FLAGS, {});
 	let last = core.read_json(USED, {});
 	let flags_changed = false;
@@ -75,4 +141,13 @@ function list() {
 	return { available: !!u.available, limits: out };
 }
 
-return { check, list };
+// Data used today, per device and in total (for Home and the device menu).
+function today() {
+	let u = require('doorman.devices').usage();
+	if (!u.available) return { available: false };
+	let st = day_state(u), per = {}, sum = 0;
+	for (let mac, b in u.bytes ?? {}) { let n = used_today(st, mac, b); per[mac] = n; sum += n; }
+	return { available: true, day: st.day, total: sum, devices: per };
+}
+
+return { check, list, today };

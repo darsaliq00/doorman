@@ -22,7 +22,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
     private var snap: Snapshot? = null
     private var rates: Map<String, Rate> = emptyMap()
     private var usage: Map<String, Rate> = emptyMap()
-    private var filter = R.id.chipAll
+    var filter = R.id.chipAll
 
     override suspend fun load() {
         snap = a.api.list()
@@ -72,7 +72,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             d.ip.ifEmpty { null }?.let { if (d.online) it else "last $it" },
             when {
                 r != null && (r.down > 2000 || r.up > 2000) -> "↓ ${formatBits(r.down)} ↑ ${formatBits(r.up)}"
-                d.online -> "Online"
+                d.online -> null     // the pulsing dot says it
                 d.lastSeen > 0 -> "Seen " + DateUtils.getRelativeTimeSpanString(d.lastSeen * 1000)
                 else -> "Offline"
             },
@@ -205,8 +205,14 @@ class DevicesPage(a: MainActivity) : Page(a) {
             setImageResource(iconFor(d, vendor))
             imageTintList = ColorStateList.valueOf(a.color(fg))
         }
-        v.findViewById<View>(R.id.dot).backgroundTintList =
-            ColorStateList.valueOf(a.color(if (d.online) R.color.online else R.color.offline))
+        v.findViewById<View>(R.id.dot).apply {
+            backgroundTintList = ColorStateList.valueOf(a.color(if (d.online) R.color.online else R.color.offline))
+            // Online devices pulse like a router LED.
+            if (d.online) android.animation.ObjectAnimator.ofFloat(this, "alpha", 1f, 0.3f).apply {
+                duration = 900; repeatMode = android.animation.ValueAnimator.REVERSE
+                repeatCount = android.animation.ValueAnimator.INFINITE; start()
+            }
+        }
         (v as MaterialCardView).apply {
             strokeWidth = if (d.state == "pending") a.dp(2) else 0
             strokeColor = a.color(R.color.waiting)
@@ -227,6 +233,9 @@ class DevicesPage(a: MainActivity) : Page(a) {
                 add((if (d.schedule != null) "Change bedtime schedule" else "Bedtime schedule…") to { schedule(d) })
                 add((if (d.limitMb > 0) "Data limit: ${DataLimit.trimGb(d.limitMb)} GB a month" else "Monthly data limit…") to {
                     DataLimit.edit(a, d, limitUsed[d.mac] ?: usage[d.mac]?.let { it.down + it.up })
+                })
+                add((if (d.dayMb > 0) "Daily limit: ${DataLimit.mbText(d.dayMb)} a day" else "Daily data limit…") to {
+                    DataLimit.editDaily(a, d)
                 })
             }
             add("Wake up (Wake-on-LAN)" to { a.act("Wake signal sent") { a.api.wake(d.mac) } })

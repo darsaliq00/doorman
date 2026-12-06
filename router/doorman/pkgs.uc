@@ -249,13 +249,25 @@ function installed() {
 	return { packages: out };
 }
 
+// Updating single packages can leave a mix of versions that breaks the
+// router (OpenWrt recommends firmware upgrades), so it's off unless the
+// owner turns it on.
+function updates_allowed() { return core.cursor().get('doorman', 'main', 'pkg_updates') == '1'; }
+
+function set_updates_allowed(on) {
+	let c = core.cursor();
+	c.set('doorman', 'main', 'pkg_updates', on ? '1' : '0');
+	c.commit('doorman');
+	return { ok: true, allowed: !!on };
+}
+
 function updates() {
 	let upg = upgradable_map();
 	let out = [];
 	for (let n in sort(keys(upg)))
 		push(out, { name: n, from: upg[n].from, to: upg[n].to, protected: is_protected(n),
 			core: !!match(n, /^(kernel|kmod-.*|base-files|libc|busybox|procd.*|netifd|ubus.*|apk.*|opkg)$/) });
-	return { updates: out };
+	return { updates: out, allowed: updates_allowed() };
 }
 
 // Router flash: total, used and free (KB).
@@ -621,6 +633,8 @@ function plan(action, name, many) {
 		// DNS that goes through AdGuard Home must come back to dnsmasq first.
 		if (name == 'adguardhome') require('doorman.adguard').unwire();
 	} else if (action == 'update') {
+		if (name != 'doorman' && !updates_allowed())
+			return { error: 'package updates are turned off (Store → settings). OpenWrt recommends a firmware upgrade instead' };
 		if (is_protected(name) && name != 'doorman')
 			return { error: name + ' is a core package: update it with a firmware upgrade' };
 	} else return { error: 'unknown action' };
@@ -698,7 +712,7 @@ function home() {
 
 	return {
 		manager: apk() ? 'apk' : 'opkg', total: +trim(core.sh('wc -l < ' + CAT)),
-		storage: storage(), top, updates, categories: cats, groups,
+		storage: storage(), top, updates, categories: cats, groups, updates_allowed: updates_allowed(),
 	};
 }
 
@@ -742,4 +756,4 @@ function self_version(fresh) {
 	return { installed: have, latest: to, update: !!(to && length(have) && newer(to, have)), size: latest?.size ?? 0 };
 }
 
-return { THIRD_PARTY, self_version, search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };
+return { updates_allowed, set_updates_allowed, THIRD_PARTY, self_version, search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };

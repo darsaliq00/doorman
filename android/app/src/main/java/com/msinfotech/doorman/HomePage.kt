@@ -22,8 +22,13 @@ class HomePage(a: MainActivity) : Page(a) {
         events = a.api.events(0).optJSONArray("events")?.objects()?.takeLast(8)?.reversed().orEmpty()
         rates = a.api.speed()
         game = try { a.api.get("game") } catch (e: Exception) { null }
+        snap = try { a.api.list() } catch (e: Exception) { null }
+        today = try { a.api.get("today") } catch (e: Exception) { null }
         Updater.check(a, force)
     }
+
+    private var snap: Snapshot? = null
+    private var today: JSONObject? = null
 
     private var game: JSONObject? = null
     private var ticks = 0
@@ -47,23 +52,35 @@ class HomePage(a: MainActivity) : Page(a) {
         val wan = i.optJSONObject("wan") ?: JSONObject()
         Updater.card(a, root)
 
-        // Status card
+        val up = wan.optBoolean("up")
+        val hs = health?.optJSONObject("summary")
+        val mins = health?.optJSONArray("minutes")?.objects().orEmpty()
+        val lastPing = mins.lastOrNull()?.optJSONObject("net")?.optDouble("avg")
+
+        // Status line: a blinking dot like the router's LED, then the essentials.
         root.card(a.attrColor(com.google.android.material.R.attr.colorPrimaryContainer)) {
-            val up = wan.optBoolean("up")
-            addView(TextView(context).apply {
-                text = if (up) "Online" else "Internet down"
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineMedium)
-                setTextColor(a.color(if (up) R.color.approved else R.color.blocked))
-                setPadding(a.dp(18), a.dp(16), a.dp(18), 0)
+            val line = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(2))
+            }
+            line.addView(context.statusDot(a.color(if (up) R.color.approved else R.color.blocked), blink = up, sizeDp = 12))
+            line.addView(TextView(context).apply {
+                text = (if (up) "Online" else "Internet down") + (if (up && lastPing != null && lastPing > 0) " · %.0f ms".format(lastPing) else "")
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
+                setPadding(a.dp(10), 0, 0, 0)
             })
-            note(listOf(i.optString("model"), i.optString("firmware")).filter { it.isNotEmpty() }.joinToString(" · "))
+            addView(line)
             val down = rates.values.sumOf { it.down }; val upr = rates.values.sumOf { it.up }
-            speedText = (row("Speed now", "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}").getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView
-            if (up) row("Internet", "${wan.optString("proto").uppercase()} · ${wan.optString("ip")} · up ${formatDuration(wan.optLong("uptime"))}")
-            row("Router", "Up ${formatDuration(i.optLong("uptime"))}" +
-                (if (!i.isNull("temperature")) " · ${i.optInt("temperature")}°C" else "") +
-                " · load ${"%.2f".format(i.optJSONArray("load")?.optDouble(0) ?: 0.0)}" +
-                i.optJSONObject("memory")?.let { m -> " · ${formatBytes(m.optLong("available"))} free" }.orEmpty())
+            speedText = TextView(context).apply {
+                text = "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}"
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
+                setPadding(a.dp(16), a.dp(2), a.dp(16), 0)
+            }
+            addView(speedText)
+            note(listOfNotNull(
+                if (up) "${wan.optString("proto").uppercase()} ${wan.optString("ip")} · up ${formatDuration(wan.optLong("uptime"))}" else null,
+                i.optString("model").ifEmpty { null },
+            ).joinToString(" · "))
         }
 
         if (!i.isNull("pending_change")) root.card(a.color(R.color.waiting_bg)) {
@@ -71,22 +88,37 @@ class HomePage(a: MainActivity) : Page(a) {
             buttons("Keep change" to { a.act("Change kept") { a.api.post("confirm") } })
         }
 
-        // Health
-        val s = health?.optJSONObject("summary")
-        root.sectionTitle("Connection health · last 24 h")
+        // Tiles: the numbers at a glance; tap for details.
+        val devs = snap?.devices.orEmpty()
+        val waiting = devs.count { it.state == "pending" }
+        val bad = hs?.optInt("bad_minutes") ?: 0
+        val mem = i.optJSONObject("memory")
+        root.tiles(listOf(
+            Tile("${devs.count { it.online }}", "devices online of ${devs.size}") { a.openTab(R.id.tab_devices, R.id.chipOnline) },
+            Tile("$waiting", "waiting for approval", if (waiting > 0) a.color(R.color.waiting) else null) { a.openTab(R.id.tab_devices, R.id.chipWaiting) },
+            Tile(today?.takeIf { it.optBoolean("available") }?.let { formatBytes(it.optLong("total")) } ?: "–", "data used today") { a.openTab(R.id.tab_devices, R.id.chipAll) },
+            Tile(if (hs == null || hs.optInt("minutes") == 0) "…" else if (hs.optBoolean("alerting")) "Drops" else if (bad > 0) "Mostly ok" else "Stable",
+                "connection, 24 h", if (hs?.optBoolean("alerting") == true) a.color(R.color.blocked) else null),
+            Tile(if (!i.isNull("temperature")) "${i.optInt("temperature")}°C" else formatDuration(i.optLong("uptime")),
+                if (!i.isNull("temperature")) "router, up ${formatDuration(i.optLong("uptime"))}" else "router uptime"),
+            Tile(mem?.let { formatBytes(it.optLong("available")) } ?: "–", "memory free"),
+        ))
+
+        // Connection: ping over the last hours, with lost packets in red.
+        root.sectionTitle("Connection · last 3 hours")
         root.card {
-            if (s == null || s.optInt("minutes") == 0) {
+            if (hs == null || hs.optInt("minutes") == 0) {
                 row("Measuring…", "Doorman checks your connection every minute.")
             } else {
-                val bad = s.optInt("bad_minutes")
-                row(if (s.optBoolean("alerting")) "Your ISP is dropping packets right now" else if (bad > 0) "Some short drops" else "Stable",
-                    "Loss to ISP gateway ${"%.2f".format(s.optDouble("isp_loss_pct"))}% · to internet ${"%.2f".format(s.optDouble("net_loss_pct"))}%")
-                row("Average ping", "${"%.1f".format(s.optDouble("avg_ping"))} ms · $bad bad minutes of ${s.optInt("minutes")}")
-                health?.optJSONArray("minutes")?.objects()?.let { mins ->
-                    if (mins.isNotEmpty()) addView(LossGraph(context, mins), LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, a.dp(64)).apply { setMargins(a.dp(18), 0, a.dp(18), a.dp(8)) })
+                val worst = mins.maxOfOrNull { it.optJSONObject("net")?.optDouble("max") ?: 0.0 } ?: 0.0
+                note("Average %.0f ms · worst %.0f ms · %d minute%s with lost packets (24 h) · loss to ISP %.2f%%, to internet %.2f%%".format(
+                    hs.optDouble("avg_ping"), worst, bad, if (bad == 1) "" else "s", hs.optDouble("isp_loss_pct"), hs.optDouble("net_loss_pct")))
+                if (mins.isNotEmpty()) {
+                    addView(PingGraph(context, mins), LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, a.dp(110)).apply { setMargins(a.dp(14), 0, a.dp(14), a.dp(2)) })
+                    pingLegend()
                 }
-                buttons("Report for ISP" to { shareReport(s) }, "Speed test" to { runSpeedTest() })
+                buttons("Report for ISP" to { shareReport(hs) }, "Speed test" to { runSpeedTest() }, outlined = true)
             }
         }
         GameMode.card(a, root, game, GameMode.lastPing)
@@ -94,35 +126,32 @@ class HomePage(a: MainActivity) : Page(a) {
     }
 
     private fun renderQuickActions(root: LinearLayout) {
-        // Quick actions
-        root.sectionTitle("Quick actions")
-        root.card {
-            row("Restart WiFi", "WiFi devices reconnect in a few seconds", icon = R.drawable.ic_wifi) {
-                a.confirm("Restart WiFi?", "WiFi drops for a few seconds.", "Restart") {
-                    a.act("WiFi restarting") { a.api.post("wifi_restart") }
-                }
-            }
-            row("Reboot router", "Internet is down for about a minute", icon = R.drawable.ic_refresh) {
-                a.confirm("Reboot router?", "Everything goes offline for about a minute. The app reconnects by itself.", "Reboot") {
-                    a.act("Router rebooting") { a.api.post("reboot") }
-                }
-            }
-            // The router remembers whether "all lights off" is on (older routers don't say).
+        if (a.role != "viewer") {
             val lightsOn = info?.optBoolean("lights_on", this@HomePage.lightsOn) ?: this@HomePage.lightsOn
-            row(if (lightsOn) "Turn router lights off" else "Turn router lights on", null, icon = R.drawable.ic_shield) {
-                val on = !lightsOn
-                this@HomePage.lightsOn = on
-                a.act(if (on) "Lights on" else "Lights off") { a.api.post("lights", JSONObject().put("on", on)) }
-            }
-            row("Router settings (LuCI)", "Opens already logged in", icon = R.drawable.ic_tune) {
-                a.startActivity(Intent(a, RouterActivity::class.java))
-            }
+            root.buttons(
+                "Restart WiFi" to {
+                    a.confirm("Restart WiFi?", "WiFi drops for a few seconds.", "Restart") { a.act("WiFi restarting") { a.api.post("wifi_restart") } }
+                },
+                "Reboot" to {
+                    a.confirm("Reboot router?", "Everything goes offline for about a minute. The app reconnects by itself.", "Reboot") {
+                        a.act("Router rebooting") { a.api.post("reboot") }
+                    }
+                },
+                (if (lightsOn) "Lights off" else "Lights on") to {
+                    val on = !lightsOn
+                    this@HomePage.lightsOn = on
+                    a.act(if (on) "Lights on" else "Lights off") { a.api.post("lights", JSONObject().put("on", on)) }
+                },
+                outlined = true,
+            )
         }
-
-        // Recent events
+        // Recent events: the last few; the activity log has the rest.
         if (events.isNotEmpty()) {
-            root.sectionTitle("Recent activity")
-            root.card { events.forEach { e -> row(describe(e), time(e.optLong("time"))) } }
+            root.sectionTitle("Recent")
+            root.card {
+                events.take(3).forEach { e -> row(describe(e), time(e.optLong("time"))) }
+                buttons("More" to { Manage.activity(a) }, outlined = true)
+            }
         }
     }
 

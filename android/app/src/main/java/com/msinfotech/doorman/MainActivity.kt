@@ -160,6 +160,12 @@ class MainActivity : AppCompatActivity() {
             "${p.current?.name ?: ""}  ▾" else null
     }
 
+    /** Switch to a tab (e.g. Home's device tiles open Devices). */
+    fun openTab(tab: Int, devicesFilter: Int? = null) {
+        if (devicesFilter != null) (pages[R.id.tab_devices] as? DevicesPage)?.filter = devicesFilter
+        findViewById<BottomNavigationView>(R.id.nav).selectedItemId = tab
+    }
+
     private fun show(tab: Int) {
         currentTab = tab
         current = pages[tab]

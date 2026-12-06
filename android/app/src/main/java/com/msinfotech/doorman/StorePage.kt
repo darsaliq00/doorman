@@ -203,8 +203,9 @@ class StorePage(a: MainActivity) : Page(a) {
     private fun home(root: LinearLayout, d: JSONObject) {
         d.optJSONObject("storage")?.let { storageCard(root, it) }
 
+        updatesAllowed = d.optBoolean("updates_allowed", true)
         val updates = d.optJSONArray("updates")?.objects().orEmpty()
-        if (updates.isNotEmpty()) {
+        if (updates.isNotEmpty() && updatesAllowed) {
             sectionHeader(root, "Updates for you", "See all") { go(Mode.UPDATES) }
             carousel(root, updates.take(12))
         }
@@ -360,15 +361,34 @@ class StorePage(a: MainActivity) : Page(a) {
         root.card { items.forEach { pkgRow(this, it) } }
     }
 
+    /** Package updates are off on the router unless turned on (routers before 3.4 don't say: allowed). */
+    private var updatesAllowed = true
+
+    private fun updatesSwitch(root: LinearLayout) {
+        root.card {
+            row("Package updates are off", "Updating packages one by one can leave a mix of versions that breaks the router " +
+                "(it happened on some routers). OpenWrt recommends a firmware upgrade instead: Router → Firmware. " +
+                "Installing and removing packages still works.")
+            if (a.role == "owner") switchRow("Allow package updates (advanced)", "Only if you know you need a newer package", false) { on ->
+                if (on) a.confirm("Allow package updates?", "Mixing package versions can break the router so that it needs a reset. " +
+                    "A firmware upgrade is the safe way to get updates. Turn this on anyway?", "Allow") {
+                    a.act("Package updates allowed") { a.api.post("pkg_updates_set", JSONObject().put("on", true)) }
+                } else a.redraw()
+            }
+        }
+    }
+
     private fun updates(root: LinearLayout, d: JSONObject) {
         val list = d.optJSONArray("updates")?.objects().orEmpty()
         lastUpdates = list.size
+        updatesAllowed = d.optBoolean("allowed", true)
+        if (!updatesAllowed) { updatesSwitch(root); if (list.isEmpty()) return }
         if (list.isEmpty()) { root.card { row("Everything is up to date", "No package updates right now.") }; return }
         // Everything except the core system can be updated in one go.
         val safe = list.filter { !it.optBoolean("core") && !it.optBoolean("protected") }.map { it.optString("name") }
         root.card {
             note("Core system packages (kernel, firmware, base files) are left out of \"Update all\": for those use Router → Firmware, a full upgrade is safer than mixing versions.")
-            if (canChange && safe.isNotEmpty()) buttons("Update all (${safe.size})" to {
+            if (canChange && safe.isNotEmpty() && updatesAllowed) buttons("Update all (${safe.size})" to {
                 a.confirm("Update ${safe.size} packages?", safe.joinToString(", "), "Update all") {
                     start("pkg_update", safe.joinToString(" "), "Updating ${safe.size} packages")
                 }
@@ -635,9 +655,14 @@ class StorePage(a: MainActivity) : Page(a) {
         }
     }
 
-    private fun confirmUpdate(name: String, u: JSONObject) =
+    private fun confirmUpdate(name: String, u: JSONObject) {
+        // Doorman's own router package can always be updated.
+        if (!updatesAllowed && name != "doorman") {
+            a.toast("Package updates are off: see Store → Updates (a firmware upgrade is the safe way)"); return
+        }
         a.confirm("Update $name?", "${u.optString("from")} → ${u.optString("to")}" +
             (if (name in THIRD_PARTY_NAMES) "\n\n" + THIRD_PARTY_NOTE else ""), "Update") { start("pkg_update", name, "Updating $name") }
+    }
 
     private companion object {
         const val THIRD_PARTY_NOTE = "Third-party: this comes from its author's GitHub releases, not from OpenWrt, " +

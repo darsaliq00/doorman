@@ -269,6 +269,36 @@ object DataLimit {
         }
     }
 
+    /** Daily limit: in MB or GB a day, reset at midnight. */
+    fun editDaily(a: MainActivity, d: Device) {
+        val actions = arrayOf("Alert me at 80% and 100%", "Alert, and pause its internet until midnight")
+        var pick = if (d.dayAction == "pause") 1 else 0
+        a.act {
+            val today = try { a.api.get("today").optJSONObject("devices")?.optLong(d.mac) } catch (e: Exception) { null }
+            a.runOnUiThread {
+                a.formDialog("Daily data limit for ${d.label}",
+                    listOf(Triple("Limit per day in MB (1024 = 1 GB)", if (d.dayMb > 0) "${d.dayMb}" else "", NUMBER)),
+                    ok = "Next",
+                    message = (if (today != null) "Used today: ${formatBytes(today)}.\n" else "") +
+                        "Starts again every midnight. Leave empty to remove the limit.") { (mbText) ->
+                    val mb = mbText.toLongOrNull()
+                    if (mb == null || mb <= 0) {
+                        if (d.dayMb > 0) a.act("Daily limit removed") { a.api.post("device_set", JSONObject().put("mac", d.mac).put("day_limit", JSONObject.NULL)) }
+                        return@formDialog
+                    }
+                    MaterialAlertDialogBuilder(a).setTitle("When it's reached")
+                        .setSingleChoiceItems(actions, pick) { _, i -> pick = i }
+                        .setPositiveButton("Save") { _, _ ->
+                            a.act("Daily limit set") { a.api.post("device_set", JSONObject().put("mac", d.mac)
+                                .put("day_limit", JSONObject().put("mb", mb).put("action", if (pick == 1) "pause" else "alert"))) }
+                        }.setNegativeButton("Cancel", null).show()
+                }
+            }
+        }
+    }
+
+    fun mbText(mb: Long): String = if (mb >= 1024) "${trimGb(mb)} GB" else "$mb MB"
+
     fun trimGb(mb: Long): String = (mb / 1024.0).let { if (it == Math.floor(it)) "${it.toLong()}" else "%.1f".format(it) }
 }
 

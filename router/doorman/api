@@ -136,6 +136,7 @@ let routes = {
 	schedule_set:    ['POST', () => require('doorman.sched').set_enabled(body.id, !!body.enabled)],
 	bloat_history:   ['GET',  () => require('doorman.bloat').history()],
 	limits:          ['GET',  () => require('doorman.limits').list()],
+	today:           ['GET',  () => require('doorman.limits').today()],
 
 	// Package store
 	pkg_featured:    ['GET',  () => require('doorman.pkgs').featured()],
@@ -151,6 +152,7 @@ let routes = {
 	pkg_update:      ['POST', () => require('doorman.pkgs').start('update', body.name)],
 	pkg_refresh:     ['POST', () => require('doorman.pkgs').start('refresh', 'catalogue')],
 	pkg_cancel:      ['POST', () => require('doorman.pkgs').cancel()],
+	pkg_updates_set: ['POST', () => require('doorman.pkgs').set_updates_allowed(!!body.on)],
 
 	// Terminal (owner/admin: POST) and ad blocking with AdGuard Home
 	terminal:        ['POST', () => require('doorman.terminal').start(getenv('SERVER_ADDR'))],
