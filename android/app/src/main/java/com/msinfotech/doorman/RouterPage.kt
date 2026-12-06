@@ -127,6 +127,12 @@ class RouterPage(a: MainActivity) : Page(a) {
                     "Installed ${f.optString("current")}" + (if (f.optString("latest").isNotEmpty()) " · latest ${f.optString("latest")}" else ""))
                 // Packages from outside OpenWrt's repositories: left out of the new
                 // firmware and installed again from GitHub on its first boot.
+                // Packages from OpenWrt's repositories go into the new firmware itself.
+                val kept = f.optJSONArray("kept")?.strings().orEmpty()
+                if (kept.isNotEmpty() || f.has("kept_count")) row("Built into the new firmware",
+                    (if (f.optInt("kept_count") > 0) "${f.optInt("kept_count")} packages you installed, e.g. " else "") +
+                        kept.take(20).joinToString(", ") + (if (kept.size > 20) "…" else "") +
+                        "\nThese come from OpenWrt's repositories, so they're kept automatically.")
                 val outside = f.optJSONArray("outside")?.objects().orEmpty()
                 val back = outside.filter { it.optBoolean("reinstall") }.map { it.optString("name") }
                 val lost = outside.filter { !it.optBoolean("reinstall") }.map { it.optString("name") }

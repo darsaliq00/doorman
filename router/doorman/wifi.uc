@@ -267,8 +267,49 @@ function steer_status() {
 	};
 }
 
+// Every radio that's switched on is up (WiFi came back after a change).
+function radios_up() {
+	let st = ubus_json('network.wireless', 'status') ?? {}, any = false;
+	for (let r, v in st) {
+		if (v.disabled || v.config?.disabled) continue;
+		any = true;
+		if (!v.up) return false;
+	}
+	return any;
+}
+function wait_radios_up(secs) {
+	for (let i = 0; i < secs / 2; i++) { if (radios_up()) return true; system('sleep 2'); }
+	return radios_up();
+}
+
 // f: { ssid, key } (default: the 2.4 GHz network's name and password)
+//
+// Some WiFi drivers/hostapd builds refuse 802.11k/v (ieee80211k,
+// bss_transition), and then no WiFi comes up at all. So after the change
+// the radios are checked: if they don't come up, the same names are kept
+// without 802.11k/v; if even that fails, everything is put back.
 function steer_enable(f) {
+	let r = steer_apply(f);
+	if (r.error) return r;
+	system('sleep 3');
+	if (wait_radios_up(20)) return { ...r, kv: true };
+	let c = core.cursor();
+	c.foreach('wireless', 'wifi-iface', (s) => {
+		c.delete('wireless', s['.name'], 'ieee80211k');
+		c.delete('wireless', s['.name'], 'bss_transition');
+	});
+	c.commit('wireless');
+	system('wifi reload >/dev/null 2>&1');
+	system('sleep 3');
+	if (wait_radios_up(20)) {
+		core.event('wifi_steer', { kv: false });
+		return { ...r, kv: false, note: "This router's WiFi doesn't support 802.11k/v, so it was left off; one name works, with less steering." };
+	}
+	core.revert();
+	return { error: "The WiFi didn't come back up with one name on this router, so the change was undone." };
+}
+
+function steer_apply(f) {
 	if (!have_usteer()) return { error: 'usteer is not installed', need: 'usteer' };
 	f ??= {};
 	return core.apply(['wireless', 'usteer', 'doorman'], ['wifi reload', USTEER_SVC], (c) => {

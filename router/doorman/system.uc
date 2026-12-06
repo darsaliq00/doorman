@@ -252,7 +252,17 @@ function firmware_check() {
 	if (length(outside)) out = owut_check(outside);
 	let cur = match(out, /Version-from\s+(\S+)/), to = match(out, /Version-to\s+(\S+)/);
 	let blocked = match(out, /Checks reveal errors|ERROR: [^\n]*/);
+	// Packages from OpenWrt's repositories (AdGuard Home, Tailscale, ...) go
+	// into the new firmware itself, so they need no putting back: list the
+	// ones a person would recognise (not libraries or kernel modules).
+	let users = match(out, /User-installed\s+([0-9]+)/);
+	let list = split(trim(core.sh('nice -n 19 owut list 2>/dev/null' + (length(outside) ? ' -r ' + core.shq(join(',', outside)) : '') + ' | tail -n 1')), /\s+/);
+	let kept = filter(list, (n) => length(n) && !match(n, /^-|^(kmod-|lib|ucode-mod-|rpcd-mod-|luci-lib-|luci-mod-|luci-proto-|uhttpd-mod-|collectd-mod-)/) &&
+		!(n in outside) && !(n in ['busybox', 'ubus', 'ubusd', 'ubox', 'procd', 'procd-seccomp', 'rpcd', 'jshn', 'jsonfilter', 'fwtool',
+			'getrandom', 'usign', 'openwrt-keyring', 'zlib', 'cgi-io', 'hostapd-common', 'mtd', 'uci', 'ucode', 'fstools', 'fit-check-sign']));
 	return {
+		kept_count: users ? +users[1] : null,
+		kept,
 		available: true,
 		current: cur?.[1] ?? info().version, latest: to?.[1] ?? '',
 		up_to_date: !!match(out, /up-to-date|no changes|not necessary/i) || (cur?.[1] && cur[1] == to?.[1]),
