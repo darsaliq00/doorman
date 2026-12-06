@@ -89,6 +89,9 @@ function apply_rules() {
 	// off, the "not approved" rule only counts), over IPv4 and IPv6 alike.
 	let bad = map(filter(devs, (d) => d.state == 'blocked'), (d) => d.mac);
 	let pz = paused_now();
+	// Only well-formed MACs, each once (a duplicate or odd one fails the whole load).
+	let uniq = (l) => { let s = {}; for (let m in l) { m = norm_mac(m); if (m) s[m] = true; } return sort(keys(s)); };
+	ok = uniq(ok); bad = uniq(bad); pz = uniq(pz);
 	let el = (l) => length(l) ? sprintf('elements = { %s }', join(', ', l)) : '';
 	let verdict = st.enforce ? 'counter drop' : 'counter';
 	let lan = st.lan;
@@ -96,7 +99,7 @@ function apply_rules() {
 	// Only that bridge is filtered: other bridges (VoIP, IoT, guest) are not
 	// Doorman's, and filtering them cut off their devices.
 	let bridge = replace(lan, /\.[0-9]+$/, '');
-	let rules = `
+	let inet = `
 table inet doorman {
 	set approved { type ether_addr; ${el(ok)} }
 	set blocked { type ether_addr; ${el(bad)} }
@@ -115,6 +118,8 @@ table inet doorman {
 		oifname "${lan}" update @down4 { ip daddr }
 	}
 }
+`;
+	let br = `
 table bridge doorman {
 	set approved { type ether_addr; ${el(ok)} }
 	set blocked { type ether_addr; ${el(bad)} }
@@ -126,11 +131,34 @@ table bridge doorman {
 }
 `;
 	core.ensure_dir(core.RUN);
-	fs.writefile(NFT, rules);
 	fs.writefile(PAUSED, join(' ', sort(pz)));
-	system('nft delete table inet doorman 2>/dev/null; nft delete table bridge doorman 2>/dev/null');
-	return system('nft -f ' + NFT) == 0;
+	// One transaction: the old tables go and the new ones come in together,
+	// so if the new rules don't load, the old ones stay in place (before, the
+	// old tables were deleted first and a failed load left no filtering).
+	let load = (parts) => {
+		let txt = '';
+		for (let p in parts) txt += sprintf('table %s doorman {}\ndelete table %s doorman\n', p, p);
+		txt += join('', map(parts, (p) => p == 'inet' ? inet : br));
+		fs.writefile(NFT, txt);
+		let out = core.sh('nft -f ' + NFT + ' 2>&1; echo "rc=$?"');
+		return { ok: !!match(out, /rc=0\s*$/), msg: trim(replace(out, /rc=[0-9]+\s*$/, '')) };
+	};
+	let r = load(['inet', 'bridge']);
+	if (r.ok) { fs.unlink(core.RUN + '/nft_error'); return true; }
+	// Some firmware has no bridge filtering (kmod-nft-bridge missing): keep
+	// the internet rules at least, and note why for the router check.
+	let r2 = load(['inet']);
+	fs.writefile(core.RUN + '/nft_error', r.msg);
+	if (r2.ok) {
+		system('nft delete table bridge doorman 2>/dev/null');
+		return true;
+	}
+	fs.writefile(core.RUN + '/nft_error', r2.msg);
+	return false;
 }
+
+// Why the last rule load failed (nft's own message), or null.
+function rules_error() { return trim(fs.readfile(core.RUN + '/nft_error') ?? '') || null; }
 
 function remove_rules() {
 	system('nft delete table inet doorman 2>/dev/null; nft delete table bridge doorman 2>/dev/null');
@@ -322,7 +350,7 @@ function set_state(mac, state) {
 	core.event('device_' + state, { mac });
 	let ok = apply_rules();
 	if (state == 'blocked') wifi_bans([mac]);
-	return ok ? { ok: true } : { error: 'firewall update failed' };
+	return ok ? { ok: true } : { error: 'firewall update failed: ' + (rules_error() ?? 'unknown error') };
 }
 
 function set_fields(mac, f) {
@@ -382,7 +410,7 @@ function set_enforce(on) {
 	c.set('doorman', 'main', 'enforce', on ? '1' : '0');
 	c.commit('doorman');
 	core.event('protection', { on });
-	return apply_rules() ? { ok: true } : { error: 'firewall update failed' };
+	return apply_rules() ? { ok: true } : { error: 'firewall update failed: ' + (rules_error() ?? 'unknown error') };
 }
 
 // With flow offloading on, established connections skip the firewall, so
@@ -484,7 +512,7 @@ function wake(mac) {
 }
 
 return {
-	add, add_bulk, wifi_bans, set_wifi_block, wifi_block_on,
+	add, add_bulk, wifi_bans, set_wifi_block, wifi_block_on, rules_error,
 	norm_mac, all, list, scan, seen, set_state, set_fields, forget, set_enforce,
 	apply_rules, remove_rules, refresh_pauses, speed, usage, wake,
 };
