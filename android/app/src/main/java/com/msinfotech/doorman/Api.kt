@@ -53,12 +53,12 @@ class Api(private val context: Context, private val routerId: String? = null) {
 
     suspend fun get(action: String, query: String = ""): JSONObject {
         val body = send("GET", url(action, query), null)
-        return JSONObject(body)
+        return parse(body)
     }
 
     suspend fun post(action: String, body: JSONObject = JSONObject()): JSONObject {
         val out = send("POST", url(action, ""), body.toString())
-        val o = JSONObject(out)
+        val o = parse(out)
         if (o.has("error")) throw IllegalStateException(o.getString("error"))
         return o
     }
@@ -82,6 +82,16 @@ class Api(private val context: Context, private val routerId: String? = null) {
             throw IllegalStateException("Router stopped answering; it will undo the change by itself. (${lastError?.message})")
         }
         return r
+    }
+
+    /** The router's JSON answer; an HTML error page (e.g. a timeout) becomes a readable message. */
+    private fun parse(text: String): JSONObject {
+        try { return JSONObject(text) } catch (e: org.json.JSONException) {}
+        val t = text.trim()
+        if (t.contains("Bad Gateway") || t.contains("Gateway Timeout") || t.contains("timed out"))
+            throw IllegalStateException("The router took too long to answer (its web server stops a request after 60 s). It may still finish; check again in a minute.")
+        val plain = t.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+        throw IllegalStateException("The router sent an unexpected answer: " + plain.take(100))
     }
 
     private suspend fun send(method: String, url: String, body: String?): String {

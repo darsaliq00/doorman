@@ -185,6 +185,11 @@ fun Context.confirm(title: String, message: String, ok: String, onOk: () -> Unit
         .show()
 }
 
+/** A message with only an OK button. */
+fun Context.info(title: String, message: String) {
+    MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+}
+
 fun Context.color(id: Int) = ContextCompat.getColor(this, id)
 
 

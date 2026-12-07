@@ -55,6 +55,12 @@ class AboutActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(12))
         })
 
+        body.card {
+            row("What's new", "Changes in each version of Doorman", trailing = "Open") {
+                startActivity(Intent(this@AboutActivity, ChangelogActivity::class.java))
+            }
+        }
+
         body.sectionTitle("Made by")
         body.card {
             row(AUTHOR_NAME, "github.com/$AUTHOR_GITHUB", trailing = "Open", icon = R.drawable.ic_github) {

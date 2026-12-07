@@ -98,4 +98,7 @@ echo
 echo "Doorman installed. Protection is $( [ "$(uci -q get doorman.main.enforce)" = 1 ] && echo ON || echo OFF )."
 [ $small = 1 ] && echo "Small-router mode is ON (see: doorman doctor)."
 echo "Connect the app with:  doorman pair"
+# After an update, check devices still get online (DNS, firewall, rules) once
+# the services have settled, and repair what can be repaired.
+(sleep 30; /usr/bin/doorman selfcheck --fix) >/dev/null 2>&1 </dev/null &
 exit 0

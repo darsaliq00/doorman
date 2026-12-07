@@ -209,6 +209,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Buy me a coffee", "Doorman is free and open source. Support its development") {
                 a.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://buymeacoffee.com/darsaliq00")))
             }
+            if (a.role != "viewer") row("Send diagnostics", "A report for the developer when something doesn't work (no passwords)") { sendDiagnostics() }
             row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }
         }
         if (a.role == "owner") root.card {
@@ -520,4 +521,28 @@ class RouterPage(a: MainActivity) : Page(a) {
 
     private fun prettyLed(n: String) = n.replace(':', ' ').replace('_', ' ').replace('-', ' ')
         .replaceFirstChar { it.uppercase() } + " light"
+
+    /** The router's diagnostics report, shared as a text file (email, chat, GitHub). */
+    private fun sendDiagnostics() {
+        a.confirm("Send diagnostics?",
+            "The router makes a text report: versions, settings, firewall, DNS, WiFi and its recent log. " +
+            "Passwords, WiFi keys and tokens are left out, but it does show device names and addresses. " +
+            "You pick where to send it.", "Make report") {
+            a.act {
+                a.toast("Making the report…")
+                val r = a.api.post("diagnostics")
+                val dir = java.io.File(a.cacheDir, "reports").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+                val f = java.io.File(dir, r.optString("name").ifEmpty { "doorman-diagnostics.txt" })
+                f.writeText("App: Doorman ${a.packageManager.getPackageInfo(a.packageName, 0).versionName}, Android ${android.os.Build.VERSION.RELEASE}\n" +
+                    r.optString("text"))
+                val uri = androidx.core.content.FileProvider.getUriForFile(a, a.packageName + ".files", f)
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .putExtra(Intent.EXTRA_SUBJECT, "Doorman diagnostics")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                a.startActivity(Intent.createChooser(send, "Send diagnostics"))
+            }
+        }
+    }
+
 }

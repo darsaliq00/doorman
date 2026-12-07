@@ -133,7 +133,7 @@ class WifiPage(a: MainActivity) : Page(a) {
         ), message = msg, ok = "Turn on") { (name, key) ->
             val set = JSONObject().put("ssid", name)
             if (key.isNotEmpty()) set.put("key", key)
-            a.act("One WiFi name on") {
+            a.act {
                 if (!s.optBoolean("usteer")) {
                     a.api.post("pkg_install", JSONObject().put("name", "usteer"))
                     var ok = false
@@ -143,7 +143,23 @@ class WifiPage(a: MainActivity) : Page(a) {
                     }
                     if (!ok) throw Exception("usteer didn't install: see Store for details")
                 }
-                a.api.change("wifi_steer_set", JSONObject().put("on", true).put("set", set))
+                val r = a.api.change("wifi_steer_set", JSONObject().put("on", true).put("set", set))
+                if (!r.optBoolean("checking")) { a.toast("One WiFi name on"); return@act }   // routers before 3.4.2
+                // The router checks in the background that the WiFi comes back
+                // (up to about a minute). The phone may drop off WiFi meanwhile.
+                a.toast("Checking the WiFi comes back (up to a minute)…")
+                var res: JSONObject? = null
+                for (i in 0 until 50) {
+                    kotlinx.coroutines.delay(2500)
+                    val c = try { a.api.get("wifi_steer").optJSONObject("check") } catch (e: Exception) { null } ?: continue
+                    if (c.optString("state") != "checking") { res = c; break }
+                }
+                when {
+                    res == null -> a.info("One WiFi name", "The router is still checking. Open the WiFi page again in a minute to see if one name stayed on.")
+                    res.optString("state") == "failed" -> a.info("One WiFi name didn't work", res.optString("error"))
+                    res.has("note") -> a.info("One WiFi name on", res.optString("note"))
+                    else -> a.toast("One WiFi name on")
+                }
             }
         }
     }

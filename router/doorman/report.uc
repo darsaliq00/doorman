@@ -1,0 +1,135 @@
+// Diagnostics for bug reports, and a self-check after Doorman is updated.
+//
+// bundle(): one text file with what's needed to see why something broke on a
+// router: versions, Doorman's settings, firewall, DNS, WiFi, routes and the
+// recent system log. Passwords, WiFi keys and tokens are replaced with ***.
+//
+// selfcheck(fix): after an update (setup.sh runs it) checks that devices can
+// still get online: dnsmasq answers DNS, AdGuard Home (when DNS goes through
+// it) is running, and the firewall and Doorman's rules are loaded. With fix,
+// it repairs what it can and logs an event the app shows.
+'use strict';
+
+let fs = require('fs');
+let core = require('doorman.core');
+
+const SELFCHECK = core.RUN + '/selfcheck.json';
+
+// Hide secrets in `uci show` style lines and anything key/password/token-like.
+const REDACT = "sed -E " +
+	"-e \"s/((key|password|passwd|pass|token|secret|auth_?key|sae_password|psk|private_key|preshared_key)[a-z_0-9]*=)'?[^' ]*'?/\\1'***'/I\" " +
+	"-e 's/(\"(password|token|key|secret)\" *: *\")[^\"]*/\\1***/I'";
+
+function run(cmd) { return core.sh('(' + cmd + ') 2>&1 | ' + REDACT); }
+
+function section(title, cmd) {
+	return '\n===== ' + title + ' =====\n' + (cmd ? run(cmd) : '') + '\n';
+}
+
+function bundle() {
+	let ver = trim(fs.readfile('/usr/share/doorman/version') ?? '') || '?';
+	let d = require('doorman.devices').list(), n = {};
+	for (let x in d) n[x.state] = (n[x.state] ?? 0) + 1;
+	let parts = [
+		'Doorman diagnostics, ' + core.sh('date') + '\n',
+		'Doorman ' + ver + '\n',
+		section('System', 'cat /etc/openwrt_release; echo; ubus call system board; uptime; free; df -h / /overlay /tmp'),
+		section('Self-check', 'cat ' + SELFCHECK),
+		section('Doorman settings', 'uci show doorman'),
+		section('Doorman devices') + sprintf('%J\n', { total: length(d), by_state: n, enforce: core.settings().enforce }),
+		section('Doorman errors', 'for f in ' + core.RUN + '/nft_error ' + core.RUN + '/steer_check.json /tmp/doorman-uninstall.log ' +
+			core.RUN + '/upgrade.log; do [ -s "$f" ] && { echo "--- $f"; tail -n 40 "$f"; }; done; true'),
+		section('Activity log (last 40)', '/usr/bin/doorman log 40'),
+		section('Interfaces', 'ip -br link; ip -br addr; echo; ubus call network.interface dump | ' +
+			"jsonfilter -e '@.interface[*]' 2>/dev/null | head -c 6000"),
+		section('Routes', 'ip route; ip -6 route; ip rule'),
+		section('Network config', 'uci show network'),
+		section('DHCP / DNS config', 'uci show dhcp'),
+		section('DNS', 'cat /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null; echo; ' +
+			'pidof dnsmasq >/dev/null && echo dnsmasq: running || echo dnsmasq: NOT running; ' +
+			'pidof AdGuardHome >/dev/null && echo AdGuardHome: running || echo AdGuardHome: not running; ' +
+			'netstat -lnu 2>/dev/null | grep -E ":(53|5353|5354) "; ' +
+			'echo "--- lookup via the router:"; nslookup -timeout=3 openwrt.org 127.0.0.1 2>&1 | tail -n 4'),
+		section('Firewall config', 'uci show firewall'),
+		section('nft tables', 'nft list tables'),
+		section('Doorman nft rules', 'nft list table inet doorman 2>&1 | head -n 120; nft list table bridge doorman 2>&1 | head -n 60'),
+		section('Internet', 'ping -c 2 -W 2 1.1.1.1 2>&1 | tail -n 2; ping -c 2 -W 2 openwrt.org 2>&1 | tail -n 2'),
+		section('WiFi config', 'uci show wireless'),
+		section('WiFi status', 'ubus call network.wireless status | head -c 8000'),
+		section('Installed packages', '[ -x /usr/bin/apk ] && apk info 2>/dev/null | sort | tr "\\n" " " || opkg list-installed 2>/dev/null | cut -d" " -f1 | tr "\\n" " "'),
+		section('Kernel log (last 40)', 'dmesg | tail -n 40'),
+		section('System log (last 300)', 'logread | tail -n 300'),
+	];
+	return { ok: true, name: sprintf('doorman-diagnostics-%s.txt', trim(core.sh('date +%Y%m%d-%H%M'))), text: join('', parts) };
+}
+
+function dns_ok() { return system('nslookup -timeout=3 openwrt.org 127.0.0.1 >/dev/null 2>&1') == 0; }
+function wan_ok() { return system('ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1') == 0; }
+
+function selfcheck(fix) {
+	let checks = [], fixed = [];
+	let add = (name, ok, note) => push(checks, { name, ok, note });
+
+	// Firewall (fw4) and Doorman's own rules.
+	let fw = system('nft list table inet fw4 >/dev/null 2>&1') == 0;
+	if (!fw && fix) {
+		system('/etc/init.d/firewall restart >/dev/null 2>&1');
+		fw = system('nft list table inet fw4 >/dev/null 2>&1') == 0;
+		if (fw) push(fixed, 'restarted the firewall');
+	}
+	add('firewall', fw);
+	let dev = require('doorman.devices');
+	let rules = system('nft list table inet doorman >/dev/null 2>&1') == 0;
+	if (!rules && fix) {
+		dev.apply_rules();
+		rules = system('nft list table inet doorman >/dev/null 2>&1') == 0;
+		if (rules) push(fixed, "reloaded Doorman's firewall rules");
+	}
+	add('doorman_rules', rules, rules ? null : dev.rules_error());
+
+	// Protection on with nothing approved holds back every device.
+	let list = dev.list();
+	let approved = length(filter(list, (d) => d.state == 'approved'));
+	add('approved', !(core.settings().enforce && approved == 0 && length(list) > 0),
+		approved == 0 ? 'protection is on and no device is approved' : null);
+
+	// DNS: only meaningful when the router itself is online.
+	if (!wan_ok()) add('dns', true, 'skipped: the router has no internet');
+	else {
+		let ok = dns_ok();
+		if (!ok && fix) {
+			let ag = require('doorman.adguard');
+			if (ag.wired()) {
+				if (!ag.running()) {
+					system('/etc/init.d/adguardhome restart >/dev/null 2>&1; sleep 5');
+					ok = dns_ok();
+					if (ok) push(fixed, 'started AdGuard Home again');
+				}
+				if (!ok) {
+					// AdGuard isn't answering: send DNS straight out so devices stay online.
+					ag.unwire();
+					system('sleep 2');
+					ok = dns_ok();
+					if (ok) push(fixed, "AdGuard Home wasn't answering, so DNS no longer goes through it (turn it back on in AdGuard)");
+				}
+			}
+			if (!ok) {
+				system('/etc/init.d/dnsmasq restart >/dev/null 2>&1; sleep 3');
+				ok = dns_ok();
+				if (ok) push(fixed, 'restarted dnsmasq (DNS)');
+			}
+		}
+		add('dns', ok);
+	}
+
+	let bad = filter(checks, (c) => !c.ok);
+	let r = { at: time(), ok: !length(bad), checks, fixed };
+	core.write_json(SELFCHECK, r);
+	if (length(fixed) || length(bad))
+		core.event('selfcheck', { fixed, failed: map(bad, (c) => c.name + (c.note ? ': ' + c.note : '')) });
+	return r;
+}
+
+function last_selfcheck() { return core.read_json(SELFCHECK, null); }
+
+return { bundle, selfcheck, last_selfcheck };

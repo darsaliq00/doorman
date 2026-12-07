@@ -41,6 +41,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ChangelogActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".LicensesActivity"
             android:exported="false" />
 

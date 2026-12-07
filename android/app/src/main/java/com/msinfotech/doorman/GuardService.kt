@@ -144,6 +144,7 @@ class GuardService : Service() {
             "data_day_80" to "Device used 80% of its daily data",
             "data_day_limit" to "Device reached its daily data limit",
             "schedule" to "Scheduled action ran",
+            "selfcheck" to "Problem found after an update",
         )
 
         /** Title and text for an event, or null when it isn't an alert. */
@@ -153,6 +154,12 @@ class GuardService : Service() {
             "isp_loss" -> "Your ISP is dropping packets" to
                 "${d.optInt("isp_lost")} of 60 pings to your ISP lost in the last minute. Games and calls may stutter."
             "isp_ok" -> "Connection back to normal" to "No more packet loss to your ISP."
+            "selfcheck" -> {
+                val fixed = d.optJSONArray("fixed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                val failed = d.optJSONArray("failed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                (if (failed.isEmpty()) "Router fixed a problem after the update" else "Problem after the update") to
+                    (fixed.map { "Fixed: $it." } + failed.map { "Still wrong: $it. Send diagnostics from the Router page." }).joinToString(" ")
+            }
             "reverted" -> "Settings change undone" to "The router undid a change because the app couldn't confirm it."
             "guest_off" -> "Guest WiFi turned off" to "Its timer ran out."
             "unexpected_reboot" -> "Router restarted unexpectedly" to

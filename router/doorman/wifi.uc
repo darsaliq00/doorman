@@ -237,6 +237,7 @@ function guest_timer() {
 
 const USTEER_SVC = "sh -c '[ \"$(uci -q get doorman.steer.on)\" = 1 ] && { /etc/init.d/usteer enable; /etc/init.d/usteer restart; } || { /etc/init.d/usteer stop; /etc/init.d/usteer disable; }'";
 
+const STEER_CHECK = '/tmp/doorman/steer_check.json';
 function have_usteer() { return !!fs.stat('/usr/sbin/usteerd') || !!fs.stat('/sbin/usteerd'); }
 
 // The first non-guest access point of each radio.
@@ -264,6 +265,7 @@ function steer_status() {
 		kv: length(on) > 0 && length(filter(on, (x) => x.kv)) == length(on),
 		networks: map(m, (x) => ({ id: x.id, radio: x.radio, band: x.band, ssid: x.ssid, enabled: x.enabled,
 			clients: names[x.id] ? length(clients(names[x.id])) : 0 })),
+		check: core.read_json(STEER_CHECK, null),
 	};
 }
 
@@ -288,11 +290,24 @@ function wait_radios_up(secs) {
 // bss_transition), and then no WiFi comes up at all. So after the change
 // the radios are checked: if they don't come up, the same names are kept
 // without 802.11k/v; if even that fails, everything is put back.
+//
+// The check can take close to a minute, longer than the web server lets a
+// request run, so it runs in the background (`doorman steer-check`) and the
+// app reads the outcome from steer_status().check. The check confirms or
+// undoes the change itself; the usual 90 s auto-undo stays as a backstop.
+
 function steer_enable(f) {
 	let r = steer_apply(f);
 	if (r.error) return r;
+	core.write_json(STEER_CHECK, { state: 'checking', at: time() });
+	system('(/usr/bin/doorman steer-check) >/dev/null 2>&1 </dev/null &');
+	return { ok: true, checking: true };
+}
+
+function steer_check() {
+	let done = (v) => { core.write_json(STEER_CHECK, { ...v, at: time() }); return v; };
 	system('sleep 3');
-	if (wait_radios_up(20)) return { ...r, kv: true };
+	if (wait_radios_up(20)) { core.confirm(); return done({ state: 'ok', kv: true }); }
 	let c = core.cursor();
 	c.foreach('wireless', 'wifi-iface', (s) => {
 		c.delete('wireless', s['.name'], 'ieee80211k');
@@ -302,11 +317,12 @@ function steer_enable(f) {
 	system('wifi reload >/dev/null 2>&1');
 	system('sleep 3');
 	if (wait_radios_up(20)) {
+		core.confirm();
 		core.event('wifi_steer', { kv: false });
-		return { ...r, kv: false, note: "This router's WiFi doesn't support 802.11k/v, so it was left off; one name works, with less steering." };
+		return done({ state: 'ok', kv: false, note: "This router's WiFi doesn't support 802.11k/v, so it was left off; one name works, with less steering." });
 	}
 	core.revert();
-	return { error: "The WiFi didn't come back up with one name on this router, so the change was undone." };
+	return done({ state: 'failed', error: "The WiFi didn't come back up with one name on this router, so the change was undone. Send diagnostics (Router page) so we can see why." });
 }
 
 function steer_apply(f) {
@@ -366,4 +382,4 @@ function steer_disable() {
 }
 
 return { radios, networks, set_network, set_radio, restart, guest_status, guest_setup, guest_enable, guest_timer,
-	steer_status, steer_enable, steer_disable };
+	steer_status, steer_enable, steer_disable, steer_check };

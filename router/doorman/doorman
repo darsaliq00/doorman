@@ -19,6 +19,8 @@
 //   doorman users [add NAME admin|viewer | del ID]   who may use the app
 //   doorman log [N]                    activity log (who changed what)
 //   doorman undo ID                    undo a change from the log
+//   doorman selfcheck [--fix]          can devices get online? (DNS, firewall)
+//   doorman diagnostics                text report for bug reports (no passwords)
 //   doorman watch | health             service loops (run by /etc/init.d/doorman)
 
 'use strict';
@@ -54,6 +56,9 @@ case 'forget':  done(dev.forget(a[1]));
 case 'enforce': done(dev.set_enforce(a[1] == 'on'));
 case 'apply':   exit(dev.apply_rules() ? 0 : 1);
 case 'revert':  exit(core.revert() ? 0 : 1);
+case 'selfcheck': out(require('doorman.report').selfcheck(a[1] == '--fix')); break;
+case 'diagnostics': print(require('doorman.report').bundle().text); break;
+case 'steer-check': require('doorman.wifi').steer_check(); exit(0);
 case 'info':    out(require('doorman.system').info()); break;
 case 'doctor':  exit(require('doorman.doctor').main(slice(a, 1)) ? 0 : 1);
 case 'bufferbloat': {
