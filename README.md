@@ -319,6 +319,9 @@ keystore; use your own signing config for anything beyond personal use.
 
 Doorman is free and open source. If it saves you time, support development:
 
+- **India (UPI, cards, netbanking):** [payments.cashfree.com/forms/supportdoorman](https://payments.cashfree.com/forms/supportdoorman)
+- **Other countries:** Buy Me a Coffee
+
 <a href="https://buymeacoffee.com/darsaliq00">
   <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174">
 </a>

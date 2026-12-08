@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v3.4.4",
+"published_at": "2026-12-09",
+"body": "## Doorman 3.4.4\n\n**New**\n- Support Doorman from India: donate by UPI, Indian cards or netbanking through Cashfree (https://payments.cashfree.com/forms/supportdoorman). Buy Me a Coffee stays for other countries. Find it under About, the Router page and the menu. Donations are voluntary; every feature stays free.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.4-r1.apk` (OpenWrt 25.x) or `doorman_3.4.4-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app. The router package has no changes besides the version.\n"
+},
+{
 "tag_name": "v3.4.3",
 "published_at": "2026-12-08",
 "body": "## Doorman 3.4.3\n\n**Fixes**\n- One WiFi name: turning it on failed on every router since 3.4.1 because of a bug in the router agent (the \"Value <h1>Bad ...\" and \"took too long\" errors). Fixed; the background WiFi check from 3.4.2 now runs as intended.\n- If the router agent ever hits a bug, the app now shows a clear error instead of an empty answer, and the details go to the router's log (included in Send diagnostics).\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.3-r1.apk` (OpenWrt 25.x) or `doorman_3.4.3-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"

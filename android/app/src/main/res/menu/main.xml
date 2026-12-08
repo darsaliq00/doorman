@@ -25,7 +25,7 @@
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_coffee"
-        android:title="Buy me a coffee"
+        android:title="Support Doorman"
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_about"

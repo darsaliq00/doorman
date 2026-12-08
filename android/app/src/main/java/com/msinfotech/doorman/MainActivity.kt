@@ -70,7 +70,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.menu_routers -> Routers.pick(this)
                 R.id.menu_settings -> startActivity(Intent(this, SetupActivity::class.java))
                 R.id.menu_about -> startActivity(Intent(this, AboutActivity::class.java))
-                R.id.menu_coffee -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/darsaliq00")))
+                R.id.menu_coffee -> Support.pick(this)
                 R.id.menu_alerts -> backgroundAlerts()
             }
             true

@@ -66,8 +66,8 @@ class AboutActivity : AppCompatActivity() {
             row(AUTHOR_NAME, "github.com/$AUTHOR_GITHUB", trailing = "Open", icon = R.drawable.ic_github) {
                 open("https://github.com/$AUTHOR_GITHUB")
             }
-            row("Buy me a coffee", "Doorman is free and open source. If it helps you, you can support its development",
-                trailing = "Support") { open("https://buymeacoffee.com/$AUTHOR_GITHUB") }
+            row("Support Doorman", "Doorman is free and open source. If it helps you, you can support its development: " +
+                "UPI or cards in India, Buy Me a Coffee elsewhere", trailing = "Support") { Support.pick(this@AboutActivity) }
             row("License: GPL-3.0-or-later", "Free software: you may change and share it; forks must stay open source " +
                 "and keep this author credit") { open("https://www.gnu.org/licenses/gpl-3.0.html") }
         }

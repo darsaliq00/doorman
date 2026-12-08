@@ -206,9 +206,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
             }
             row("App settings", "This router's address and token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
-            row("Buy me a coffee", "Doorman is free and open source. Support its development") {
-                a.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://buymeacoffee.com/darsaliq00")))
-            }
+            row("Support Doorman", "Free and open source. Donate by UPI or card (India) or Buy Me a Coffee") { Support.pick(a) }
             if (a.role != "viewer") row("Send diagnostics", "A report for the developer when something doesn't work (no passwords)") { sendDiagnostics() }
             row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }
         }
