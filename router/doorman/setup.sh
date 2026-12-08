@@ -100,5 +100,10 @@ echo "Doorman installed. Protection is $( [ "$(uci -q get doorman.main.enforce)"
 echo "Connect the app with:  doorman pair"
 # After an update, check devices still get online (DNS, firewall, rules) once
 # the services have settled, and repair what can be repaired.
-(sleep 30; /usr/bin/doorman selfcheck --fix) >/dev/null 2>&1 </dev/null &
+# kmod-nft-bridge is optional in the package (snapshot firmware may lack it),
+# so apk would drop it as unneeded on updates: ask for it by name once the
+# package manager is free again. Then check devices still get online.
+(sleep 30
+ if [ -x /usr/bin/apk ]; then apk add kmod-nft-bridge; else opkg install kmod-nft-bridge; fi
+ /usr/bin/doorman selfcheck --fix) >/dev/null 2>&1 </dev/null &
 exit 0

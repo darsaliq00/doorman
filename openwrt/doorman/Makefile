@@ -21,7 +21,10 @@ define Package/doorman
   CATEGORY:=Network
   TITLE:=Doorman: manage your router from the Doorman app
   URL:=https://github.com/darsaliq00/doorman
-  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-uci +uhttpd +firewall4 +kmod-nft-bridge
+  # kmod-nft-bridge is wanted but not required: snapshot firmware often has
+  # no kernel modules in its package lists. Setup installs it when it can;
+  # without it Doorman still blocks internet access, not LAN-to-LAN traffic.
+  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-uci +uhttpd +firewall4
   PKGARCH:=all
 endef
 

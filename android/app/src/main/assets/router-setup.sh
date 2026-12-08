@@ -58,6 +58,13 @@ install)
 		opkg install "$f" || fail "Installing Doorman failed (see details)."
 	fi
 	rm -f "$f"
+	# Bridge filtering (holding new devices on WiFi/LAN): best effort, since
+	# snapshot firmware often can't install kernel modules.
+	if ! nft add table bridge doorman_probe >/dev/null 2>&1; then
+		if [ $MGR = apk ]; then apk add kmod-nft-bridge >/dev/null 2>&1; else opkg install kmod-nft-bridge >/dev/null 2>&1; fi
+		nft add table bridge doorman_probe >/dev/null 2>&1 || echo "Note: kmod-nft-bridge isn't available for this firmware, so new devices are cut off from the internet but can still reach other devices on the LAN."
+	fi
+	nft delete table bridge doorman_probe >/dev/null 2>&1
 	step start
 	/etc/init.d/doorman enable >/dev/null 2>&1
 	/etc/init.d/doorman restart >/dev/null 2>&1

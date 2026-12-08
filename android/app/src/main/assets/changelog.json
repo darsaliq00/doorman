@@ -2,7 +2,7 @@
 {
 "tag_name": "v3.4.4",
 "published_at": "2026-12-09",
-"body": "## Doorman 3.4.4\n\n**New**\n- Support Doorman from India: donate by UPI, Indian cards or netbanking through Cashfree (https://payments.cashfree.com/forms/supportdoorman). Buy Me a Coffee stays for other countries. Find it under About, the Router page and the menu. Donations are voluntary; every feature stays free.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.4-r1.apk` (OpenWrt 25.x) or `doorman_3.4.4-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app. The router package has no changes besides the version.\n"
+"body": "## Doorman 3.4.4\n\n**New**\n- Support Doorman from India: donate by UPI, Indian cards or netbanking through Cashfree (https://payments.cashfree.com/forms/supportdoorman). Buy Me a Coffee stays for other countries. Find it under About, the Router page and the menu. Donations are voluntary; every feature stays free.\n\n**Fixes**\n- Installing on OpenWrt snapshot firmware failed with \"kmod-nft-bridge (no such package)\". The bridge module is now optional: setup installs it when the firmware offers it. Without it, new devices are still cut off from the internet but can reach other devices on the LAN.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.4-r1.apk` (OpenWrt 25.x) or `doorman_3.4.4-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"
 },
 {
 "tag_name": "v3.4.3",

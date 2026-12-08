@@ -128,7 +128,7 @@ function checks() {
 		let bridge = sh('nft list tables bridge | grep -c doorman') != '0' ||
 			system('nft add table bridge doorman_probe >/dev/null 2>&1 && nft delete table bridge doorman_probe >/dev/null 2>&1') == 0;
 		if (bridge) add('bridge', 'ok', 'Bridge filtering (new-device hold works on WiFi and LAN)');
-		else add('bridge', 'fail', 'Bridge filtering missing', 'Doorman can\'t hold new devices without it.', inst('kmod-nft-bridge'));
+		else add('bridge', 'warn', 'Bridge filtering missing', 'New devices are cut off from the internet, but can still reach other devices on the LAN.', inst('kmod-nft-bridge'));
 	}
 
 	if (has('/usr/bin/hexdump', '/bin/hexdump') || system('busybox hexdump --help >/dev/null 2>&1') == 0)
