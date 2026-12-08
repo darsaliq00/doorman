@@ -319,12 +319,15 @@ keystore; use your own signing config for anything beyond personal use.
 
 Doorman is free and open source. If it saves you time, support development:
 
-- **India (UPI, cards, netbanking):** [payments.cashfree.com/forms/supportdoorman](https://payments.cashfree.com/forms/supportdoorman)
-- **Other countries:** Buy Me a Coffee
-
+<a href="https://payments.cashfree.com/forms/supportdoorman">
+  <img src="https://img.shields.io/badge/Donate_from_India-UPI_%7C_Cards_%7C_Netbanking-6933D3?style=for-the-badge" alt="Donate from India: UPI, cards, netbanking (Cashfree)" height="41">
+</a>
+&nbsp;
 <a href="https://buymeacoffee.com/darsaliq00">
   <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174">
 </a>
+
+India: UPI, cards and netbanking through Cashfree. Other countries: Buy Me a Coffee.
 
 ## License
 
