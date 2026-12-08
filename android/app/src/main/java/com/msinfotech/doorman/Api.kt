@@ -89,7 +89,8 @@ class Api(private val context: Context, private val routerId: String? = null) {
         try { return JSONObject(text) } catch (e: org.json.JSONException) {}
         val t = text.trim()
         if (t.contains("Bad Gateway") || t.contains("Gateway Timeout") || t.contains("timed out"))
-            throw IllegalStateException("The router took too long to answer (its web server stops a request after 60 s). It may still finish; check again in a minute.")
+            throw IllegalStateException("The router gave no answer: it either took longer than 60 s or Doorman hit an error there. " +
+                "Check again in a minute; if it keeps happening, use Router → Send diagnostics.")
         val plain = t.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
         throw IllegalStateException("The router sent an unexpected answer: " + plain.take(100))
     }

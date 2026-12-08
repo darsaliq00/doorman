@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v3.4.3",
+"published_at": "2026-12-08",
+"body": "## Doorman 3.4.3\n\n**Fixes**\n- One WiFi name: turning it on failed on every router since 3.4.1 because of a bug in the router agent (the \"Value <h1>Bad ...\" and \"took too long\" errors). Fixed; the background WiFi check from 3.4.2 now runs as intended.\n- If the router agent ever hits a bug, the app now shows a clear error instead of an empty answer, and the details go to the router's log (included in Send diagnostics).\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.3-r1.apk` (OpenWrt 25.x) or `doorman_3.4.3-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"
+},
+{
 "tag_name": "v3.4.2",
 "published_at": "2026-12-08",
 "body": "## Doorman 3.4.2\n\n**Fixes**\n- One WiFi name: turning it on no longer fails with \"Value <h1>Bad ...\". The router now checks in the background that the WiFi comes back (and retries without 802.11k/v, or undoes the change), and the app shows the result when the check finishes.\n- When the router's web server cuts off a slow request, the app now shows a readable message instead of a Java error.\n\n**New**\n- Router → Send diagnostics: the router makes a text report (versions, settings, firewall, DNS, WiFi and its recent log) that you can share by email or chat or attach to a GitHub issue. Passwords, WiFi keys and tokens are left out.\n- About → What's new: the notes of every release, read from GitHub (a copy is bundled for when the phone is offline).\n- Self-check after router updates: about 30 seconds after Doorman is installed or updated, the router checks that devices can still get online (DNS, AdGuard Home, firewall, Doorman's rules), repairs what it can, and sends an alert if something is still wrong.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.2-r1.apk` (OpenWrt 25.x) or `doorman_3.4.2-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"

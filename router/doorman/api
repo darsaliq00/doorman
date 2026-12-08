@@ -206,7 +206,16 @@ if (!users.allowed(who, action, r[0], q))
 let audit = r[0] == 'POST' ? require('doorman.audit') : null;
 let saved = audit ? audit.before(action) : null;
 
-let res = r[1]();
+// A crash in a module becomes a JSON error the app can show, not an empty
+// answer (which uhttpd turns into an HTML "Bad Gateway" page).
+let res;
+try { res = r[1](); }
+catch (e) {
+	warn(sprintf('doorman api %s: %s
+%s
+', action, e.message, e.stacktrace?.[0]?.context ?? ''));
+	reply('500 Internal Server Error', { error: sprintf("Doorman hit a bug on the router (%s). Please send diagnostics from the Router page.", e.message) });
+}
 if (audit && !res?.error && action != 'confirm' && action != 'undo')
 	audit.record(who, action, body, q, res, saved);
 reply(res?.error ? '400 Bad Request' : '200 OK', res ?? { ok: true });

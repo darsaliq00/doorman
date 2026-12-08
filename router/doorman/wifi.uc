@@ -284,6 +284,42 @@ function wait_radios_up(secs) {
 	return radios_up();
 }
 
+function steer_apply(f) {
+	if (!have_usteer()) return { error: 'usteer is not installed', need: 'usteer' };
+	f ??= {};
+	return core.apply(['wireless', 'usteer', 'doorman'], ['wifi reload', USTEER_SVC], (c) => {
+		let m = filter(main_ifaces(c), (x) => x.enabled);
+		if (length(m) < 2) return { error: 'needs a WiFi network on two radios (2.4 and 5 GHz)' };
+		let base = m[0];
+		let ssid = f.ssid ?? base.ssid, key = f.key ?? base.key;
+		let enc = base.encryption == 'none' && f.key ? 'sae-mixed' : base.encryption;
+		if (!valid_ssid(ssid)) return { error: 'name must be 1-32 characters' };
+		if (enc != 'none' && !valid_key(key)) return { error: 'password must be 8-63 characters' };
+		// Old names, for turning it off again.
+		if (c.get('doorman', 'steer', 'on') != '1') {
+			c.set('doorman', 'steer', 'steer');
+			c.set('doorman', 'steer', 'prev', sprintf('%J', map(m, (x) => ({ id: x.id, ssid: x.ssid, key: x.key, encryption: x.encryption }))));
+		}
+		c.set('doorman', 'steer', 'on', '1');
+		for (let x in m) {
+			c.set('wireless', x.id, 'ssid', ssid);
+			c.set('wireless', x.id, 'encryption', enc);
+			if (enc != 'none') c.set('wireless', x.id, 'key', key);
+			c.set('wireless', x.id, 'ieee80211k', '1');
+			c.set('wireless', x.id, 'bss_transition', '1');
+		}
+		let u = null;
+		c.foreach('usteer', 'usteer', (s) => { u ??= s['.name']; });
+		if (!u) u = c.add('usteer', 'usteer');
+		c.set('usteer', u, 'network', 'lan');
+		c.set('usteer', u, 'ssid_list', [ssid]);
+		c.set('usteer', u, 'band_steering_interval', '60000');   // near: try 5 GHz every minute
+		c.set('usteer', u, 'band_steering_min_snr', '-60');      // "near" = stronger than -60 dBm
+		c.set('usteer', u, 'roam_scan_snr', '-75');              // far: ask the device to look around
+		c.set('usteer', u, 'roam_trigger_snr', '-80');           // very far: move it
+	});
+}
+
 // f: { ssid, key } (default: the 2.4 GHz network's name and password)
 //
 // Some WiFi drivers/hostapd builds refuse 802.11k/v (ieee80211k,
@@ -323,42 +359,6 @@ function steer_check() {
 	}
 	core.revert();
 	return done({ state: 'failed', error: "The WiFi didn't come back up with one name on this router, so the change was undone. Send diagnostics (Router page) so we can see why." });
-}
-
-function steer_apply(f) {
-	if (!have_usteer()) return { error: 'usteer is not installed', need: 'usteer' };
-	f ??= {};
-	return core.apply(['wireless', 'usteer', 'doorman'], ['wifi reload', USTEER_SVC], (c) => {
-		let m = filter(main_ifaces(c), (x) => x.enabled);
-		if (length(m) < 2) return { error: 'needs a WiFi network on two radios (2.4 and 5 GHz)' };
-		let base = m[0];
-		let ssid = f.ssid ?? base.ssid, key = f.key ?? base.key;
-		let enc = base.encryption == 'none' && f.key ? 'sae-mixed' : base.encryption;
-		if (!valid_ssid(ssid)) return { error: 'name must be 1-32 characters' };
-		if (enc != 'none' && !valid_key(key)) return { error: 'password must be 8-63 characters' };
-		// Old names, for turning it off again.
-		if (c.get('doorman', 'steer', 'on') != '1') {
-			c.set('doorman', 'steer', 'steer');
-			c.set('doorman', 'steer', 'prev', sprintf('%J', map(m, (x) => ({ id: x.id, ssid: x.ssid, key: x.key, encryption: x.encryption }))));
-		}
-		c.set('doorman', 'steer', 'on', '1');
-		for (let x in m) {
-			c.set('wireless', x.id, 'ssid', ssid);
-			c.set('wireless', x.id, 'encryption', enc);
-			if (enc != 'none') c.set('wireless', x.id, 'key', key);
-			c.set('wireless', x.id, 'ieee80211k', '1');
-			c.set('wireless', x.id, 'bss_transition', '1');
-		}
-		let u = null;
-		c.foreach('usteer', 'usteer', (s) => { u ??= s['.name']; });
-		if (!u) u = c.add('usteer', 'usteer');
-		c.set('usteer', u, 'network', 'lan');
-		c.set('usteer', u, 'ssid_list', [ssid]);
-		c.set('usteer', u, 'band_steering_interval', '60000');   // near: try 5 GHz every minute
-		c.set('usteer', u, 'band_steering_min_snr', '-60');      // "near" = stronger than -60 dBm
-		c.set('usteer', u, 'roam_scan_snr', '-75');              // far: ask the device to look around
-		c.set('usteer', u, 'roam_trigger_snr', '-80');           // very far: move it
-	});
 }
 
 function steer_disable() {
