@@ -47,7 +47,7 @@ object AccessPoint {
         dlg.show()
     }
 
-    private fun askAp(a: MainActivity) {
+    fun askAp(a: MainActivity) {
         val direct = a.api.direct
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(8), a.dp(20), 0) }
         val group = RadioGroup(a)
@@ -81,7 +81,7 @@ object AccessPoint {
             "Switch") { switchTo(a, JSONObject().put("mode", "ap").put("set", set), newIp, "Access point mode is on") }
     }
 
-    private fun toRouter(a: MainActivity) {
+    fun toRouter(a: MainActivity) {
         a.confirm("Back to router mode?",
             "The router gets back its own internet connection, address and DHCP settings from before. " +
                 "Move the main router's cable back if you need to. If the app can't reach the router within 90 seconds, nothing changes.",

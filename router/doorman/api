@@ -173,6 +173,8 @@ let routes = {
 	network_access:  ['POST', () => require('doorman.networks').set_access(body.name, body.set ?? {}, getenv('SERVER_ADDR'))],
 	network_add:     ['POST', () => require('doorman.networks').add(body.set ?? {}, getenv('SERVER_ADDR'))],
 	network_delete:  ['POST', () => require('doorman.networks').del(body.name, getenv('SERVER_ADDR'))],
+	internet:        ['GET',  () => require('doorman.internet').status()],
+	wan_set:         ['POST', () => require('doorman.internet').wan_set(body.set ?? {})],
 	mode:            ['GET',  () => require('doorman.mode').status()],
 	mode_set:        ['POST', () => body.mode == 'ap' ? require('doorman.mode').to_ap(body.set ?? {}) : require('doorman.mode').to_router()],
 	dhcp_server:     ['POST', () => require('doorman.mode').dhcp_server(!!body.on)],

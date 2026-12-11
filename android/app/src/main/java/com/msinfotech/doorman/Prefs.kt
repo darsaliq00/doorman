@@ -85,6 +85,11 @@ class Prefs(context: Context) {
         get() = p.getString("auth_key", "") ?: ""
         set(v) = p.edit().putString("auth_key", v.trim()).apply()
 
+    /** Offer Quick setup once, after the app set up a router. */
+    var quickSetupPending: Boolean
+        get() = p.getBoolean("quick_setup_pending", false)
+        set(v) = p.edit().putBoolean("quick_setup_pending", v).apply()
+
     var joined: Boolean
         get() = p.getBoolean("joined", false)
         set(v) = p.edit().putBoolean("joined", v).apply()

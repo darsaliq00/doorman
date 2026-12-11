@@ -271,6 +271,7 @@ class RouterSetupActivity : AppCompatActivity() {
                 else "Doorman is installed, but the app can't reach it at $url. Check that Tailscale is on in this phone with the same account as the router, then tap Set up again.")
         }
         prefs.currentId = id
+        prefs.quickSetupPending = true
         current?.let { it.text = "✓  " + it.text.removePrefix("•  ") }
         bar.visibility = View.GONE
         status.text = "Done. Doorman is set up on $name."

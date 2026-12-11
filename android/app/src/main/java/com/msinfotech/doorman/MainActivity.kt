@@ -188,6 +188,9 @@ class MainActivity : AppCompatActivity() {
                 role = try { api.get("whoami").optString("role", "owner").ifEmpty { "owner" } } catch (e: Exception) { role }
                 page.load()
                 page.error = null
+                // Right after the app set up a router: offer Quick setup once.
+                val pr = Prefs(this@MainActivity)
+                if (pr.quickSetupPending && role != "viewer") { pr.quickSetupPending = false; QuickSetup.start(this@MainActivity) }
             } catch (e: Exception) {
                 page.error = e.message ?: "unknown error"
             } finally {

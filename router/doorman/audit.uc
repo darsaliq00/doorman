@@ -45,6 +45,7 @@ const UNDOABLE = {
 	dhcp_server: [['dhcp'], ['/etc/init.d/odhcpd reload', '/etc/init.d/dnsmasq reload']],
 	network_access: [['firewall'], ['/etc/init.d/firewall reload']],
 	uplink_set: [['network', 'wireless', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', 'wifi reload']],
+	wan_set:    [['network'], ['/etc/init.d/network reload']],
 	network_add: [['network', 'dhcp', 'firewall', 'wireless', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']],
 	network_delete: [['network', 'dhcp', 'firewall', 'wireless', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']],
 };
@@ -149,6 +150,7 @@ function describe(a, b, q, res) {
 	case 'vlan_add': return sprintf('added VLAN %s', '' + (b.set?.vid ?? ''));
 	case 'vlan_edit': return 'changed the ports of a VLAN';
 	case 'vlan_delete': return 'deleted a VLAN';
+	case 'wan_set':     return sprintf('changed the internet connection to %s', { dhcp: 'automatic (DHCP)', pppoe: 'PPPoE', static: 'a fixed address' }[b.set?.proto] ?? '?');
 	case 'uplink_set':  return b.on ? sprintf('connected the router to WiFi network %s for internet', b.set?.ssid ?? '') : 'turned off internet over WiFi';
 	case 'network_access': return sprintf('changed what network %s can reach', b.name ?? '');
 	case 'network_add': return sprintf('added network %s', b.set?.name ?? '');

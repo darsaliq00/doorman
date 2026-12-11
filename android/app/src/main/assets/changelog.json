@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v3.5.0",
+"published_at": "2026-12-12",
+"body": "## Doorman 3.5.0\n\n**New**\n- **Router → Internet connection** (#11): one screen that shows how the router gets its internet and whether it's online, and lets you change it:\n  - **Cable from the modem or ISP:** automatic (DHCP), PPPoE (user name and password from the ISP) or a fixed address.\n  - **Cable to the main router:** access point mode.\n  - **Another WiFi network:** internet over WiFi.\n\n  If the app loses the router after a change, the router puts the old settings back by itself within 90 seconds.\n- **Quick setup** (#12): explains what Doorman does, then walks through the internet connection, the WiFi name and password, and approving your devices. It's offered once after the app sets up a router, and is always on the Router tab.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.5.0-r1.apk` (OpenWrt 25.x) or `doorman_3.5.0-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"
+},
+{
 "tag_name": "v3.4.8",
 "published_at": "2026-12-12",
 "body": "## Doorman 3.4.8\n\n**New**\n- Port forwarding: edit a rule (name, ports, device, protocol) instead of removing and adding it again (#15).\n- Data per device: `nlbwmon` is now installed with Doorman (not on small routers), and the Home tile offers to install it where it's missing. The numbers are kept in the router's memory, so its flash isn't worn out (#17).\n- USB (Router page, on routers with USB ports) (#17):\n  - Install USB drive support if the router can't read drives yet.\n  - Install file sharing (`ksmbd`) and share a drive with computers and phones at home.\n  - Install media for TVs (`minidlna`) and let smart TVs play a drive's videos, music and photos.\n  - Both are for the home network only.\n\n**Fixes**\n- README: the one-line installer now uses OpenWrt's built-in `uclient-fetch`, with `curl` and `wget` versions as alternatives (#14).\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.8-r1.apk` (OpenWrt 25.x) or `doorman_3.4.8-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"

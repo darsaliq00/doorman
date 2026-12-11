@@ -41,7 +41,7 @@ object WifiUplink {
             .setNegativeButton("Close", null).show()
     }
 
-    private fun scan(a: MainActivity) {
+    fun scan(a: MainActivity) {
         a.toast("Looking for WiFi networks…")
         a.act {
             val r = a.api.post("uplink_scan")
