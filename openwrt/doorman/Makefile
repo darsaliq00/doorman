@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doorman
-PKG_VERSION:=3.4.4
+PKG_VERSION:=3.4.5
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Mohammad Saliq (github.com/darsaliq00)
@@ -65,6 +65,7 @@ define Package/doorman/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/90-doorman.hotplug $(1)/etc/hotplug.d/iface/90-doorman
 	$(INSTALL_DIR) $(1)/usr/share/doorman
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/setup.sh $(1)/usr/share/doorman/setup.sh
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/ts-zone.sh $(1)/usr/share/doorman/ts-zone.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/uninstall.sh $(1)/usr/share/doorman/uninstall.sh
 	echo "$(PKG_VERSION)" > $(1)/usr/share/doorman/version
 	# Setup runs from uci-defaults: right away when the package is installed,

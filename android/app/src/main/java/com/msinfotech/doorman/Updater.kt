@@ -105,6 +105,50 @@ object Updater {
             .show()
     }
 
+    /** Router → Check for updates: asks GitHub and the router now and says what's out of date. */
+    fun checkNow(a: MainActivity) {
+        a.lifecycleScope.launch {
+            a.toast("Checking for updates…")
+            check(a, force = true)
+            val rel = latest
+            if (rel == null) { a.toast("Couldn't reach GitHub. Check the phone's internet."); return@launch }
+            val app = BuildConfig.SELF_UPDATE && appBehind(a)
+            val rt = routerBehind()
+            val lines = buildList {
+                add("Latest: Doorman ${rel.version}")
+                add("This phone: ${appVersion(a)}" + if (app) " (update available)" else "")
+                router?.optString("installed")?.takeIf { it.isNotEmpty() }?.let { add("Router: $it" + if (rt) " (update available)" else "") }
+            }.joinToString("\n")
+            val d = MaterialAlertDialogBuilder(a).setTitle(if (app || rt) "Update available" else "Up to date")
+                .setMessage(lines).setNegativeButton("Close", null)
+                .setNeutralButton("What's new") { _, _ -> notes(a, rel) }
+            when {
+                app -> d.setPositiveButton("Update app") { _, _ -> updateApp(a, rel) }
+                rt && a.role != "viewer" -> d.setPositiveButton("Update router") { _, _ -> updateRouter(a) }
+            }
+            dismissed = null
+            d.show()
+            a.redraw()
+        }
+    }
+
+    /** Router → Install router package from file: a doorman .apk/.ipk picked on the phone. */
+    fun installFromFile(a: MainActivity) {
+        a.onRestoreSource = { uri ->
+            val name = a.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "package"
+            val bytes = a.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes == null || bytes.size > 3_000_000) a.toast("That file can't be used (empty or over 3 MB).")
+            else a.confirm("Install $name on the router?",
+                "Use this to update Doorman by hand with a package from github.com/darsaliq00/doorman/releases: " +
+                "doorman-X.Y.Z-r1.apk for OpenWrt 25 and newer, doorman_X.Y.Z-r1_all.ipk for older versions.", "Install") {
+                PkgJob.run(a, "pkg_upload", listOf(name), "Installing $name", "Router updated",
+                    JSONObject().put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
+            }
+        }
+        a.openBackup.launch(arrayOf("application/octet-stream", "application/vnd.android.package-archive", "*/*"))
+    }
+
     fun updateRouter(a: MainActivity) {
         a.confirm("Update the router?", "The router downloads Doorman ${latest?.version ?: ""} from GitHub and installs it. " +
             "The app may lose the router for a few seconds while it restarts its service.", "Update") {

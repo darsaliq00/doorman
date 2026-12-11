@@ -182,6 +182,7 @@ let routes = {
 	vlan_delete:     ['POST', () => require('doorman.ifaces').vlan_del(body.id, getenv('SERVER_ADDR'))],
 	wifi_steer:      ['GET',  () => require('doorman.wifi').steer_status()],
 	wifi_steer_set:  ['POST', () => body.on ? require('doorman.wifi').steer_enable(body.set ?? {}) : require('doorman.wifi').steer_disable()],
+	pkg_upload:      ['POST', () => require('doorman.pkgs').upload(body.name, body.data)],
 	diagnostics:     ['POST', () => require('doorman.report').bundle()],
 	selfcheck:       ['GET',  () => require('doorman.report').last_selfcheck() ?? {}],
 	agent_version:   ['GET',  () => require('doorman.pkgs').self_version(q.fresh == '1')],

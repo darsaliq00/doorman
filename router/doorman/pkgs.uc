@@ -611,6 +611,22 @@ function enqueue(list) {
 	return { ok: true, started: !running, queued: running, action: list[0].action, name: join(' ', map(list, (x) => x.name)) };
 }
 
+// Install a Doorman router package sent from the app (a manual update with a
+// file downloaded on the phone). Only Doorman's own package files.
+function upload(name, data) {
+	let m = match('' + name, /^doorman[-_][0-9][0-9.]*-r[0-9]+(_all)?\.(apk|ipk)$/);
+	if (!m) return { error: 'pick a Doorman router package: doorman-X.Y.Z-r1.apk or doorman_X.Y.Z-r1_all.ipk' };
+	if ((m[2] == 'apk') != apk())
+		return { error: apk() ? 'this router needs the .apk package (OpenWrt 25 and newer)' : 'this router needs the .ipk package (OpenWrt 24.10 and older)' };
+	let bin = b64dec('' + (data ?? ''));
+	if (!bin || length(bin) < 1000) return { error: 'the file is empty or damaged' };
+	let f = '/tmp/' + name;
+	fs.writefile(f, bin);
+	let inst = apk() ? 'apk add --progress-fd 3 --allow-untrusted ' : 'opkg install --force-reinstall ';
+	return enqueue([{ action: 'update', name: 'doorman', file: f, size: length(bin),
+		sh: 'echo install > "$Q/$I.phase"\n' + inst + core.shq(f) + '\nrc=$?; rm -f ' + core.shq(f) + '; exit $rc\n' }]);
+}
+
 // Stop after the package being worked on now; the rest are skipped.
 function cancel() {
 	if (job().state != 'running') return { ok: true, nothing: true };
@@ -756,4 +772,4 @@ function self_version(fresh) {
 	return { installed: have, latest: to, update: !!(to && length(have) && newer(to, have)), size: latest?.size ?? 0 };
 }
 
-return { updates_allowed, set_updates_allowed, THIRD_PARTY, self_version, search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };
+return { upload, updates_allowed, set_updates_allowed, THIRD_PARTY, self_version, search, featured, installed, updates, details, job, start, cancel, is_protected, home, category, storage };

@@ -78,6 +78,23 @@ function selfcheck(fix) {
 		if (fw) push(fixed, 'restarted the firewall');
 	}
 	add('firewall', fw);
+
+	// Can fw4 build its rules? If not, the next firewall reload (e.g. after
+	// an update) leaves LAN devices without NAT. A second zone for
+	// tailscale0 is the case Doorman can cause and repair (ts-zone.sh).
+	let fw4_check = () => core.sh('fw4 check 2>&1 | grep -v "^\\[!\\] Automatically including"; echo "rc=$?"');
+	let out = fw4_check(), fw4_ok = !!match(out, /passes nftables check/);
+	if (!fw4_ok && fix && match(out, /tailscale/)) {
+		system('sh /usr/share/doorman/ts-zone.sh >/dev/null 2>&1');
+		out = fw4_check(); fw4_ok = !!match(out, /passes nftables check/);
+		if (fw4_ok) {
+			system('/etc/init.d/firewall reload >/dev/null 2>&1');
+			push(fixed, 'removed a second firewall zone for Tailscale that stopped the firewall from loading');
+		}
+	}
+	add('fw4_rules', fw4_ok, fw4_ok ? null : 'the firewall can\'t load its rules: ' +
+		trim(substr(replace(out, /rc=[0-9]+\s*$/, ''), 0, 300)));
+
 	let dev = require('doorman.devices');
 	let rules = system('nft list table inet doorman >/dev/null 2>&1') == 0;
 	if (!rules && fix) {
@@ -92,6 +109,18 @@ function selfcheck(fix) {
 	let approved = length(filter(list, (d) => d.state == 'approved'));
 	add('approved', !(core.settings().enforce && approved == 0 && length(list) > 0),
 		approved == 0 ? 'protection is on and no device is approved' : null);
+
+	// A DNS forwarder on this router (127.0.0.1#PORT) that nothing answers,
+	// e.g. left behind by a removed DNS proxy: devices' lookups stall on it.
+	// Not Doorman's, so it is reported, not removed.
+	let dead = [], cur = core.cursor();
+	cur.foreach('dhcp', 'dnsmasq', (s) => {
+		for (let srv in (type(s.server) == 'array' ? s.server : (s.server ? [s.server] : []))) {
+			let m = match(srv, /^(127\.0\.0\.1|::1)#([0-9]+)$/);
+			if (m && system(sprintf("netstat -lnu 2>/dev/null | grep -q ':%s '", m[2])) != 0) push(dead, srv);
+		}
+	});
+	add('dns_forwarder', !length(dead), length(dead) ? sprintf('DNS is sent to %s, but nothing answers there (remove it under Network > DHCP and DNS > Forwards)', join(', ', dead)) : null);
 
 	// DNS: only meaningful when the router itself is online.
 	if (!wan_ok()) add('dns', true, 'skipped: the router has no internet');

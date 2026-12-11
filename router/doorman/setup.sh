@@ -46,27 +46,8 @@ uci -q delete uhttpd.devguard
 uci commit uhttpd
 
 # --- Tailscale zone: only the API and LuCI are reachable from the tailnet --
-if [ -z "$(uci -q get firewall.tailscale)" ]; then
-	uci set firewall.tailscale=zone
-	uci set firewall.tailscale.name='tailscale'
-	uci add_list firewall.tailscale.device='tailscale0'
-	uci set firewall.tailscale.input='REJECT'
-	uci set firewall.tailscale.output='ACCEPT'
-	uci set firewall.tailscale.forward='REJECT'
-fi
-for rule in "doorman_api:8099:Allow-Doorman-API" "luci_ts:80:Allow-LuCI-Tailscale" "doorman_term:7682:Allow-Doorman-Terminal"; do
-	id="${rule%%:*}"; rest="${rule#*:}"; port="${rest%%:*}"; name="${rest#*:}"
-	if [ -z "$(uci -q get firewall.$id)" ]; then
-		uci set firewall.$id=rule
-		uci set firewall.$id.name="$name"
-		uci set firewall.$id.src='tailscale'
-		uci set firewall.$id.proto='tcp'
-		uci set firewall.$id.dest_port="$port"
-		uci set firewall.$id.target='ACCEPT'
-	fi
-done
-uci -q delete firewall.devguard_api
-uci commit firewall
+# Reuses a zone the router already has for tailscale0 (see ts-zone.sh).
+sh /usr/share/doorman/ts-zone.sh >/dev/null
 
 # --- Keep across firmware upgrades (manual installs only; a package keeps
 # its config file by itself and is reinstalled with the firmware) ---------

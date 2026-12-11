@@ -35,6 +35,7 @@ put doorman.init 0755 /etc/init.d/doorman
 put api 0755 /www-doorman/cgi-bin/api
 put 90-doorman.hotplug 0644 /etc/hotplug.d/iface/90-doorman
 put setup.sh 0755 /usr/share/doorman/setup.sh
+put ts-zone.sh 0755 /usr/share/doorman/ts-zone.sh
 put uninstall.sh 0755 /usr/share/doorman/uninstall.sh
 
 sh /usr/share/doorman/setup.sh

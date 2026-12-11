@@ -52,7 +52,7 @@ const UNDOABLE = {
 // Changes worth recording that can't be undone.
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
-	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh',
+	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set'];
 
 function keep() { return core.small() ? 100 : 500; }
@@ -169,6 +169,7 @@ function describe(a, b, q, res) {
 	case 'pkg_remove':  return 'removed package ' + (b.name ?? '');
 	case 'pkg_update':  return 'updated package ' + (b.name ?? '');
 	case 'pkg_refresh': return 'refreshed the package list';
+	case 'pkg_upload':  return sprintf('installed Doorman from the file %s', b.name ?? '');
 	case 'game_set':    return 'turned game mode ' + (b.on ? 'on' : 'off');
 	case 'game_auto':   return 'turned automatic game mode ' + (b.on ? 'on' : 'off');
 	case 'game_gamers': return 'changed the game mode devices';

@@ -341,10 +341,12 @@ fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }
 /** Runs a package job on the router (install or update, one or several packages) and shows its progress. */
 object PkgJob {
     /** Start a package job (outside the Store) and show its progress in a small dialog. */
-    fun run(a: MainActivity, action: String, names: List<String>, title: String, done: String) {
+    fun run(a: MainActivity, action: String, names: List<String>, title: String, done: String, extra: JSONObject? = null) {
         a.lifecycleScope.launch {
             try {
-                a.api.post(action, JSONObject().put("name", names.joinToString(" ")))
+                val body = JSONObject().put("name", names.joinToString(" "))
+                extra?.keys()?.forEach { body.put(it, extra.get(it)) }
+                a.api.post(action, body)
             } catch (e: Exception) { a.toast(e.message?.take(160) ?: "failed"); return@launch }
             PkgQueue.watch(a)
             kotlinx.coroutines.delay(700)
