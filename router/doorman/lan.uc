@@ -114,6 +114,16 @@ function forward_set(id, f) {
 	let c = core.cursor();
 	if (c.get('firewall', id) != 'redirect') return { error: 'not found' };
 	if ('enabled' in f) c.set('firewall', id, 'enabled', f.enabled ? '1' : '0');
+	// Edit: any of name, ports, device address, protocol.
+	if ('ext_port' in f || 'ip' in f || 'port' in f) {
+		let ext = f.ext_port ?? c.get('firewall', id, 'src_dport'), ip = f.ip ?? c.get('firewall', id, 'dest_ip');
+		if (!is_port(ext) || !is_ip(ip) || (f.port && !is_port(f.port))) return { error: 'bad port or address' };
+		c.set('firewall', id, 'src_dport', '' + ext);
+		c.set('firewall', id, 'dest_ip', ip);
+		c.set('firewall', id, 'dest_port', '' + (f.port || ext));
+	}
+	if ('proto' in f) c.set('firewall', id, 'proto', f.proto in ['tcp', 'udp', 'tcp udp'] ? f.proto : 'tcp udp');
+	if ('name' in f) c.set('firewall', id, 'name', substr(replace('' + f.name, /[^A-Za-z0-9 _-]/g, ''), 0, 40));
 	c.commit('firewall');
 	system('/etc/init.d/firewall reload >/dev/null 2>&1');
 	core.bump();

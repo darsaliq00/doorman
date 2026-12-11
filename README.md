@@ -132,6 +132,13 @@ password to a different machine at that address later.
 **One line** from the router's command line. On the router (SSH in, e.g. `ssh root@192.168.1.1`):
 
 ```sh
+uclient-fetch -qO- https://raw.githubusercontent.com/darsaliq00/doorman/main/install.sh | sh
+```
+
+If that one fails, use whichever download tool your router has; they do the same:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/darsaliq00/doorman/main/install.sh | sh
 wget -qO- https://raw.githubusercontent.com/darsaliq00/doorman/main/install.sh | sh
 ```
 

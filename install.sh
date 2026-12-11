@@ -1,7 +1,8 @@
 #!/bin/sh
 # Doorman one-line installer for OpenWrt. Run on the router:
 #
-#   wget -qO- https://raw.githubusercontent.com/darsaliq00/doorman/main/install.sh | sh
+#   uclient-fetch -qO- https://raw.githubusercontent.com/darsaliq00/doorman/main/install.sh | sh
+#   (or: curl -fsSL ... | sh, or wget -qO- ... | sh)
 #
 # Downloads the latest Doorman router package from GitHub releases
 # (.apk on OpenWrt 25.x, .ipk on 23.05 / 24.10), installs it, and tells you

@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v3.4.8",
+"published_at": "2026-12-12",
+"body": "## Doorman 3.4.8\n\n**New**\n- Port forwarding: edit a rule (name, ports, device, protocol) instead of removing and adding it again (#15).\n- Data per device: `nlbwmon` is now installed with Doorman (not on small routers), and the Home tile offers to install it where it's missing. The numbers are kept in the router's memory, so its flash isn't worn out (#17).\n- USB (Router page, on routers with USB ports) (#17):\n  - Install USB drive support if the router can't read drives yet.\n  - Install file sharing (`ksmbd`) and share a drive with computers and phones at home.\n  - Install media for TVs (`minidlna`) and let smart TVs play a drive's videos, music and photos.\n  - Both are for the home network only.\n\n**Fixes**\n- README: the one-line installer now uses OpenWrt's built-in `uclient-fetch`, with `curl` and `wget` versions as alternatives (#14).\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.8-r1.apk` (OpenWrt 25.x) or `doorman_3.4.8-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"
+},
+{
 "tag_name": "v3.4.7",
 "published_at": "2026-12-12",
 "body": "## Doorman 3.4.7\n\n**Fixes**\n- One WiFi name could take both radios down on some routers (seen on a Zyxel EX5601-T0 with OpenWrt 25.12.5): that router's hostapd build doesn't know the 802.11v option (`unknown configuration item 'bss_transition'`) and refused to start WiFi, but the check after the change only asked netifd, which still reported the radios as up, so nothing was undone.\n  - The check now asks hostapd itself whether each WiFi network is really on, so a failure is caught and fixed or undone within about 30 seconds.\n  - 802.11k/v is only turned on when the router's hostapd supports it; otherwise one name works without it.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.7-r1.apk` (OpenWrt 25.x) or `doorman_3.4.7-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"

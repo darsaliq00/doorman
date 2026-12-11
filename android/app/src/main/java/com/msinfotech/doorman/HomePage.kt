@@ -96,7 +96,14 @@ class HomePage(a: MainActivity) : Page(a) {
         root.tiles(listOf(
             Tile("${devs.count { it.online }}", "devices online of ${devs.size}") { a.openTab(R.id.tab_devices, R.id.chipOnline) },
             Tile("$waiting", "waiting for approval", if (waiting > 0) a.color(R.color.waiting) else null) { a.openTab(R.id.tab_devices, R.id.chipWaiting) },
-            Tile(today?.takeIf { it.optBoolean("available") }?.let { formatBytes(it.optLong("total")) } ?: "–", "data used today") { a.openTab(R.id.tab_devices, R.id.chipAll) },
+            if (today != null && !today!!.optBoolean("available") && a.role == "owner")
+                Tile("Off", "data per device: tap to turn on") {
+                    a.confirm("Count data per device?", "Installs nlbwmon on the router (about 100 KB). It counts each device's download " +
+                        "and upload, and keeps the numbers in the router's memory, so its flash isn't worn out (they start again after a reboot).", "Install") {
+                        PkgJob.run(a, "pkg_install", listOf("nlbwmon"), "Installing nlbwmon", "Data counting is on")
+                    }
+                }
+            else Tile(today?.takeIf { it.optBoolean("available") }?.let { formatBytes(it.optLong("total")) } ?: "–", "data used today") { a.openTab(R.id.tab_devices, R.id.chipAll) },
             Tile(if (hs == null || hs.optInt("minutes") == 0) "…" else if (hs.optBoolean("alerting")) "Drops" else if (bad > 0) "Mostly ok" else "Stable",
                 "connection, 24 h", if (hs?.optBoolean("alerting") == true) a.color(R.color.blocked) else null),
             Tile(if (!i.isNull("temperature")) "${i.optInt("temperature")}°C" else formatDuration(i.optLong("uptime")),

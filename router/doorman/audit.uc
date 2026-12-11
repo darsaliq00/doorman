@@ -52,7 +52,7 @@ const UNDOABLE = {
 // Changes worth recording that can't be undone.
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
-	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload',
+	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set'];
 
 function keep() { return core.small() ? 100 : 500; }
@@ -117,7 +117,8 @@ function describe(a, b, q, res) {
 	case 'fixed_add':   return sprintf('gave %s a fixed address %s', b.name ?? b.mac ?? 'a device', b.ip ?? '');
 	case 'fixed_del':   return 'removed a fixed address';
 	case 'forward_add': return sprintf('added port forward %s to %s:%s', b.ext_port ?? '', b.ip ?? '', b.port || b.ext_port || '');
-	case 'forward_set': return 'turned a port forward ' + on_off(!!b.enabled);
+	case 'forward_set': return ('enabled' in b) ? 'turned a port forward ' + on_off(!!b.enabled)
+		: sprintf('changed port forward %s to %s:%s', b.ext_port ?? '', b.ip ?? '', b.port || b.ext_port || '');
 	case 'forward_del': return 'removed a port forward';
 	case 'sqm_set':
 		if (b.enabled === false) return 'turned SQM off';
@@ -169,6 +170,8 @@ function describe(a, b, q, res) {
 	case 'pkg_remove':  return 'removed package ' + (b.name ?? '');
 	case 'pkg_update':  return 'updated package ' + (b.name ?? '');
 	case 'pkg_refresh': return 'refreshed the package list';
+	case 'usb_share':   return sprintf('turned file sharing %s for %s', b.on ? 'on' : 'off', b.path ?? '');
+	case 'usb_tv':      return sprintf('turned media for TVs %s for %s', b.on ? 'on' : 'off', b.path ?? '');
 	case 'pkg_upload':  return sprintf('installed Doorman from the file %s', b.name ?? '');
 	case 'game_set':    return 'turned game mode ' + (b.on ? 'on' : 'off');
 	case 'game_auto':   return 'turned automatic game mode ' + (b.on ? 'on' : 'off');

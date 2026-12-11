@@ -84,7 +84,15 @@ echo "Connect the app with:  doorman pair"
 # kmod-nft-bridge is optional in the package (snapshot firmware may lack it),
 # so apk would drop it as unneeded on updates: ask for it by name once the
 # package manager is free again. Then check devices still get online.
+# nlbwmon counts data per device (download/upload). Installed once by
+# default, not on small routers (RAM); if it's removed later, it stays removed.
+nlbw=0
+[ $small = 0 ] && [ "$(uci -q get doorman.main.nlbw_auto)" != 1 ] && nlbw=1 && uci set doorman.main.nlbw_auto=1 && uci commit doorman
 (sleep 30
  if [ -x /usr/bin/apk ]; then apk add kmod-nft-bridge; else opkg install kmod-nft-bridge; fi
+ if [ $nlbw = 1 ] && [ ! -x /usr/sbin/nlbw ]; then
+	if [ -x /usr/bin/apk ]; then apk add nlbwmon; else opkg update && opkg install nlbwmon; fi
+	/etc/init.d/nlbwmon enable; /etc/init.d/nlbwmon start
+ fi
  /usr/bin/doorman selfcheck --fix) >/dev/null 2>&1 </dev/null &
 exit 0

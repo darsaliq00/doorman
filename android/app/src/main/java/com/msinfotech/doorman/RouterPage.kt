@@ -15,11 +15,13 @@ class RouterPage(a: MainActivity) : Page(a) {
     private var firmware: JSONObject? = null
     private var bloat: JSONObject? = null
     private var adguard: JSONObject? = null
+    private var usb: JSONObject? = null
     private var bloatHistory: List<JSONObject> = emptyList()
 
     override suspend fun load() {
         lan = a.api.get("lan")
         leds = a.api.get("leds")
+        usb = try { a.api.get("usb").takeIf { !it.has("error") } } catch (e: Exception) { null }
         bloat = try { a.api.get("bloat") } catch (e: Exception) { null }
         bloatHistory = try { a.api.get("bloat_history").optJSONArray("tests")?.objects().orEmpty() } catch (e: Exception) { emptyList() }
         adguard = try { a.api.get("adguard").takeIf { !it.has("error") || it.has("installed") } } catch (e: Exception) { null }
@@ -83,8 +85,11 @@ class RouterPage(a: MainActivity) : Page(a) {
                     a.act("Saved") { a.api.post("forward_set", JSONObject().put("id", f.optString("id")).put("enabled", on)) }
                 }
             }
-            buttons("Add port forward" to { addForward() }, *(if (fw.isNotEmpty()) arrayOf<Pair<String, () -> Unit>>("Remove…" to { removeForward(fw) }) else arrayOf()))
+            buttons("Add port forward" to { addForward() }, *(if (fw.isNotEmpty()) arrayOf<Pair<String, () -> Unit>>(
+                "Edit…" to { pickForward(fw, "Edit which?") { editForward(it) } }, "Remove…" to { removeForward(fw) }) else arrayOf()))
         }
+
+        usbCard(root)
 
         // Lights
         root.sectionTitle("Lights")
@@ -477,6 +482,84 @@ class RouterPage(a: MainActivity) : Page(a) {
             val p = when (proto.lowercase()) { "tcp" -> "tcp"; "udp" -> "udp"; else -> "tcp udp" }
             a.act("Port forward added") {
                 a.api.post("forward_add", JSONObject().put("name", name).put("ext_port", ext).put("ip", ip).put("port", port).put("proto", p))
+            }
+        }
+    }
+
+    /** USB drives: share them on the home network (ksmbd) and to TVs (minidlna). */
+    private fun usbCard(root: LinearLayout) {
+        val u = usb ?: return
+        if (!u.optBoolean("ports")) return
+        val admin = a.role != "viewer"
+        val smb = u.optJSONObject("smb") ?: JSONObject()
+        val dlna = u.optJSONObject("dlna") ?: JSONObject()
+        val drives = u.optJSONArray("drives")?.objects().orEmpty()
+        val host = lan?.optString("ipaddr")?.ifEmpty { null } ?: "192.168.1.1"
+        root.sectionTitle("USB")
+        root.card {
+            if (drives.isEmpty()) {
+                if (!u.optBoolean("support")) {
+                    note("This router has USB, but can't read drives yet.")
+                    if (admin) buttons("Install USB drive support" to {
+                        a.confirm("Install USB drive support?", "Installs the drivers for USB drives (FAT, exFAT, NTFS, ext4) and turns on " +
+                            "automatic mounting. Then plug the drive in.", "Install") {
+                            PkgJob.run(a, "pkg_install", listOf("kmod-usb-storage", "block-mount", "kmod-fs-vfat", "kmod-fs-exfat", "kmod-fs-ntfs3", "kmod-fs-ext4"),
+                                "Installing USB drive support", "USB drive support installed")
+                        }
+                    })
+                } else note("Plug a USB drive into the router to share it with computers, phones and TVs at home.")
+            }
+            drives.forEach { d ->
+                val path = d.optString("path")
+                val size = if (d.has("size_kb") && !d.isNull("size_kb")) "${formatBytes(d.optLong("free_kb") * 1024)} free of ${formatBytes(d.optLong("size_kb") * 1024)}" else d.optString("fs")
+                row(path.substringAfterLast('/'), "$size · ${d.optString("fs")}${if (d.optBoolean("read_only")) " · read-only" else ""}")
+                if (smb.optBoolean("installed")) {
+                    val name = d.optString("share_name").ifEmpty { path.substringAfterLast('/') }
+                    if (admin) switchRow("File sharing", if (d.optBoolean("shared")) "Open \\\\${host}\\$name on a computer, or smb://${host}/$name"
+                        else "Share this drive with computers and phones at home", d.optBoolean("shared")) { on ->
+                        a.act(if (on) "Shared" else "Not shared") { a.api.post("usb_share", JSONObject().put("path", path).put("on", on)) }
+                    }
+                }
+                if (dlna.optBoolean("installed") && admin) switchRow("Media for TVs", if (d.optBoolean("tv")) "TVs find it as \"${dlna.optString("name")}\" (DLNA)"
+                    else "Let smart TVs play videos, music and photos from this drive", d.optBoolean("tv")) { on ->
+                    a.act(if (on) "On for TVs" else "Off for TVs") { a.api.post("usb_tv", JSONObject().put("path", path).put("on", on)) }
+                }
+            }
+            if (admin && u.optBoolean("support")) {
+                val missing = buildList {
+                    if (!smb.optBoolean("installed")) add("Install file sharing" to { installUsbApp("ksmbd-server", "file sharing (ksmbd)",
+                        "Lets computers and phones at home open the drive like a shared folder (Windows, Mac, Android, iPhone Files).") })
+                    if (!dlna.optBoolean("installed")) add("Install media for TVs" to { installUsbApp("minidlna", "media for TVs (minidlna)",
+                        "Lets smart TVs and media players find and play the drive's videos, music and photos (DLNA).") })
+                }
+                if (missing.isNotEmpty()) buttons(*missing.toTypedArray(), outlined = true)
+            }
+        }
+    }
+
+    private fun installUsbApp(pkg: String, what: String, why: String) {
+        a.confirm("Install $what?", "$why Only devices on your home network can reach it.", "Install") {
+            PkgJob.run(a, "pkg_install", listOf(pkg), "Installing $what", "Installed. Turn it on for a drive.")
+        }
+    }
+
+    private fun pickForward(fw: List<JSONObject>, title: String, then: (JSONObject) -> Unit) {
+        if (fw.size == 1) { then(fw[0]); return }
+        MaterialAlertDialogBuilder(a).setTitle(title)
+            .setItems(fw.map { "${it.optString("name")} (${it.optString("ext_port")})" }.toTypedArray()) { _, i -> then(fw[i]) }.show()
+    }
+
+    private fun editForward(f: JSONObject) {
+        val proto = when (f.optString("proto")) { "tcp" -> "tcp"; "udp" -> "udp"; else -> "both" }
+        val port = f.optString("port").takeIf { it != f.optString("ext_port") } ?: ""
+        a.formDialog("Edit port forward", listOf(
+            Triple("Name", f.optString("name"), TEXT), Triple("Port from the internet", f.optString("ext_port"), NUMBER),
+            Triple("To device address", f.optString("ip"), IP), Triple("Device port (empty = same)", port, NUMBER),
+            Triple("Protocol (tcp, udp or both)", proto, TEXT))) { (name, ext, ip, dport, pr) ->
+            val p = when (pr.lowercase()) { "tcp" -> "tcp"; "udp" -> "udp"; else -> "tcp udp" }
+            a.act("Port forward saved") {
+                a.api.post("forward_set", JSONObject().put("id", f.optString("id")).put("name", name).put("ext_port", ext)
+                    .put("ip", ip).put("port", dport).put("proto", p))
             }
         }
     }
