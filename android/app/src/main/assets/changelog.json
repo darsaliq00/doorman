@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v3.4.7",
+"published_at": "2026-12-12",
+"body": "## Doorman 3.4.7\n\n**Fixes**\n- One WiFi name could take both radios down on some routers (seen on a Zyxel EX5601-T0 with OpenWrt 25.12.5): that router's hostapd build doesn't know the 802.11v option (`unknown configuration item 'bss_transition'`) and refused to start WiFi, but the check after the change only asked netifd, which still reported the radios as up, so nothing was undone.\n  - The check now asks hostapd itself whether each WiFi network is really on, so a failure is caught and fixed or undone within about 30 seconds.\n  - 802.11k/v is only turned on when the router's hostapd supports it; otherwise one name works without it.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.7-r1.apk` (OpenWrt 25.x) or `doorman_3.4.7-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"
+},
+{
 "tag_name": "v3.4.6",
 "published_at": "2026-12-11",
 "body": "## Doorman 3.4.6\n\n**Fixes**\n- Router setup stopping at \"Checking the app can reach Doorman\" with \"connection was refused\": the router's Tailscale could sign in without putting its 100.x address on `tailscale0` (seen after a first login attempt failed), so the app's connection was rejected. Setup now checks for this and restarts Tailscale on the router once, which fixes it.\n- The router repairs the same problem by itself if it happens later (checked every 10 minutes and in the self-check), and tells the app.\n- Clearer setup error when the app still can't reach the router over Tailscale.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.6-r1.apk` (OpenWrt 25.x) or `doorman_3.4.6-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"

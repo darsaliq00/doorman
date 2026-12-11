@@ -272,12 +272,30 @@ function steer_status() {
 // Every radio that's switched on is up (WiFi came back after a change).
 function radios_up() {
 	let st = ubus_json('network.wireless', 'status') ?? {}, any = false;
+	let hostapd = system('ubus list hostapd >/dev/null 2>&1') == 0;
 	for (let r, v in st) {
 		if (v.disabled || v.config?.disabled) continue;
 		any = true;
 		if (!v.up) return false;
+		// netifd says "up" even when hostapd refused the config (e.g. an
+		// option this hostapd build doesn't know): then the AP has no
+		// hostapd object, or it isn't ENABLED. DFS = radar check, still fine.
+		if (!hostapd) continue;
+		for (let i in v.interfaces ?? []) {
+			if (i.config?.mode != 'ap' || i.config?.disabled) continue;
+			if (!i.ifname) return false;
+			let h = ubus_json('hostapd.' + i.ifname, 'get_status');
+			if (!(h?.status in ['ENABLED', 'DFS'])) return false;
+		}
 	}
 	return any;
+}
+
+// Does this hostapd build know 802.11v (bss_transition)? Builds without
+// WNM reject the option and then no WiFi comes up at all.
+function have_wnm() {
+	let bin = trim(core.sh('readlink -f /usr/sbin/hostapd 2>/dev/null'));
+	return !length(bin) || system(sprintf('grep -q bss_transition %s 2>/dev/null', core.shq(bin))) == 0;
 }
 function wait_radios_up(secs) {
 	for (let i = 0; i < secs / 2; i++) { if (radios_up()) return true; system('sleep 2'); }
@@ -301,12 +319,15 @@ function steer_apply(f) {
 			c.set('doorman', 'steer', 'prev', sprintf('%J', map(m, (x) => ({ id: x.id, ssid: x.ssid, key: x.key, encryption: x.encryption }))));
 		}
 		c.set('doorman', 'steer', 'on', '1');
+		let kv = have_wnm();
 		for (let x in m) {
 			c.set('wireless', x.id, 'ssid', ssid);
 			c.set('wireless', x.id, 'encryption', enc);
 			if (enc != 'none') c.set('wireless', x.id, 'key', key);
-			c.set('wireless', x.id, 'ieee80211k', '1');
-			c.set('wireless', x.id, 'bss_transition', '1');
+			if (kv) {
+				c.set('wireless', x.id, 'ieee80211k', '1');
+				c.set('wireless', x.id, 'bss_transition', '1');
+			}
 		}
 		let u = null;
 		c.foreach('usteer', 'usteer', (s) => { u ??= s['.name']; });
@@ -343,7 +364,11 @@ function steer_enable(f) {
 function steer_check() {
 	let done = (v) => { core.write_json(STEER_CHECK, { ...v, at: time() }); return v; };
 	system('sleep 3');
-	if (wait_radios_up(20)) { core.confirm(); return done({ state: 'ok', kv: true }); }
+	if (wait_radios_up(20)) {
+		core.confirm();
+		if (have_wnm()) return done({ state: 'ok', kv: true });
+		return done({ state: 'ok', kv: false, note: "This router's WiFi doesn't support 802.11k/v, so it was left off; one name works, with less steering." });
+	}
 	let c = core.cursor();
 	c.foreach('wireless', 'wifi-iface', (s) => {
 		c.delete('wireless', s['.name'], 'ieee80211k');
@@ -381,5 +406,5 @@ function steer_disable() {
 	});
 }
 
-return { radios, networks, set_network, set_radio, restart, guest_status, guest_setup, guest_enable, guest_timer,
+return { radios_up, have_wnm, radios, networks, set_network, set_radio, restart, guest_status, guest_setup, guest_enable, guest_timer,
 	steer_status, steer_enable, steer_disable, steer_check };
