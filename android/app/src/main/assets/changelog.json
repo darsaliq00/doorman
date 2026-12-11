@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v3.4.6",
+"published_at": "2026-12-11",
+"body": "## Doorman 3.4.6\n\n**Fixes**\n- Router setup stopping at \"Checking the app can reach Doorman\" with \"connection was refused\": the router's Tailscale could sign in without putting its 100.x address on `tailscale0` (seen after a first login attempt failed), so the app's connection was rejected. Setup now checks for this and restarts Tailscale on the router once, which fixes it.\n- The router repairs the same problem by itself if it happens later (checked every 10 minutes and in the self-check), and tells the app.\n- Clearer setup error when the app still can't reach the router over Tailscale.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.6-r1.apk` (OpenWrt 25.x) or `doorman_3.4.6-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"
+},
+{
 "tag_name": "v3.4.5",
 "published_at": "2026-12-11",
 "body": "## Doorman 3.4.5\n\n**Fixes**\n- Devices losing internet after updates (#9): when the router already had its own firewall zone for Tailscale, Doorman added a second one. fw4 then refused to load (\"redefinition of symbol 'tailscale_devices'\"), and the next firewall reload left LAN devices without NAT while the router itself stayed online. Doorman now reuses an existing Tailscale zone, and routers that already have the duplicate are repaired on update.\n\n**New**\n- Self-check after updates now also checks that the firewall can load its rules (and repairs the Tailscale case), and flags DNS forwarders on the router that nothing answers (for example one left behind by a removed DNS proxy).\n- Router check: a warning when flow offloading is on, since offloaded connections can skip Doorman's block, pause and data counting.\n- Router → Check for updates: checks GitHub right away and shows the app and router versions.\n- Router → Install router package from file (owner only): update Doorman by hand with a `.apk`/`.ipk` downloaded on the phone.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.4.5-r1.apk` (OpenWrt 25.x) or `doorman_3.4.5-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"

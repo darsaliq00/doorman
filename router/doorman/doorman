@@ -115,6 +115,8 @@ case 'tailscale-login': {
 			ts = ts_state();
 		}
 	}
+	// Signed in but tailscale0 has no address yet: restart Tailscale once.
+	if (ts.tailscale == 'running') require('doorman.report').ts_addr(true);
 	out(ts);
 	break;
 }

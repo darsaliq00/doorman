@@ -66,6 +66,21 @@ function bundle() {
 function dns_ok() { return system('nslookup -timeout=3 openwrt.org 127.0.0.1 >/dev/null 2>&1') == 0; }
 function wan_ok() { return system('ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1') == 0; }
 
+// Tailscale signed in, but tailscale0 without its 100.x address: traffic to
+// the router's Tailscale IP is then forwarded and rejected instead of
+// answered (seen after a failed first login). A restart re-applies it.
+// Returns null when Tailscale isn't running or has no IP yet.
+function ts_addr(fix) {
+	let ip = trim(core.sh('tailscale ip -4 2>/dev/null | head -1'));
+	if (!match(ip, /^100\./)) return null;
+	let has = () => system(sprintf("ip -4 addr show dev tailscale0 2>/dev/null | grep -q 'inet %s/'", ip)) == 0;
+	if (has()) return { ok: true, ip };
+	if (!fix) return { ok: false, ip };
+	system('/etc/init.d/tailscale restart >/dev/null 2>&1');
+	for (let i = 0; i < 20 && !has(); i++) system('sleep 1');
+	return { ok: has(), ip, fixed: has() };
+}
+
 function selfcheck(fix) {
 	let checks = [], fixed = [];
 	let add = (name, ok, note) => push(checks, { name, ok, note });
@@ -94,6 +109,12 @@ function selfcheck(fix) {
 	}
 	add('fw4_rules', fw4_ok, fw4_ok ? null : 'the firewall can\'t load its rules: ' +
 		trim(substr(replace(out, /rc=[0-9]+\s*$/, ''), 0, 300)));
+
+	let ts = ts_addr(fix);
+	if (ts) {
+		if (ts.fixed) push(fixed, 'restarted Tailscale: it was signed in but had no address, so the app could not reach the router');
+		add('tailscale', ts.ok, ts.ok ? null : sprintf('Tailscale is signed in as %s but that address is not on tailscale0', ts.ip));
+	}
 
 	let dev = require('doorman.devices');
 	let rules = system('nft list table inet doorman >/dev/null 2>&1') == 0;
@@ -161,4 +182,4 @@ function selfcheck(fix) {
 
 function last_selfcheck() { return core.read_json(SELFCHECK, null); }
 
-return { bundle, selfcheck, last_selfcheck };
+return { bundle, selfcheck, last_selfcheck, ts_addr };

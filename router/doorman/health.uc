@@ -67,6 +67,7 @@ function record(m) {
 }
 
 function run() {
+	let ts_n = 0;
 	while (true) {
 		// While the internet connection is down (or still coming up after a
 		// boot), pings can't answer: that's an outage, not packet loss, and
@@ -77,6 +78,12 @@ function run() {
 		let w2 = system_mod.wan_status();
 		if (!w2.up || (w2.uptime ?? 0) < 65) continue;   // the connection went down or restarted during the minute
 		record(m);
+		// Every 10 minutes: Tailscale signed in but without its address on
+		// tailscale0 cuts the app off; a restart puts it back.
+		if (++ts_n % 10 == 0) {
+			let t = require('doorman.report').ts_addr(true);
+			if (t?.fixed) core.event('selfcheck', { fixed: ['restarted Tailscale: it had no address, so the app could not reach the router'], failed: [] });
+		}
 		if (core.small()) system(sprintf('sleep %d', (SMALL_EVERY - 1) * 60));
 	}
 }

@@ -261,8 +261,15 @@ class RouterSetupActivity : AppCompatActivity() {
         var reached = false
         for (i in 0 until 10) {
             try { Api(this, id).list(); reached = true; break } catch (e: Exception) { note("not yet: ${e.message}"); delay(3000) }
+            // Refused over Tailscale: the router may be signed in without its
+            // address on tailscale0. Running the login check again repairs it.
+            if (i == 3 && !direct) { note("checking Tailscale on the router"); tsLogin(ssh) }
         }
-        if (!reached) { prefs.removeRouter(id); throw Exception("Doorman is installed, but the app can't reach it at $url yet.") }
+        if (!reached) {
+            prefs.removeRouter(id)
+            throw Exception(if (direct) "Doorman is installed, but the app can't reach it at $url yet."
+                else "Doorman is installed, but the app can't reach it at $url. Check that Tailscale is on in this phone with the same account as the router, then tap Set up again.")
+        }
         prefs.currentId = id
         current?.let { it.text = "✓  " + it.text.removePrefix("•  ") }
         bar.visibility = View.GONE
