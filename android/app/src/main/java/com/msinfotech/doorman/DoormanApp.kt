@@ -30,12 +30,13 @@ class DoormanApp : Application() {
 
             override fun onActivityStopped(activity: Activity) {
                 started = (started - 1).coerceAtLeast(0)
+                if (started == 0) AppLock.backgroundAt = android.os.SystemClock.elapsedRealtime()
                 if (started == 0) handler.postDelayed(idleStop, IDLE_MS)
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityResumed(activity: Activity) {}
-            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) { AppLock.resumed(activity) }
+            override fun onActivityPaused(activity: Activity) { AppLock.paused(activity) }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
         })

@@ -244,8 +244,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    /** Approve / Block from an alert while the app lock is on (Notify). */
+    private fun notificationAction() {
+        val act = intent.getStringExtra("act") ?: return
+        val mac = intent.getStringExtra("mac") ?: return
+        val rid = intent.getStringExtra("router") ?: Prefs(this).current?.id ?: return
+        intent.removeExtra("act")
+        lifecycleScope.launch {
+            try {
+                val api = Api(this@MainActivity, rid)
+                if (act == "approve") api.approve(mac) else api.block(mac)
+                Notify.cancel(this@MainActivity, rid, mac)
+                toast(if (act == "approve") "Device approved" else "Device blocked")
+            } catch (e: Exception) { toast("Failed: ${e.message?.take(120)}") }
+            refresh()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        notificationAction()
         val p = Prefs(this)
         if (p.configured) {
             GuardService.start(this)

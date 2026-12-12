@@ -51,7 +51,13 @@ object Notify {
             != PackageManager.PERMISSION_GRANTED
         ) return
         val id = notifId(routerId, d.mac)
-        fun action(act: String, code: Int) = PendingIntent.getBroadcast(
+        // With the app lock on, the buttons open the app, which asks first.
+        fun action(act: String, code: Int) = if (AppLock.on(context)) PendingIntent.getActivity(
+            context, id * 4 + code,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("act", act).putExtra("mac", d.mac).putExtra("router", routerId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        ) else PendingIntent.getBroadcast(
             context, id * 4 + code,
             Intent(context, ActionReceiver::class.java).putExtra("act", act).putExtra("mac", d.mac).putExtra("router", routerId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

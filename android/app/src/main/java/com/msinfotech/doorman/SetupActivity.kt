@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 class SetupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLock.guardScreen(this)
         setContentView(R.layout.activity_setup)
 
         val prefs = Prefs(this)

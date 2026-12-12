@@ -15,6 +15,11 @@ class ActionReceiver : BroadcastReceiver() {
         val mac = intent.getStringExtra("mac") ?: return
         val act = intent.getStringExtra("act") ?: return
         val router = intent.getStringExtra("router") ?: Prefs(context).current?.id ?: return
+        // Older alert, posted before the app lock was turned on: open the app instead.
+        if (AppLock.on(context)) {
+            Toast.makeText(context, "Doorman is locked: open the app to approve or block", Toast.LENGTH_LONG).show()
+            return
+        }
         val result = goAsync()
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {

@@ -57,6 +57,7 @@ class Api(private val context: Context, private val routerId: String? = null) {
     }
 
     suspend fun post(action: String, body: JSONObject = JSONObject()): JSONObject {
+        AppLock.check(context, action)
         val out = send("POST", url(action, ""), body.toString())
         val o = parse(out)
         if (o.has("error")) throw IllegalStateException(o.getString("error"))

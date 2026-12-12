@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v3.5.1",
+"published_at": "2026-12-12",
+"body": "## Doorman 3.5.1\n\n**New**\n- **App lock** (Router → App lock), with fingerprint or face, falling back to the phone's PIN, pattern or password. Choose one of two modes:\n  - **Lock the whole app:** Doorman asks when it opens and when it comes back after a minute in the background. The screen stays covered until then.\n  - **Ask only for approvals and changes:** the app opens freely, but approving or blocking a device, pausing, limits and every other router change ask first.\n- With the lock on:\n  - The Approve and Block buttons in alerts open the app and ask first.\n  - Widgets and the quick settings tile can't change anything while Doorman is locked.\n  - Turning the lock off or changing its mode needs your fingerprint too.\n  - Opening App settings or setting up a router asks first in the approvals-and-changes mode, since those show the router's access token.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.5.1-r1.apk` (OpenWrt 25.x) or `doorman_3.5.1-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app. No router changes in this version.\n"
+},
+{
 "tag_name": "v3.5.0",
 "published_at": "2026-12-12",
 "body": "## Doorman 3.5.0\n\n**New**\n- **Router → Internet connection** (#11): one screen that shows how the router gets its internet and whether it's online, and lets you change it:\n  - **Cable from the modem or ISP:** automatic (DHCP), PPPoE (user name and password from the ISP) or a fixed address.\n  - **Cable to the main router:** access point mode.\n  - **Another WiFi network:** internet over WiFi.\n\n  If the app loses the router after a change, the router puts the old settings back by itself within 90 seconds.\n- **Quick setup** (#12): explains what Doorman does, then walks through the internet connection, the WiFi name and password, and approving your devices. It's offered once after the app sets up a router, and is always on the Router tab.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-3.5.0-r1.apk` (OpenWrt 25.x) or `doorman_3.5.0-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n"

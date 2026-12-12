@@ -85,6 +85,11 @@ class Prefs(context: Context) {
         get() = p.getString("auth_key", "") ?: ""
         set(v) = p.edit().putString("auth_key", v.trim()).apply()
 
+    /** App lock: off, app (whole app) or actions (only changes). See AppLock. */
+    var lockMode: String
+        get() = p.getString("lock_mode", AppLock.OFF) ?: AppLock.OFF
+        set(v) = p.edit().putString("lock_mode", v).apply()
+
     /** Offer Quick setup once, after the app set up a router. */
     var quickSetupPending: Boolean
         get() = p.getBoolean("quick_setup_pending", false)

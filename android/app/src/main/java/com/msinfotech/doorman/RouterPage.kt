@@ -210,6 +210,8 @@ class RouterPage(a: MainActivity) : Page(a) {
             if (a.role != "viewer") row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
             }
+            row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On: fingerprint or face to open Doorman"
+                AppLock.ACTIONS -> "On: fingerprint or face before approvals and changes"; else -> "Off: anyone holding this phone can use Doorman" }) { AppLock.settings(a) }
             row("App settings", "This router's address and token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
             row("Support Doorman", "Free and open source. Donate by UPI or card (India) or Buy Me a Coffee") { Support.pick(a) }
             row("Check for updates", "App and router, from GitHub") { Updater.checkNow(a) }
