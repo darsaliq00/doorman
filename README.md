@@ -7,15 +7,17 @@ over your own tailnet; nothing is opened to the internet.
 
 ## Screenshots
 
-| Home | Devices | WiFi | Router |
+| Home | Devices | VPN for chosen devices | Device menu |
 |:-:|:-:|:-:|:-:|
-| <img src="docs/screenshots/01-home.jpeg" width="200"> | <img src="docs/screenshots/02-devices.jpeg" width="200"> | <img src="docs/screenshots/03-wifi.jpeg" width="200"> | <img src="docs/screenshots/04-router-lan.jpeg" width="200"> |
-| **Ports and lights** | **Backup and diagnostics** | **Lag under load (bufferbloat)** | **Ad blocking (AdGuard Home)** |
-| <img src="docs/screenshots/05-ports-lights.jpeg" width="200"> | <img src="docs/screenshots/06-backup-diagnostics.jpeg" width="200"> | <img src="docs/screenshots/07-bufferbloat.jpeg" width="200"> | <img src="docs/screenshots/08-adguard.jpeg" width="200"> |
-| **More** | **LuCI in the app** | **Terminal** | **Packages** |
-| <img src="docs/screenshots/09-more.jpeg" width="200"> | <img src="docs/screenshots/10-luci.jpeg" width="200"> | <img src="docs/screenshots/11-terminal.jpeg" width="200"> | <img src="docs/screenshots/12-packages.jpeg" width="200"> |
-| **Package updates** | **Package details** | | |
-| <img src="docs/screenshots/13-package-updates.jpeg" width="200"> | <img src="docs/screenshots/14-package-details.jpeg" width="200"> | | |
+| <img src="docs/screenshots/01-home.jpeg" width="200"> | <img src="docs/screenshots/02-devices.jpeg" width="200"> | <img src="docs/screenshots/03-vpn.jpeg" width="200"> | <img src="docs/screenshots/04-device-menu.jpeg" width="200"> |
+| **WiFi** | **Router** | **Backup and diagnostics** | **Lag under load (bufferbloat)** |
+| <img src="docs/screenshots/05-wifi.jpeg" width="200"> | <img src="docs/screenshots/06-router.jpeg" width="200"> | <img src="docs/screenshots/07-backup-diagnostics.jpeg" width="200"> | <img src="docs/screenshots/08-bufferbloat.jpeg" width="200"> |
+| **Ad blocking (AdGuard Home)** | **More** | **LuCI in the app** | **Terminal** |
+| <img src="docs/screenshots/09-adguard.jpeg" width="200"> | <img src="docs/screenshots/10-more.jpeg" width="200"> | <img src="docs/screenshots/11-luci.jpeg" width="200"> | <img src="docs/screenshots/12-terminal.jpeg" width="200"> |
+| **Store** | **Package updates** | **Package details** | **Dark mode** |
+| <img src="docs/screenshots/13-packages.jpeg" width="200"> | <img src="docs/screenshots/14-package-updates.jpeg" width="200"> | <img src="docs/screenshots/15-package-details.jpeg" width="200"> | <img src="docs/screenshots/16-dark.jpeg" width="200"> |
+
+The devices and numbers shown are examples.
 
 ## What it does
 
