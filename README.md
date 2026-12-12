@@ -336,6 +336,12 @@ Doorman is free and open source. If it saves you time, support development:
 
 India: UPI, cards and netbanking through Cashfree. Other countries: Buy Me a Coffee.
 
+### Thanks
+
+- **Ben**, supporter: suggested the fingerprint app lock and an easier-to-find
+  support link, and his diagnostics led to the fix for one WiFi name on routers
+  without 802.11v.
+
 ## License
 
 Copyright (C) 2026 Mohammad Saliq ([darsaliq00](https://github.com/darsaliq00)).
