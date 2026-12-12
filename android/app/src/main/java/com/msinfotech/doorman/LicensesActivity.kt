@@ -16,6 +16,7 @@ class LicensesActivity : AppCompatActivity() {
         Lib("Tailscale (tsnet)", "BSD-3-Clause", "https://github.com/tailscale/tailscale/blob/main/LICENSE"),
         Lib("ZXing & zxing-android-embedded", "Apache-2.0", "https://github.com/journeyapps/zxing-android-embedded/blob/master/COPYING"),
         Lib("AndroidX & Material Components", "Apache-2.0", "https://github.com/material-components/material-components-android/blob/master/LICENSE"),
+        Lib("Material Icons", "Apache-2.0", "https://github.com/google/material-design-icons/blob/master/LICENSE"),
         Lib("Kotlin & kotlinx.coroutines", "Apache-2.0", "https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt"),
         Lib("Device maker names (MAC prefixes)", "Wireshark manuf list (GPL-2.0)", "https://www.wireshark.org/"),
     )

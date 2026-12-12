@@ -54,7 +54,7 @@ object WifiUplink {
                     "${n.optString("ssid")}\n$band · ${n.optInt("signal")} dBm · $lock"
                 }
                 MaterialAlertDialogBuilder(a).setTitle("Join which network?")
-                    .setItems(labels.toTypedArray()) { _, i -> pick(a, nets[i]) }
+                    .setTiles(labels.toTypedArray()) { _, i -> pick(a, nets[i]) }
                     .setNegativeButton("Cancel", null).show()
             }
         }

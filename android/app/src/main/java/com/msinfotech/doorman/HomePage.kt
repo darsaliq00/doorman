@@ -58,15 +58,16 @@ class HomePage(a: MainActivity) : Page(a) {
         val lastPing = mins.lastOrNull()?.optJSONObject("net")?.optDouble("avg")
 
         // Status line: a blinking dot like the router's LED, then the essentials.
-        root.card(a.attrColor(com.google.android.material.R.attr.colorPrimaryContainer)) {
+        root.heroCard {
             val line = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(2))
             }
-            line.addView(context.statusDot(a.color(if (up) R.color.approved else R.color.blocked), blink = up, sizeDp = 12))
+            line.addView(context.statusDot(if (up) 0xFF6BF08E.toInt() else 0xFFFFB4AB.toInt(), blink = up, sizeDp = 12))
             line.addView(TextView(context).apply {
                 text = (if (up) "Online" else "Internet down") + (if (up && lastPing != null && lastPing > 0) " · %.0f ms".format(lastPing) else "")
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall)
+                setTextColor(android.graphics.Color.WHITE)
                 setPadding(a.dp(10), 0, 0, 0)
             })
             addView(line)
@@ -74,13 +75,14 @@ class HomePage(a: MainActivity) : Page(a) {
             speedText = TextView(context).apply {
                 text = "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}"
                 setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
+                setTextColor(android.graphics.Color.WHITE)
                 setPadding(a.dp(16), a.dp(2), a.dp(16), 0)
             }
             addView(speedText)
             note(listOfNotNull(
                 if (up) "${wan.optString("proto").uppercase()} ${wan.optString("ip")} · up ${formatDuration(wan.optLong("uptime"))}" else null,
                 i.optString("model").ifEmpty { null },
-            ).joinToString(" · "))
+            ).joinToString(" · ")).apply { setTextColor(android.graphics.Color.WHITE); alpha = 0.85f }
         }
 
         if (!i.isNull("pending_change")) root.card(a.color(R.color.waiting_bg)) {
@@ -130,6 +132,7 @@ class HomePage(a: MainActivity) : Page(a) {
         }
         GameMode.card(a, root, game, GameMode.lastPing)
         renderQuickActions(root)
+        Support.card(a, root)
     }
 
     private fun renderQuickActions(root: LinearLayout) {

@@ -199,7 +199,7 @@ class WifiPage(a: MainActivity) : Page(a) {
         val list = if (band == "5g") listOf("auto", "36", "40", "44", "48", "149", "153", "157", "161", "165")
                    else listOf("auto") + (1..13).map { "$it" }
         MaterialAlertDialogBuilder(a).setTitle("Channel")
-            .setItems(list.toTypedArray()) { _, i ->
+            .setTiles(list.toTypedArray()) { _, i ->
                 a.act("Channel changed") { a.api.change("radio_set", JSONObject().put("id", id).put("channel", list[i])) }
             }.show()
     }
@@ -208,7 +208,7 @@ class WifiPage(a: MainActivity) : Page(a) {
         val prefix = Regex("^[A-Z]+").find(htmode)?.value ?: "HT"
         val widths = if (band == "5g") listOf("20", "40", "80", "160") else listOf("20", "40")
         MaterialAlertDialogBuilder(a).setTitle("Channel width (MHz)")
-            .setItems(widths.map { "$it MHz" }.toTypedArray()) { _, i ->
+            .setTiles(widths.map { "$it MHz" }.toTypedArray()) { _, i ->
                 a.act("Width changed") { a.api.change("radio_set", JSONObject().put("id", id).put("htmode", prefix + widths[i])) }
             }.show()
     }

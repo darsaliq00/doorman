@@ -38,6 +38,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Interfaces", "Start, stop, edit or add network interfaces, bridges and ports") { Interfaces.open(a) }
             row("Networks", "Separate networks (IoT, cameras, guests) and what each can reach") { Networks.open(a) }
             row("Internet connection", "Cable from the modem (automatic, PPPoE, fixed), cable to a main router, or WiFi") { Internet.open(a) }
+            row("VPN", "Send chosen devices' internet through a WireGuard VPN") { Vpn.open(a) }
             row("Quick setup", "Internet, WiFi name and password, step by step") { QuickSetup.start(a) }
             if (a.role != "viewer") switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"
                     else "Off: another router gives devices their addresses", dhcp.optBoolean("enabled", true)) { on ->
@@ -421,9 +422,9 @@ class RouterPage(a: MainActivity) : Page(a) {
         states.forEach { (k, label) ->
             val row = box.row(label, "${dot[chosen[k]] ?: ""}  ${chosen[k]!!.replaceFirstChar { it.uppercase() }}")
             val sub = (row.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
-            row.setOnClickListener {
+            row.asTile().setOnClickListener {
                 MaterialAlertDialogBuilder(a).setTitle(label)
-                    .setItems(colors.map { "${dot[it] ?: ""}  ${it.replaceFirstChar { c -> c.uppercase() }}" }.toTypedArray()) { _, i ->
+                    .setTiles(colors.map { "${dot[it] ?: ""}  ${it.replaceFirstChar { c -> c.uppercase() }}" }.toTypedArray()) { _, i ->
                         chosen[k] = colors[i]
                         sub.text = "${dot[colors[i]] ?: ""}  ${colors[i].replaceFirstChar { c -> c.uppercase() }}"
                     }.show()
@@ -548,7 +549,7 @@ class RouterPage(a: MainActivity) : Page(a) {
     private fun pickForward(fw: List<JSONObject>, title: String, then: (JSONObject) -> Unit) {
         if (fw.size == 1) { then(fw[0]); return }
         MaterialAlertDialogBuilder(a).setTitle(title)
-            .setItems(fw.map { "${it.optString("name")} (${it.optString("ext_port")})" }.toTypedArray()) { _, i -> then(fw[i]) }.show()
+            .setTiles(fw.map { "${it.optString("name")} (${it.optString("ext_port")})" }.toTypedArray()) { _, i -> then(fw[i]) }.show()
     }
 
     private fun editForward(f: JSONObject) {
@@ -568,7 +569,7 @@ class RouterPage(a: MainActivity) : Page(a) {
 
     private fun removeForward(fw: List<JSONObject>) {
         MaterialAlertDialogBuilder(a).setTitle("Remove which?")
-            .setItems(fw.map { "${it.optString("name")} (${it.optString("ext_port")})" }.toTypedArray()) { _, i ->
+            .setTiles(fw.map { "${it.optString("name")} (${it.optString("ext_port")})" }.toTypedArray()) { _, i ->
                 a.act("Removed") { a.api.post("forward_del", JSONObject().put("id", fw[i].optString("id"))) }
             }.show()
     }

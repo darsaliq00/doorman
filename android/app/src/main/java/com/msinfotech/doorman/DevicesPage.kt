@@ -31,7 +31,11 @@ class DevicesPage(a: MainActivity) : Page(a) {
         limitUsed = try {
             a.api.get("limits").optJSONArray("limits")?.objects().orEmpty().associate { it.optString("mac") to it.optLong("used") }
         } catch (e: Exception) { emptyMap() }
+        if (filter == R.id.chipVpn) { vpns = Vpn.fetch(a); vpnLoaded = true }
     }
+
+    private var vpns: List<JSONObject>? = null
+    private var vpnLoaded = false
 
     private var limitUsed: Map<String, Long> = emptyMap()
 
@@ -44,7 +48,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     /** What the list shows apart from speeds: when it changes, the list is drawn again. */
     private fun shape(s: Snapshot?) = s?.devices.orEmpty().map {
-        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip)
+        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName)
     }.toString() + s?.enforce
 
     override suspend fun tick(): Boolean {
@@ -85,7 +89,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         val inf = LayoutInflater.from(a)
         val all = snap?.devices.orEmpty()
         root.addView(inf.inflate(R.layout.item_header, root, false).also { bindHeader(it, all) })
-        root.card {
+        if (filter != R.id.chipVpn) root.card {
             row("MAC filter", "Allowed ${all.count { it.state == "approved" }} · blocked ${all.count { it.state == "blocked" }} · add devices by MAC",
                 icon = R.drawable.ic_shield) { MacFilter.open(a) }
         }
@@ -94,8 +98,10 @@ class DevicesPage(a: MainActivity) : Page(a) {
             R.id.chipOnline -> all.filter { it.online }
             R.id.chipWaiting -> all.filter { it.state == "pending" }
             R.id.chipBlocked -> all.filter { it.state == "blocked" || it.pausedNow }
+            R.id.chipVpn -> all.filter { it.vpnName != null }
             else -> all
         }
+        if (filter == R.id.chipVpn) vpnCards(root, all)
         if (all.size > 5) searchBox(root)
         searchRows.clear()
         val order = compareBy<Device>({ !it.online }, { -(rates[it.mac]?.down ?: 0) }, { it.label.lowercase() })
@@ -116,8 +122,22 @@ class DevicesPage(a: MainActivity) : Page(a) {
         group("Paused", shown.filter { it.state == "approved" && it.pausedNow })
         group("Approved", shown.filter { it.state == "approved" && !it.pausedNow })
         group("Blocked", shown.filter { it.state == "blocked" })
-        if (snap != null && shown.isEmpty()) root.note("Nothing here.")
+        if (snap != null && shown.isEmpty()) root.note(if (filter == R.id.chipVpn) "No devices use a VPN." else "Nothing here.")
         applySearch()
+    }
+
+    /** The VPN filter: each VPN with its + button, above the devices that use one. */
+    private fun vpnCards(root: LinearLayout, all: List<Device>) {
+        val list = vpns
+        when {
+            !vpnLoaded -> root.card { row("Loading VPNs…") }
+            list == null -> root.card { row("Can't show the VPNs", "The router needs Doorman 3.6.0 or newer for this.") }
+            list.isEmpty() -> root.card {
+                row("No VPN yet", "Send chosen devices' internet through a WireGuard VPN.")
+                if (a.role != "viewer") buttons("＋  Add a VPN" to { Vpn.open(a) })
+            }
+            else -> list.forEach { Vpn.card(a, root, it, all) }
+        }
     }
 
     // --- Search: hides rows in place (no redraw, so the keyboard stays up) ---
@@ -177,6 +197,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             setOnCheckedStateChangeListener { _, ids ->
                 filter = ids.firstOrNull() ?: R.id.chipAll
                 a.redraw()
+                if (filter == R.id.chipVpn) a.refresh()
             }
         }
     }
@@ -194,6 +215,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<TextView>(R.id.mac).text = listOfNotNull(d.mac, vendor,
             if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB this month"
             else usage[d.mac]?.let { "${formatBytes(it.down + it.up)} used" },
+            d.vpnName?.let { "VPN: $it" },
             d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · ")
         v.findViewById<TextView>(R.id.state).apply {
             text = label
@@ -237,6 +259,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
                 add((if (d.dayMb > 0) "Daily limit: ${DataLimit.mbText(d.dayMb)} a day" else "Daily data limit…") to {
                     DataLimit.editDaily(a, d)
                 })
+                add("Internet through: ${d.vpnName ?: "normal"}…" to { Vpn.pickFor(a, d) })
             }
             add("Wake up (Wake-on-LAN)" to { a.act("Wake signal sent") { a.api.wake(d.mac) } })
             if (d.ip.isNotEmpty()) add("Always give it ${d.ip}" to {
@@ -247,7 +270,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         }
         MaterialAlertDialogBuilder(a)
             .setTitle(d.label)
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .setTiles(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
             .show()
     }
 

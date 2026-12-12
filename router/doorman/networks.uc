@@ -56,7 +56,7 @@ function list() {
 		let n = s['.name'];
 		if (n in NOT_NETWORKS) return;
 		let z = zone_of(c, n);
-		if (!z || z.name == wz) return;
+		if (!z || z.name == wz || z.name == 'dmvpn') return;
 		push(nets, { name: n, zone: z.name, z });
 	});
 	let names = map(nets, (x) => x.zone);
@@ -110,7 +110,11 @@ function set_forward(c, src, dest, on) {
 function apply_access(c, zone, a, others) {
 	let z = zone_by_name(c, zone);
 	if (!z) return { error: 'no such network' };
-	if ('internet' in a) set_forward(c, zone, wan_zone(c), !!a.internet);
+	if ('internet' in a) {
+		set_forward(c, zone, wan_zone(c), !!a.internet);
+		// Its devices may use a VPN profile too (vpn.uc).
+		if (!a.internet || zone_by_name(c, 'dmvpn')) set_forward(c, zone, 'dmvpn', !!a.internet);
+	}
 	if ('reach' in a) for (let o in others) if (o != zone) set_forward(c, zone, o, o in a.reach);
 	if ('router' in a) {
 		c.set('firewall', z['.name'], 'input', a.router ? 'ACCEPT' : 'REJECT');

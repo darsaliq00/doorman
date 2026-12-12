@@ -90,7 +90,7 @@ object MacFilter {
             })
         }
         MaterialAlertDialogBuilder(a).setTitle("$name\n$mac")
-            .setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
+            .setTiles(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
             .show()
     }
 

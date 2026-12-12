@@ -56,6 +56,7 @@ function all() {
 			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
 			limit: +(s.limit_mb ?? 0) > 0 ? { mb: +s.limit_mb, action: s.limit_action ?? 'alert' } : null,
 			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
+			vpn: s.vpn ?? null,
 		});
 	});
 	return out;
@@ -79,6 +80,30 @@ function in_window(sch) {
 
 function paused_now() {
 	return map(filter(all(), (d) => d.paused || in_window(d.schedule)), (d) => d.mac);
+}
+
+// Devices that use a VPN profile (vpn.uc): their packets get the profile's
+// mark, which the routing rules send through the VPN, and their DNS goes to
+// the VPN's DNS server, whichever one the device asks.
+function vpn_rules(devs, uniq) {
+	let vpn = require('doorman.vpn'), sets = '', marks = '', dns = '', dns6 = '';
+	for (let v in vpn.active(core.cursor())) {
+		let macs = uniq(map(filter(devs, (d) => d.vpn == v.id), (d) => d.mac));
+		if (!length(macs)) continue;
+		sets += sprintf('\tset %s { type ether_addr; elements = { %s } }\n', v.id, join(', ', macs));
+		marks += sprintf('\t\tether saddr @%s meta mark set meta mark & 0x%08x | 0x%08x\n', v.id, 0xffffffff ^ vpn.MASK, v.mark);
+		if (!v.dns) continue;
+		dns += sprintf('\t\tether saddr @%s meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to %s\n', v.id, v.dns);
+		dns6 += sprintf('\t\tether saddr @%s meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 reject\n', v.id);
+	}
+	if (!length(sets)) return '';
+	// Answers to connections that came in from outside (port forwards,
+	// Tailscale) go back the way they came, not through the VPN.
+	let out = sets + '\tchain vpn_mark {\n\t\ttype filter hook prerouting priority mangle + 5; policy accept;\n' +
+		'\t\tct direction reply return\n\t\tip daddr 100.64.0.0/10 return\n' + marks + '\t}\n';
+	if (length(dns)) out += '\tchain vpn_dns {\n\t\ttype nat hook prerouting priority dstnat - 5; policy accept;\n' + dns + '\t}\n' +
+		'\tchain vpn_dns6 {\n\t\ttype filter hook input priority filter - 5; policy accept;\n' + dns6 + '\t}\n';
+	return out;
 }
 
 // Rebuild both nft tables from the config.
@@ -118,7 +143,7 @@ table inet doorman {
 		iifname "${lan}" update @up4 { ip saddr }
 		oifname "${lan}" update @down4 { ip daddr }
 	}
-}
+${vpn_rules(devs, uniq)}}
 `;
 	let br = `
 table bridge doorman {
@@ -250,13 +275,14 @@ function scan() {
 
 function list() {
 	let s = load_seen(), t = core.now(), out = [];
-	let pz = paused_now();
+	let pz = paused_now(), vpns = require('doorman.vpn').names(core.cursor());
 	for (let d in all()) {
 		let v = s[d.mac] ?? {};
 		d.ip = v.ip ?? '';
 		d.last_seen = v.last ?? 0;
 		d.online = v.last ? (t - v.last) < 90 : false;
 		d.paused_now = d.mac in pz;
+		d.vpn_name = d.vpn ? (vpns[d.vpn] ?? null) : null;
 		if (!d.hostname && v.host) d.hostname = v.host;
 		push(out, d);
 	}
@@ -400,9 +426,21 @@ function set_fields(mac, f) {
 			c.delete('doorman', sid(mac), 'limit_action');
 		}
 	}
+	// A VPN profile's id, or null for the normal internet.
+	if ('vpn' in f) {
+		if (f.vpn && !require('doorman.vpn').exists(c, f.vpn)) return { error: 'no such VPN profile' };
+		if (f.vpn) c.set('doorman', sid(mac), 'vpn', f.vpn);
+		else c.delete('doorman', sid(mac), 'vpn');
+	}
 	c.commit('doorman');
 	core.bump();
-	apply_rules();
+	if (!apply_rules() && 'vpn' in f) return { error: 'the firewall didn\'t take the change: ' + (rules_error() ?? 'unknown error') };
+	// Open connections keep their old way out: close them, so the device
+	// opens new ones through the VPN (or without it).
+	if ('vpn' in f) {
+		let ip = load_seen()[mac]?.ip ?? '';
+		if (match(ip, /^[0-9.]+$/)) system('conntrack -D -s ' + ip + ' >/dev/null 2>&1');
+	}
 	return { ok: true };
 }
 

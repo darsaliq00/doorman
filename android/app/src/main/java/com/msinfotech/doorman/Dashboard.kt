@@ -38,18 +38,19 @@ fun LinearLayout.tiles(tiles: List<Tile>, cols: Int = 3) {
     tiles.chunked(cols).forEach { rowTiles ->
         val row = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(c.dp(12), 0, c.dp(12), 0)
+            setPadding(0, 0, 0, 0)
         }
         rowTiles.forEach { t ->
             val card = MaterialCardView(c).apply {
-                radius = c.dp(14).toFloat(); strokeWidth = 0; cardElevation = 0f
+                radius = c.dp(20).toFloat(); strokeWidth = 0; cardElevation = 0f
                 setCardBackgroundColor(c.attrColor(com.google.android.material.R.attr.colorSurfaceContainer))
                 isClickable = t.onClick != null
                 t.onClick?.let { f -> setOnClickListener { f() } }
             }
             val box = LinearLayout(c).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(c.dp(12), c.dp(10), c.dp(12), c.dp(10))
+                setPadding(c.dp(14), c.dp(14), c.dp(12), c.dp(14))
+                minimumHeight = c.dp(92)
             }
             box.addView(TextView(c).apply {
                 text = t.value; maxLines = 1

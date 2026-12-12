@@ -25,6 +25,9 @@ over your own tailnet; nothing is opened to the internet.
 - **Pause** a device's internet with one tap, or give it a **bedtime
   schedule** (e.g. off 23:00–07:00 on school nights).
 - **Live speed** per device and **data used**.
+- **VPN per device**: send chosen devices' internet through a WireGuard VPN
+  (from your provider's config), with a kill switch; the others keep the
+  normal internet.
 - **Wake-on-LAN** for PCs, **fixed addresses**, the **device maker**
   (from the MAC address), rename, forget.
 

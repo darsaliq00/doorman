@@ -12,4 +12,22 @@
     <color name="blocked_bg">#FFDAD6</color>
     <color name="online">#2E9E44</color>
     <color name="offline">#9AA0A6</color>
+
+    <color name="on_brand">#FFFFFF</color>
+    <color name="page">#F2F5FB</color>
+    <color name="tile">#FFFFFF</color>
+    <color name="dialog">#EEF2FA</color>
+    <color name="ink">#141A24</color>
+    <color name="ink_soft">#586274</color>
+    <color name="line">#D3DAE6</color>
+    <color name="soft">#DCE7FB</color>
+    <color name="on_soft">#0F3F86</color>
+    <color name="hero_from">#2F80F5</color>
+    <color name="hero_to">#1650B8</color>
+    <color name="i_blue">#1E6FD9</color>
+    <color name="i_teal">#00838F</color>
+    <color name="i_violet">#6A48D7</color>
+    <color name="i_orange">#C2600A</color>
+    <color name="i_green">#2E7D32</color>
+    <color name="i_red">#C62828</color>
 </resources>

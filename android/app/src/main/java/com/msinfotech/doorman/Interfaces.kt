@@ -94,7 +94,7 @@ object Interfaces {
             })
         }
         MaterialAlertDialogBuilder(a).setTitle(name + if (current) " (the app uses this one)" else "")
-            .setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
+            .setTiles(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
             .show()
     }
 
@@ -188,7 +188,7 @@ object Interfaces {
             if (bridge && c != null) add("Bridge ports" to { ports(a, name, d, all) })
         }
         MaterialAlertDialogBuilder(a).setTitle(name)
-            .setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
+            .setTiles(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
             .show()
     }
 
@@ -252,7 +252,7 @@ object Interfaces {
             })
         }
         MaterialAlertDialogBuilder(a).setTitle(title)
-            .setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
+            .setTiles(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }
             .show()
     }
 
@@ -266,7 +266,7 @@ object Interfaces {
         members.forEach { p ->
             val row = box.row(p, modes[state[p]!!])
             val sub = (row.getChildAt(0) as LinearLayout).getChildAt(1) as android.widget.TextView
-            row.setOnClickListener { state[p] = (state[p]!! + 1) % 3; sub.text = modes[state[p]!!] }
+            row.asTile().setOnClickListener { state[p] = (state[p]!! + 1) % 3; sub.text = modes[state[p]!!] }
         }
         MaterialAlertDialogBuilder(a).setTitle(title)
             .setView(ScrollView(a).apply { addView(box) })
@@ -280,7 +280,7 @@ object Interfaces {
         val ports = v.optJSONArray("ports")?.strings().orEmpty()
         val kinds = bridges.map { "On ${it.optString("name")} (split its ports)" } + "Tagged on one port"
         MaterialAlertDialogBuilder(a).setTitle("Add VLAN")
-            .setItems(kinds.toTypedArray()) { _, n ->
+            .setTiles(kinds.toTypedArray()) { _, n ->
                 if (n < bridges.size) {
                     val b = bridges[n]
                     vlanForm(a, r, "VLAN on ${b.optString("name")}", dhcpDefault = false) { vid, iface, set ->
@@ -289,7 +289,7 @@ object Interfaces {
                         }
                     }
                 } else MaterialAlertDialogBuilder(a).setTitle("Which port?")
-                    .setItems(ports.toTypedArray()) { _, k ->
+                    .setTiles(ports.toTypedArray()) { _, k ->
                         vlanForm(a, r, "Tagged VLAN on ${ports[k]}", dhcpDefault = true) { vid, iface, set ->
                             send(a, JSONObject().put("kind", "tagged").put("port", ports[k]).put("vid", vid), iface, set)
                         }

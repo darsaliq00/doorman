@@ -27,6 +27,9 @@ data class Device(
     val limitAction: String = "alert",
     val dayMb: Long = 0,
     val dayAction: String = "alert",
+    /** The VPN profile its internet goes through, or null for the normal internet. */
+    val vpn: String? = null,
+    val vpnName: String? = null,
 ) {
     val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
 }
@@ -158,6 +161,8 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 limitAction = d.optJSONObject("limit")?.optString("action", "alert") ?: "alert",
                 dayMb = d.optJSONObject("day_limit")?.optLong("mb") ?: 0,
                 dayAction = d.optJSONObject("day_limit")?.optString("action", "alert") ?: "alert",
+                vpn = if (d.isNull("vpn")) null else d.optString("vpn"),
+                vpnName = if (d.isNull("vpn_name")) null else d.optString("vpn_name"),
             )
         }
         return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices)

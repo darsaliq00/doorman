@@ -218,7 +218,7 @@ object Schedules {
     private fun add(a: MainActivity, actions: JSONObject) {
         val keys = actions.keys().asSequence().toList()
         MaterialAlertDialogBuilder(a).setTitle("What should happen?")
-            .setItems(keys.map { actions.optString(it) }.toTypedArray()) { _, i ->
+            .setTiles(keys.map { actions.optString(it) }.toTypedArray()) { _, i ->
                 val action = keys[i]
                 MaterialTimePicker.Builder().setTimeFormat(TimeFormat.CLOCK_24H).setHour(4).setMinute(0)
                     .setTitleText("At what time?").build().apply {

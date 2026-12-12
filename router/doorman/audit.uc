@@ -46,6 +46,9 @@ const UNDOABLE = {
 	network_access: [['firewall'], ['/etc/init.d/firewall reload']],
 	uplink_set: [['network', 'wireless', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', 'wifi reload']],
 	wan_set:    [['network'], ['/etc/init.d/network reload']],
+	vpn_add: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
+	vpn_set: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
+	vpn_delete: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
 	network_add: [['network', 'dhcp', 'firewall', 'wireless', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']],
 	network_delete: [['network', 'dhcp', 'firewall', 'wireless', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']],
 };
@@ -100,6 +103,7 @@ function describe(a, b, q, res) {
 		if (b.paused === false) return 'resumed ' + device_name(mac);
 		if ('schedule' in b) return (b.schedule ? 'set a schedule for ' : 'removed the schedule of ') + device_name(mac);
 		if ('name' in b) return sprintf('renamed %s to "%s"', device_name(mac, true), b.name);
+		if ('vpn' in b) return sprintf(b.vpn ? 'sent %s through a VPN' : 'took %s off the VPN', device_name(mac));
 		return 'changed ' + device_name(mac);
 	case 'enforce':     return 'turned protection ' + on_off((q.on ?? ('' + b.on)) in ['1', 'true']);
 	case 'wifi_set': {
@@ -151,6 +155,10 @@ function describe(a, b, q, res) {
 	case 'vlan_edit': return 'changed the ports of a VLAN';
 	case 'vlan_delete': return 'deleted a VLAN';
 	case 'wan_set':     return sprintf('changed the internet connection to %s', { dhcp: 'automatic (DHCP)', pppoe: 'PPPoE', static: 'a fixed address' }[b.set?.proto] ?? '?');
+	case 'vpn_add':     return sprintf('added VPN %s', b.set?.name ?? '');
+	case 'vpn_set':     return ('on' in (b.set ?? {})) ? 'turned a VPN ' + on_off(!!b.set.on)
+		: ('kill_switch' in (b.set ?? {})) ? 'turned a VPN\'s kill switch ' + on_off(!!b.set.kill_switch) : 'renamed a VPN';
+	case 'vpn_delete':  return 'removed a VPN';
 	case 'uplink_set':  return b.on ? sprintf('connected the router to WiFi network %s for internet', b.set?.ssid ?? '') : 'turned off internet over WiFi';
 	case 'network_access': return sprintf('changed what network %s can reach', b.name ?? '');
 	case 'network_add': return sprintf('added network %s', b.set?.name ?? '');

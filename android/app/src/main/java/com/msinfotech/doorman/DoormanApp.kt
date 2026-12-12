@@ -2,9 +2,11 @@ package com.msinfotech.doorman
 
 import android.app.Activity
 import android.app.Application
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.core.view.WindowCompat
 
 /**
  * Knows whether any Doorman screen is open. With background alerts off,
@@ -35,7 +37,12 @@ class DoormanApp : Application() {
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityResumed(activity: Activity) { AppLock.resumed(activity) }
+            override fun onActivityResumed(activity: Activity) {
+                // Dark clock and icons in the status bar on a light screen, and the other way round.
+                val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars = !night
+                AppLock.resumed(activity)
+            }
             override fun onActivityPaused(activity: Activity) { AppLock.paused(activity) }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}

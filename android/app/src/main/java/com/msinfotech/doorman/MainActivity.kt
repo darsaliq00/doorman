@@ -15,6 +15,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.journeyapps.barcodescanner.ScanContract
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -42,6 +43,10 @@ class MainActivity : AppCompatActivity() {
     val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { onRestoreSource?.invoke(it) }
     }
+
+    // QR scanner (a WireGuard config, see Vpn).
+    var onScan: ((String) -> Unit)? = null
+    val scanQr = registerForActivityResult(ScanContract()) { r -> r.contents?.let { onScan?.invoke(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

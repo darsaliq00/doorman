@@ -78,7 +78,7 @@ object Networks {
             })
         }
         MaterialAlertDialogBuilder(a).setTitle(name)
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+            .setTiles(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
     }
 
     private fun access(a: MainActivity, n: JSONObject, nets: List<JSONObject>) {

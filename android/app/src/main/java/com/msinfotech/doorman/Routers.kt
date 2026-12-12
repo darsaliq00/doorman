@@ -9,11 +9,11 @@ object Routers {
         val p = Prefs(a)
         val list = p.routers
         val cur = p.current?.id
-        val items = list.map { (if (it.id == cur) "✓  " else "     ") + it.name } +
+        val items = list.map { it.name + (if (it.id == cur) "\n✓  This is the one you see now" else "") } +
             listOf("＋  Add a router", "✎  Rename this router", "✕  Remove this router")
         MaterialAlertDialogBuilder(a)
             .setTitle("Routers")
-            .setItems(items.toTypedArray()) { _, i ->
+            .setTiles(items.toTypedArray()) { _, i ->
                 when {
                     i < list.size -> if (list[i].id != cur) { p.currentId = list[i].id; a.switchRouter() }
                     i == list.size -> a.startActivity(Intent(a, SetupActivity::class.java).putExtra(SetupActivity.ADD, true))
