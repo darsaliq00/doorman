@@ -1,6 +1,7 @@
 // Doorman LAN: router address, DHCP range, fixed addresses, port forwarding.
 'use strict';
 
+let fs = require('fs');
 let core = require('doorman.core');
 
 function is_ip(x) {
@@ -65,29 +66,87 @@ function set(f) {
 	});
 }
 
+// The MACs of a fixed address entry (option or list, any letter case).
+function host_macs(s) {
+	let out = [];
+	for (let x in (type(s.mac) == 'array' ? s.mac : [s.mac ?? '']))
+		for (let m in split(trim(lc('' + x)), /[ ,]+/)) if (length(m)) push(out, m);
+	return out;
+}
+
+// Two entries with the same address stop dnsmasq from starting, which leaves
+// every device without an address and DNS. Would the config just written load?
+function dnsmasq_problem() {
+	for (let f in fs.glob('/var/etc/dnsmasq.conf.*')) {
+		let out = core.sh('dnsmasq --test -C ' + core.shq(f) + ' 2>&1; echo "rc=$?"');
+		if (!match(out, /rc=0\s*$/)) return trim(replace(out, /rc=[0-9]+\s*$/, ''));
+	}
+	return null;
+}
+
+// Write the DHCP changes of cursor c; put the old file back if dnsmasq
+// refuses the result.
+function commit_dhcp(c) {
+	let was_ok = !dnsmasq_problem();
+	let old = fs.readfile('/etc/config/dhcp');
+	c.commit('dhcp');
+	system('/etc/init.d/dnsmasq reload >/dev/null 2>&1');
+	let bad = was_ok ? dnsmasq_problem() : null;
+	if (bad && old != null) {
+		fs.writefile('/etc/config/dhcp', old);
+		system('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
+		return { error: 'the router\'s DHCP server refused this, so it was undone: ' + substr(bad, 0, 160) };
+	}
+	core.bump();
+	return { ok: true };
+}
+
 function fixed_add(f) {
 	let mac = lc(trim('' + (f.mac ?? '')));
 	if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) || !is_ip(f.ip)) return { error: 'bad mac or address' };
 	let c = core.cursor();
-	let id = 'fix_' + replace(mac, /:/g, '');
-	c.set('dhcp', id, 'host');
-	c.set('dhcp', id, 'mac', mac);
+	let own = [], taken = null;
+	c.foreach('dhcp', 'host', (s) => {
+		if (mac in host_macs(s)) push(own, s);
+		else if (s.ip == f.ip) taken = s;
+	});
+	if (taken) return { error: sprintf('%s is already the fixed address of %s', f.ip, taken.name || join(' ', host_macs(taken)) || 'another device') };
+	// A device that already has an entry (made here or in LuCI) keeps it.
+	let new_id = 'fix_' + replace(mac, /:/g, '');
+	let use = filter(own, (s) => s.ip == f.ip)[0] ?? filter(own, (s) => s['.name'] != new_id)[0] ?? own[0];
+	let id = use?.['.name'] ?? new_id;
+	if (!use) {
+		c.set('dhcp', id, 'host');
+		c.set('dhcp', id, 'mac', mac);
+	}
 	c.set('dhcp', id, 'ip', f.ip);
-	if (f.name) c.set('dhcp', id, 'name', replace('' + f.name, /[^A-Za-z0-9-]/g, '-'));
+	if (f.name && !use?.name) c.set('dhcp', id, 'name', replace('' + f.name, /[^A-Za-z0-9-]/g, '-'));
+	if (id != new_id && c.get('dhcp', new_id) == 'host') c.delete('dhcp', new_id);
+	return commit_dhcp(c);
+}
+
+// Versions before 3.7 could add a second entry for an address that already
+// had one. Remove such extra entries of Doorman's; returns how many.
+function fixed_repair() {
+	let c = core.cursor(), by_ip = {}, drop = [];
+	c.foreach('dhcp', 'host', (s) => { if (is_ip(s.ip ?? '')) push(by_ip[s.ip] ??= [], s['.name']); });
+	for (let ip, ids in by_ip) {
+		if (length(ids) < 2) continue;
+		let ours = filter(ids, (x) => match(x, /^fix_[0-9a-f]{12}$/));
+		push(drop, ...(length(ours) == length(ids) ? slice(ours, 1) : ours));
+	}
+	if (!length(drop)) return 0;
+	for (let id in drop) c.delete('dhcp', id);
 	c.commit('dhcp');
-	system('/etc/init.d/dnsmasq reload >/dev/null 2>&1');
-	core.bump();
-	return { ok: true };
+	system('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
+	return length(drop);
 }
 
 function fixed_del(id) {
 	let c = core.cursor();
 	if (c.get('dhcp', id) != 'host') return { error: 'not found' };
 	c.delete('dhcp', id);
-	c.commit('dhcp');
-	system('/etc/init.d/dnsmasq reload >/dev/null 2>&1');
-	core.bump();
-	return { ok: true };
+	return commit_dhcp(c);
 }
 
 function forward_add(f) {
@@ -140,4 +199,4 @@ function forward_del(id) {
 	return { ok: true };
 }
 
-return { get, set, fixed_add, fixed_del, forward_add, forward_set, forward_del };
+return { get, set, fixed_add, fixed_del, fixed_repair, forward_add, forward_set, forward_del };

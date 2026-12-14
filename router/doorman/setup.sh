@@ -70,6 +70,8 @@ nft delete table bridge devguard 2>/dev/null
 
 /etc/init.d/doorman stop 2>/dev/null
 doorman import
+# The guest login page's web server and firewall rule, if it is on.
+doorman restore-extras
 /etc/init.d/doorman enable
 /etc/init.d/doorman start
 /etc/init.d/uhttpd reload

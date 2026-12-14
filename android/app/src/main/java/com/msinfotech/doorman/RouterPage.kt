@@ -38,6 +38,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Interfaces", "Start, stop, edit or add network interfaces, bridges and ports") { Interfaces.open(a) }
             row("Networks", "Separate networks (IoT, cameras, guests) and what each can reach") { Networks.open(a) }
             row("Internet connection", "Cable from the modem (automatic, PPPoE, fixed), cable to a main router, or WiFi") { Internet.open(a) }
+            row("Backup internet", "A second connection that takes over when the main one fails") { Failover.open(a) }
             row("VPN", "Send chosen devices' internet through a WireGuard VPN") { Vpn.open(a) }
             row("Quick setup", "Internet, WiFi name and password, step by step") { QuickSetup.start(a) }
             if (a.role != "viewer") switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"

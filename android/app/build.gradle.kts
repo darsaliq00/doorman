@@ -21,8 +21,8 @@ android {
         applicationId = "com.msinfotech.doorman"
         minSdk = 26
         targetSdk = 35
-        versionCode = 45
-        versionName = "3.6.0"
+        versionCode = 46
+        versionName = "3.7.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -91,7 +91,7 @@ dependencies {
 // The GitHub build carries the router packages of the same version (built by
 // the OpenWrt SDK into ../../dist/packages); without them the app downloads
 // them from the GitHub release.
-val copyRouterPackages by tasks.registering(Copy::class) {
+val copyRouterPackages by tasks.registering(Sync::class) {
     val v = android.defaultConfig.versionName
     from(rootProject.file("../dist/packages")) {
         include("doorman-$v-r1.apk", "doorman_$v-r1_all.ipk")

@@ -27,6 +27,8 @@ The devices and numbers shown are examples.
 - **Pause** a device's internet with one tap, or give it a **bedtime
   schedule** (e.g. off 23:00–07:00 on school nights).
 - **Live speed** per device and **data used**.
+- **Data per device**: graphs per hour and per day, and the top sites and apps if
+  the owner turns that on.
 - **VPN per device**: send chosen devices' internet through a WireGuard VPN
   (from your provider's config), with a kill switch; the others keep the
   normal internet.
@@ -38,6 +40,7 @@ The devices and numbers shown are examples.
   **share with a QR code**.
 - **Guest WiFi** in one tap: its own network with internet only, no access to
   your devices, optional auto-off timer, QR to share.
+- **Login page for guests**: your text and a Connect button, with an optional code.
 - Channel and channel width per radio, restart WiFi.
 
 **Router**
@@ -53,6 +56,8 @@ The devices and numbers shown are examples.
   what to install or fix.
 - **Reboot**, restart WiFi, **router lights** on/off (status LEDs, and
   Ethernet port lights where the hardware allows).
+- **Backup internet**: a second cable, USB modem, phone or WiFi network takes over
+  when the main connection fails.
 - Home network address and DHCP range, **port forwarding**.
 - **Firmware updates** that keep your packages and settings (via `owut`).
 - **Backup** all settings to your phone, and restore them.

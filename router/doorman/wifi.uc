@@ -111,6 +111,14 @@ function restart() {
 
 // --- Guest WiFi: own bridge + subnet, internet only, clients isolated ---
 
+function guest_zone(c) {
+	let z = null;
+	c.foreach('firewall', 'zone', (s) => {
+		if (!z && (GUEST_NET in (type(s.network) == 'array' ? s.network : split(s.network ?? '', ' ')))) z = s.name;
+	});
+	return z ?? GUEST_ZONE;
+}
+
 function guest_status(reveal) {
 	let c = core.cursor();
 	let ifaces = filter(networks(reveal), (n) => n.guest);
@@ -406,5 +414,5 @@ function steer_disable() {
 	});
 }
 
-return { radios_up, have_wnm, radios, networks, set_network, set_radio, restart, guest_status, guest_setup, guest_enable, guest_timer,
+return { radios_up, have_wnm, radios, networks, set_network, set_radio, restart, guest_zone, guest_status, guest_setup, guest_enable, guest_timer,
 	steer_status, steer_enable, steer_disable, steer_check };

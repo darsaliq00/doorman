@@ -45,6 +45,7 @@ const UNDOABLE = {
 	dhcp_server: [['dhcp'], ['/etc/init.d/odhcpd reload', '/etc/init.d/dnsmasq reload']],
 	network_access: [['firewall'], ['/etc/init.d/firewall reload']],
 	uplink_set: [['network', 'wireless', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', 'wifi reload']],
+	failover_set: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload']],
 	wan_set:    [['network'], ['/etc/init.d/network reload']],
 	vpn_add: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
 	vpn_set: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
@@ -57,7 +58,8 @@ const UNDOABLE = {
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
-	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set'];
+	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
+	'sites_set', 'portal_set', 'portal_kick'];
 
 function keep() { return core.small() ? 100 : 500; }
 
@@ -155,6 +157,10 @@ function describe(a, b, q, res) {
 	case 'vlan_edit': return 'changed the ports of a VLAN';
 	case 'vlan_delete': return 'deleted a VLAN';
 	case 'wan_set':     return sprintf('changed the internet connection to %s', { dhcp: 'automatic (DHCP)', pppoe: 'PPPoE', static: 'a fixed address' }[b.set?.proto] ?? '?');
+	case 'sites_set':   return 'turned top sites ' + on_off(!!b.on);
+	case 'failover_set': return 'turned backup internet ' + on_off(!!b.set?.on);
+	case 'portal_set':  return 'turned the guest login page ' + on_off(!!b.set?.on);
+	case 'portal_kick': return 'logged a guest out';
 	case 'vpn_add':     return sprintf('added VPN %s', b.set?.name ?? '');
 	case 'vpn_set':     return ('on' in (b.set ?? {})) ? 'turned a VPN ' + on_off(!!b.set.on)
 		: ('kill_switch' in (b.set ?? {})) ? 'turned a VPN\'s kill switch ' + on_off(!!b.set.kill_switch) : 'renamed a VPN';

@@ -11,6 +11,7 @@ let core = require('doorman.core');
 
 const PORT = 7682;
 const PIDF = core.RUN + '/ttyd.pid';
+const LOGF = core.RUN + '/ttyd.log';
 const MAX_SECONDS = 1800;
 
 function rand_hex(bytes) {
@@ -64,15 +65,24 @@ function start(addr) {
 	// -o: one client, then exit. -W: writable. Bound to the network the app
 	// came from only (the tailnet, or the home network), never the internet.
 	if (match(dev, /^(pppoe-|wan|wwan)/)) return { error: 'the terminal is not offered on the internet side' };
+	// On the very address the app uses: given an interface name, ttyd listens
+	// on one of its addresses only, which can be another one.
 	let cmd = sprintf('ttyd -p %d -i %s -c %s -W -o -w /root -t fontSize=14 -t titleFixed=Doorman-terminal /bin/ash -l',
-		PORT, dev, core.shq('doorman:' + pass));
-	system(sprintf('(%s >/dev/null 2>&1 & p=$!; echo $p > %s; sleep %d; ' +
+		PORT, dev == 'tailscale0' ? dev : addr, core.shq('doorman:' + pass));
+	system(sprintf('(%s >%s 2>&1 & p=$!; echo $p > %s; sleep %d; ' +
 		'grep -q ttyd /proc/$p/cmdline 2>/dev/null && kill $p) >/dev/null 2>&1 </dev/null &',
-		cmd, PIDF, MAX_SECONDS));
+		cmd, LOGF, PIDF, MAX_SECONDS));
 	// Wait until it listens.
+	let up = false;
 	for (let i = 0; i < 20; i++) {
-		if (match(core.sh('netstat -ltn'), regexp(':' + PORT + ' '))) break;
+		up = !!match(core.sh('netstat -ltn'), regexp(':' + PORT + ' '));
+		if (up) break;
 		system('usleep 150000 2>/dev/null || sleep 1');
+	}
+	if (!up) {
+		let why = trim(replace(fs.readfile(LOGF) ?? '', pass, '***'));
+		stop();
+		return { error: 'the terminal (ttyd) did not start: ' + (substr(why, -200) || 'it gave no reason') };
 	}
 	return { ok: true, port: PORT, auth: 'Basic ' + b64enc('doorman:' + pass) };
 }

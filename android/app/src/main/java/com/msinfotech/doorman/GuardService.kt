@@ -130,6 +130,7 @@ class GuardService : Service() {
         /** Router alerts the user can turn off, with their titles. */
         val KINDS = linkedMapOf(
             "wan_down" to "Internet down / back",
+            "failover" to "Switched to backup internet / back",
             "isp_loss" to "ISP dropping packets",
             "unexpected_reboot" to "Router restarted unexpectedly",
             "temp_high" to "Router running hot",
@@ -151,6 +152,8 @@ class GuardService : Service() {
         fun describe(kind: String, d: JSONObject): Pair<String, String>? = when (kind) {
             "wan_down" -> "Internet is down" to "Your router lost its internet connection."
             "wan_up" -> "Internet is back" to "Your router is online again."
+            "failover" -> "Using the backup internet" to "The main connection has no internet, so the router switched over."
+            "failback" -> "Back on the main internet" to "The main connection works again."
             "isp_loss" -> "Your ISP is dropping packets" to
                 "${d.optInt("isp_lost")} of 60 pings to your ISP lost in the last minute. Games and calls may stutter."
             "isp_ok" -> "Connection back to normal" to "No more packet loss to your ISP."
@@ -191,7 +194,7 @@ class GuardService : Service() {
 
         /** Kinds muted together with their "all clear" follow-up. */
         fun muteKey(kind: String) = when (kind) {
-            "wan_up" -> "wan_down"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"; else -> kind
+            "wan_up" -> "wan_down"; "failback" -> "failover"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"; else -> kind
         }
 
         fun start(context: Context) {

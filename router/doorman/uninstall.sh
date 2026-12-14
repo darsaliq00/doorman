@@ -15,6 +15,11 @@ for p in $(ps w | grep "[d]oorman/rollback" | awk '{print $1}'); do kill $p 2>/d
 # Game mode off (puts the old SQM settings back) and no more schedules.
 [ -f /etc/doorman/game.state ] && ucode -L /usr/share/ucode -e 'require("doorman.game").set(false)' >/dev/null 2>&1
 nft delete table inet doorman_game 2>/dev/null
+# dnsmasq stops logging for "top sites" (setup turns it on again after an
+# update, if it was on).
+[ -f /usr/share/ucode/doorman/sites.uc ] && ucode -L /usr/share/ucode -e 'require("doorman.sites").wire(false)' >/dev/null 2>&1
+nft delete table inet doorman_portal 2>/dev/null
+while ip route del default metric 5 2>/dev/null; do :; done
 # VPN profiles are kept with the device list, and go with it.
 [ $PURGE = 1 ] && [ -f /usr/share/ucode/doorman/vpn.uc ] && ucode -L /usr/share/ucode -e 'require("doorman.vpn").purge()' >/dev/null 2>&1
 rm -f /usr/lib/sqm/doorman_game.qos /etc/doorman/game.state
@@ -28,12 +33,12 @@ nft delete table inet doorman 2>/dev/null
 nft delete table bridge doorman 2>/dev/null
 rm -rf /tmp/doorman
 
-uci -q delete uhttpd.doorman && uci commit uhttpd
-uci -q delete firewall.doorman_api; uci -q delete firewall.doorman_term; uci -q delete firewall.doorman_agh; uci commit firewall
+uci -q delete uhttpd.doorman; uci -q delete uhttpd.doorman_portal; uci commit uhttpd
+uci -q delete firewall.doorman_api; uci -q delete firewall.doorman_term; uci -q delete firewall.doorman_agh; uci -q delete firewall.doorman_portal; uci commit firewall
 sed -i '/doorman/d' /etc/sysupgrade.conf
 
 if [ $PKG = 0 ]; then
-	rm -rf /usr/share/ucode/doorman /usr/bin/doorman /etc/init.d/doorman /www-doorman \
+	rm -rf /usr/share/ucode/doorman /usr/bin/doorman /etc/init.d/doorman /www-doorman /www-doorman-portal \
 		/etc/hotplug.d/iface/90-doorman /usr/share/doorman
 fi
 [ $PURGE = 1 ] && rm -f /etc/config/doorman

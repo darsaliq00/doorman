@@ -109,6 +109,9 @@ class StorePage(a: MainActivity) : Page(a) {
         }
     }
 
+    /** Show the results for [q] when the Store opens next (the title bar search). */
+    fun searchFor(q: String) { mode = Mode.SEARCH; query = q; categoryId = ""; data = null }
+
     private fun go(m: Mode, q: String = "", cat: String = "") {
         mode = m; query = q; categoryId = cat; data = null
         a.redraw(); a.refresh()

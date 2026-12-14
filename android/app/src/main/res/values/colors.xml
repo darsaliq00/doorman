@@ -29,5 +29,8 @@
     <color name="i_violet">#6A48D7</color>
     <color name="i_orange">#C2600A</color>
     <color name="i_green">#2E7D32</color>
+    <!-- Graphs: colour-blind people can tell these two apart. -->
+    <color name="chart_down">#2A78D6</color>
+    <color name="chart_up">#EB6834</color>
     <color name="i_red">#C62828</color>
 </resources>

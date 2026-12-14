@@ -110,6 +110,12 @@ function selfcheck(fix) {
 	add('fw4_rules', fw4_ok, fw4_ok ? null : 'the firewall can\'t load its rules: ' +
 		trim(substr(replace(out, /rc=[0-9]+\s*$/, ''), 0, 300)));
 
+	// Two fixed-address entries for one address stop the DHCP server.
+	if (fix) {
+		let n = require('doorman.lan').fixed_repair();
+		if (n) push(fixed, sprintf('removed %d double fixed address entr%s that stopped the DHCP server', n, n == 1 ? 'y' : 'ies'));
+	}
+
 	let ts = ts_addr(fix);
 	if (ts) {
 		if (ts.fixed) push(fixed, 'restarted Tailscale: it was signed in but had no address, so the app could not reach the router');

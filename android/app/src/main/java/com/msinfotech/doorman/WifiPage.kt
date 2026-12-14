@@ -72,6 +72,7 @@ class WifiPage(a: MainActivity) : Page(a) {
                 if (g.optLong("off_at") > 0) note("Turns off by itself at " +
                     java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(g.optLong("off_at") * 1000)))
                 row("Name, password and timer") { setupGuest(ssid) }
+                row("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { Portal.open(a) }
                 gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
             }
         }

@@ -127,6 +127,15 @@ class RouterActivity : AppCompatActivity() {
             TERMINAL -> {
                 val t = api.post("terminal")
                 basicAuth = decodeBasic(t.optString("auth"))
+                // A clear reason instead of the browser's error page.
+                val port = t.optInt("port")
+                withContext(Dispatchers.IO) {
+                    try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 6000) } }
+                    catch (e: java.io.IOException) {
+                        throw IllegalStateException("the terminal started, but this phone can't reach port $port on the router. " +
+                            "If you connect through your own VPN, allow that port there.")
+                    }
+                }
                 web.loadUrl("http://$host:${t.optInt("port")}/")
             }
             ADGUARD -> {

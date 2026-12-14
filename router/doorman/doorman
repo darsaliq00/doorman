@@ -191,6 +191,12 @@ case 'undo': {
 	break;
 }
 
+case 'restore-extras': {
+	let portal = require('doorman.portal'), f = portal.conf(core.cursor());
+	if (f.on) done(portal.set(f));
+	exit(0);
+}
+
 case 'schedule-run': done(require('doorman.sched').run(a[1]));
 
 case 'watch':
@@ -200,6 +206,8 @@ case 'watch':
 	let alerts = require('doorman.alerts');
 	alerts.boot_check();
 	require('doorman.rgb').reapply();       // a fixed light colour survives restarts
+	require('doorman.portal').apply_rules();
+	let extra = ['history', 'sites', 'failover'];
 	while (true) {
 		for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
 		dev.refresh_pauses();
@@ -207,6 +215,7 @@ case 'watch':
 		try { require('doorman.rgb').tick(); } catch (e) {}
 		wifi.guest_timer();
 		alerts.check();
+		for (let m in extra) try { require('doorman.' + m).tick(); } catch (e) { warn(sprintf('%s: %s\n', m, e.message)); }
 		system(core.small() ? 'sleep 20' : 'sleep 10');
 	}
 

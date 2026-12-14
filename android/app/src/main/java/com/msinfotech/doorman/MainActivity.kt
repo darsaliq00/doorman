@@ -57,16 +57,18 @@ class MainActivity : AppCompatActivity() {
         swipe = findViewById(R.id.swipe)
         swipe.setOnRefreshListener { current?.force = true; refresh() }
 
+        toolbar = findViewById(R.id.toolbar)
+        onBackPressedDispatcher.addCallback(this, subBack)
         pages = makePages()
         val nav = findViewById<BottomNavigationView>(R.id.nav)
         nav.setOnItemSelectedListener { show(it.itemId); true }
         show(savedInstanceState?.getInt("tab") ?: R.id.tab_home)
         nav.selectedItemId = savedInstanceState?.getInt("tab") ?: R.id.tab_home
 
-        toolbar = findViewById(R.id.toolbar)
         toolbar.setOnClickListener { Routers.pick(this) }
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.menu_search -> Search.open(this)
                 R.id.menu_luci -> when {
                     role == "viewer" -> toast("View only: LuCI needs the owner or an admin")
                     else -> startActivity(Intent(this, RouterActivity::class.java))
@@ -171,7 +173,93 @@ class MainActivity : AppCompatActivity() {
         findViewById<BottomNavigationView>(R.id.nav).selectedItemId = tab
     }
 
+    // --- Where the search goes (Search) ---
+
+    val devicesPage get() = pages[R.id.tab_devices] as? DevicesPage
+
+    fun openDevice(mac: String) {
+        val page = devicesPage ?: return
+        openTab(R.id.tab_devices)
+        openSub(DataPage(this, mac, page))
+    }
+
+    fun searchStore(q: String) {
+        (pages[R.id.tab_store] as? StorePage)?.searchFor(q)
+        openTab(R.id.tab_store)
+    }
+
+    /** Open a tab and bring the row, heading or button starting with [text] into view. */
+    fun goTo(tab: Int, text: String) {
+        openTab(tab)
+        showWhenLoaded = text
+        reveal(text)
+    }
+
+    private var showWhenLoaded: String? = null
+
+    private fun reveal(text: String): Boolean {
+        val all = mutableListOf<android.widget.TextView>()
+        fun walk(v: android.view.View) {
+            if (v is android.widget.TextView) { if (v.isShown) all += v }
+            else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(content)
+        val hit = all.firstOrNull { it.text.toString() == text } ?: all.firstOrNull { it.text.startsWith(text) } ?: return false
+        // The whole row when the text is part of one.
+        val target = generateSequence(hit as android.view.View) { it.parent as? android.view.View }
+            .take(3).firstOrNull { it.isClickable } ?: hit
+        content.post {
+            val r = android.graphics.Rect()
+            target.getDrawingRect(r)
+            content.offsetDescendantRectToMyCoords(target, r)
+            scroller?.scrollTo(0, (r.top - dp(90)).coerceAtLeast(0))
+            android.animation.ObjectAnimator.ofFloat(target, "alpha", 1f, 0.3f, 1f).apply { duration = 600; repeatCount = 2; start() }
+        }
+        return true
+    }
+
+    // --- Pages opened on top of a tab (a device, data use) ---
+
+    private val subs = mutableListOf<SubPage>()
+    private var tabScroll = 0
+    private val scroller get() = content.parent as? android.view.View
+    private val subBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = closeSub()
+    }
+
+    fun openSub(page: SubPage) {
+        if (subs.isEmpty()) tabScroll = scroller?.scrollY ?: 0
+        subs += page
+        showSub(page)
+    }
+
+    private fun showSub(page: SubPage) {
+        subBack.isEnabled = true
+        toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
+        toolbar.navigationContentDescription = "Back"
+        toolbar.setNavigationOnClickListener { closeSub() }
+        current = page
+        draw(page)
+        scroller?.scrollTo(0, 0)
+        refresh()
+        restartTicker()
+    }
+
+    fun closeSub() {
+        if (subs.isEmpty()) return
+        subs.removeAt(subs.lastIndex)
+        subs.lastOrNull()?.let { showSub(it); return }
+        val y = tabScroll
+        show(currentTab)
+        scroller?.let { s -> s.post { s.scrollTo(0, y) } }
+    }
+
     private fun show(tab: Int) {
+        subs.clear()
+        showWhenLoaded = null
+        subBack.isEnabled = false
+        toolbar.navigationIcon = null
+        toolbar.title = "Doorman"
         currentTab = tab
         current = pages[tab]
         content.removeAllViews()
@@ -200,22 +288,28 @@ class MainActivity : AppCompatActivity() {
                 page.error = e.message ?: "unknown error"
             } finally {
                 swipe.isRefreshing = false
-                if (page === current) draw(page)
+                if (page === current) {
+                    draw(page)
+                    showWhenLoaded?.let {
+                        showWhenLoaded = null
+                        if (!reveal(it) && page.error == null) toast("This router doesn't show that right now")
+                    }
+                }
             }
         }
     }
 
     private fun draw(page: Page) {
         // Keep the scroll position when the same page is drawn again.
-        val scroller = content.parent as? android.view.View
         val y = if (page === drawnPage) scroller?.scrollY ?: 0 else 0
         drawnPage = page
+        if (page is SubPage) toolbar.title = page.title
         content.removeAllViews()
         if (role == "viewer") content.card(color(R.color.waiting_bg)) {
             row("View only", "You can look, but changes need the router's owner or an admin.")
         }
         page.render(content)
-        if (y > 0) scroller?.post { scroller.scrollTo(0, y) }
+        if (y > 0) scroller?.let { s -> s.post { s.scrollTo(0, y) } }
     }
     private var drawnPage: Page? = null
 

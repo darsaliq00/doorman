@@ -34,6 +34,7 @@ object Updater {
     @Volatile var latest: Release? = null; private set
     @Volatile var router: JSONObject? = null; private set
     private var checkedAt = 0L
+    private var askedFresh: String? = null
     private var dismissed: String? = null
 
     fun appVersion(c: Context): String = c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "0"
@@ -55,7 +56,15 @@ object Updater {
             latest = try { fetchLatest() } catch (e: Exception) { latest }
             checkedAt = System.currentTimeMillis()
         }
-        router = try { a.api.get("agent_version") } catch (e: Exception) { null }
+        router = try { a.api.get("agent_version", if (force) "fresh=1" else "") } catch (e: Exception) { null }
+        // The router keeps GitHub's answer for hours. When the phone already knows
+        // a newer release, have the router look again (once per release).
+        val v = latest?.version ?: return
+        val known = router?.takeIf { it.has("installed") && !it.isNull("latest") }?.optString("latest")
+        if (router?.has("installed") == true && askedFresh != v && (known == null || newer(v, known))) {
+            askedFresh = v
+            router = try { a.api.get("agent_version", "fresh=1") } catch (e: Exception) { router }
+        }
     }
 
     private suspend fun fetchLatest(): Release = withContext(Dispatchers.IO) {

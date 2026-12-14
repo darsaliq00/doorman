@@ -70,7 +70,12 @@ class DevicesPage(a: MainActivity) : Page(a) {
         return "Now ↓ ${formatBits(down)} ↑ ${formatBits(up)} · " + if (a.api.direct) "direct connection" else "private Tailscale link ${Tailnet.address()}"
     }
 
-    private fun detailLine(d: Device): String {
+    /** The devices from the last load. */
+    val known get() = snap?.devices.orEmpty()
+
+    fun find(mac: String) = snap?.devices?.firstOrNull { it.mac == mac }
+
+    fun detailLine(d: Device): String {
         val r = rates[d.mac]
         return listOfNotNull(
             d.ip.ifEmpty { null }?.let { if (d.online) it else "last $it" },
@@ -92,6 +97,9 @@ class DevicesPage(a: MainActivity) : Page(a) {
         if (filter != R.id.chipVpn) root.card {
             row("MAC filter", "Allowed ${all.count { it.state == "approved" }} · blocked ${all.count { it.state == "blocked" }} · add devices by MAC",
                 icon = R.drawable.ic_shield) { MacFilter.open(a) }
+            row("Data use", if (a.role == "owner") "Graphs, and the top sites and apps at home" else "Graphs for the whole home") {
+                a.openSub(DataPage(a, null, this@DevicesPage))
+            }
         }
 
         val shown = when (filter) {
@@ -202,13 +210,16 @@ class DevicesPage(a: MainActivity) : Page(a) {
         }
     }
 
+    /** Text colour, background and word for a device's state. */
+    fun stateOf(d: Device) = when {
+        d.state == "pending" -> Triple(R.color.waiting, R.color.waiting_bg, "Waiting")
+        d.state == "blocked" -> Triple(R.color.blocked, R.color.blocked_bg, "Blocked")
+        d.pausedNow -> Triple(R.color.waiting, R.color.waiting_bg, "Paused")
+        else -> Triple(R.color.approved, R.color.approved_bg, "Approved")
+    }
+
     private fun bindDevice(v: View, d: Device) {
-        val (fg, bg, label) = when {
-            d.state == "pending" -> Triple(R.color.waiting, R.color.waiting_bg, "Waiting")
-            d.state == "blocked" -> Triple(R.color.blocked, R.color.blocked_bg, "Blocked")
-            d.pausedNow -> Triple(R.color.waiting, R.color.waiting_bg, "Paused")
-            else -> Triple(R.color.approved, R.color.approved_bg, "Approved")
-        }
+        val (fg, bg, label) = stateOf(d)
         val vendor = Vendors.of(a, d.mac)
         v.findViewById<TextView>(R.id.name).text = d.label
         v.findViewById<TextView>(R.id.detail).also { it.text = detailLine(d); liveDetail[d.mac] = it to d }
@@ -238,40 +249,35 @@ class DevicesPage(a: MainActivity) : Page(a) {
         (v as MaterialCardView).apply {
             strokeWidth = if (d.state == "pending") a.dp(2) else 0
             strokeColor = a.color(R.color.waiting)
-            setOnClickListener { menu(d) }
+            setOnClickListener { a.openSub(DataPage(a, d.mac, this@DevicesPage)) }
         }
         v.findViewById<View>(R.id.actions).visibility = if (d.state == "pending") View.VISIBLE else View.GONE
         v.findViewById<MaterialButton>(R.id.approve).setOnClickListener { a.act("Approved") { a.api.approve(d.mac) } }
         v.findViewById<MaterialButton>(R.id.block).setOnClickListener { a.act("Blocked") { a.api.block(d.mac) } }
     }
 
-    private fun menu(d: Device) {
-        val items = buildList {
-            if (d.state != "approved") add("Approve" to { a.act("Approved") { a.api.approve(d.mac) } })
-            if (d.state != "blocked") add("Block" to { a.act("Blocked") { a.api.block(d.mac) } })
-            if (d.state == "approved") {
-                if (d.paused) add("Resume internet" to { a.act("Internet resumed") { a.api.setPaused(d.mac, false) } })
-                else add("Pause internet" to { a.act("Internet paused") { a.api.setPaused(d.mac, true) } })
-                add((if (d.schedule != null) "Change bedtime schedule" else "Bedtime schedule…") to { schedule(d) })
-                add((if (d.limitMb > 0) "Data limit: ${DataLimit.trimGb(d.limitMb)} GB a month" else "Monthly data limit…") to {
-                    DataLimit.edit(a, d, limitUsed[d.mac] ?: usage[d.mac]?.let { it.down + it.up })
-                })
-                add((if (d.dayMb > 0) "Daily limit: ${DataLimit.mbText(d.dayMb)} a day" else "Daily data limit…") to {
-                    DataLimit.editDaily(a, d)
-                })
-                add("Internet through: ${d.vpnName ?: "normal"}…" to { Vpn.pickFor(a, d) })
-            }
-            add("Wake up (Wake-on-LAN)" to { a.act("Wake signal sent") { a.api.wake(d.mac) } })
-            if (d.ip.isNotEmpty()) add("Always give it ${d.ip}" to {
-                a.act("Fixed address saved") { a.api.post("fixed_add", JSONObject().put("mac", d.mac).put("ip", d.ip).put("name", d.label)) }
+    /** Everything that can be done with a device, for its page. */
+    fun actions(d: Device): List<Pair<String, () -> Unit>> = buildList {
+        if (d.state != "approved") add("Approve" to { a.act("Approved") { a.api.approve(d.mac) } })
+        if (d.state != "blocked") add("Block" to { a.act("Blocked") { a.api.block(d.mac) } })
+        if (d.state == "approved") {
+            if (d.paused) add("Resume internet" to { a.act("Internet resumed") { a.api.setPaused(d.mac, false) } })
+            else add("Pause internet" to { a.act("Internet paused") { a.api.setPaused(d.mac, true) } })
+            add((if (d.schedule != null) "Change bedtime schedule" else "Bedtime schedule…") to { schedule(d) })
+            add((if (d.limitMb > 0) "Data limit: ${DataLimit.trimGb(d.limitMb)} GB a month" else "Monthly data limit…") to {
+                DataLimit.edit(a, d, limitUsed[d.mac] ?: usage[d.mac]?.let { it.down + it.up })
             })
-            add("Rename" to { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } })
-            add("Forget" to { a.act("Forgotten") { a.api.forget(d.mac) } })
+            add((if (d.dayMb > 0) "Daily limit: ${DataLimit.mbText(d.dayMb)} a day" else "Daily data limit…") to {
+                DataLimit.editDaily(a, d)
+            })
+            add("Internet through: ${d.vpnName ?: "normal"}…" to { Vpn.pickFor(a, d) })
         }
-        MaterialAlertDialogBuilder(a)
-            .setTitle(d.label)
-            .setTiles(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
-            .show()
+        add("Wake up (Wake-on-LAN)" to { a.act("Wake signal sent") { a.api.wake(d.mac) } })
+        if (d.ip.isNotEmpty()) add("Always give it ${d.ip}" to {
+            a.act("Fixed address saved") { a.api.post("fixed_add", JSONObject().put("mac", d.mac).put("ip", d.ip).put("name", d.label)) }
+        })
+        add("Rename" to { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } })
+        add("Forget" to { a.closeSub(); a.act("Forgotten") { a.api.forget(d.mac) } })
     }
 
     /** Pick "off from" / "off until" times; applies every day (change days in the next dialog). */
@@ -310,7 +316,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
     private fun days(s: String): String = if (s.length == 7) "every day" else
         s.map { arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - '1'] }.joinToString(", ")
 
-    private fun iconFor(d: Device, vendor: String?): Int {
+    fun iconFor(d: Device, vendor: String?): Int {
         val n = (d.name + " " + d.hostname + " " + vendor.orEmpty()).lowercase()
         return when {
             Regex("iphone|android|oneplus|galaxy|vivo|redmi|realme|oppo|pixel|phone|poco|samsung|tab|xiaomi|apple").containsMatchIn(n) -> R.drawable.ic_dev_phone

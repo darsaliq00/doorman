@@ -138,6 +138,23 @@ let routes = {
 	limits:          ['GET',  () => require('doorman.limits').list()],
 	today:           ['GET',  () => require('doorman.limits').today()],
 
+	// Data history and top sites (one device, or everyone without a mac).
+	// Sites are for the owner only.
+	history:         ['GET',  () => {
+		let mac = q.mac ? dev().norm_mac(q.mac) : null;
+		if (q.mac && !mac) return { error: 'bad mac' };
+		return { ...require('doorman.history').get(mac),
+			sites: who.role == 'owner' ? { allowed: true, ...require('doorman.sites').get(mac) } : { allowed: false } };
+	}],
+	sites_set:       ['POST', () => require('doorman.sites').set(!!body.on)],
+
+	// Backup internet and the guest login page
+	failover:        ['GET',  () => require('doorman.failover').status()],
+	failover_set:    ['POST', () => require('doorman.failover').set(body.set ?? {})],
+	portal:          ['GET',  () => require('doorman.portal').status(who.role != 'viewer')],
+	portal_set:      ['POST', () => require('doorman.portal').set(body.set ?? {})],
+	portal_kick:     ['POST', () => require('doorman.portal').kick(body.mac)],
+
 	// Package store
 	pkg_featured:    ['GET',  () => require('doorman.pkgs').featured()],
 	pkg_home:        ['GET',  () => require('doorman.pkgs').home()],

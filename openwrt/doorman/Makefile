@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doorman
-PKG_VERSION:=3.6.0
+PKG_VERSION:=3.7.0
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Mohammad Saliq (github.com/darsaliq00)
@@ -61,6 +61,8 @@ define Package/doorman/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/doorman.init $(1)/etc/init.d/doorman
 	$(INSTALL_DIR) $(1)/www-doorman/cgi-bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/api $(1)/www-doorman/cgi-bin/api
+	$(INSTALL_DIR) $(1)/www-doorman-portal/cgi-bin
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/portal.cgi $(1)/www-doorman-portal/cgi-bin/portal
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/90-doorman.hotplug $(1)/etc/hotplug.d/iface/90-doorman
 	$(INSTALL_DIR) $(1)/usr/share/doorman

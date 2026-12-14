@@ -208,6 +208,8 @@ class HomePage(a: MainActivity) : Page(a) {
             "device_blocked" -> "Blocked ${d.optString("mac")}"
             "wan_down" -> "Internet went down"
             "wan_up" -> "Internet came back"
+            "failover" -> "Switched to the backup internet"
+            "failback" -> "Back on the main internet"
             "isp_loss" -> "ISP dropping packets"
             "isp_ok" -> "Connection back to normal"
             "boot" -> "Doorman started on the router"

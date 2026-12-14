@@ -451,6 +451,7 @@ function forget(mac) {
 	if (!c.get('doorman', sid(mac))) return { error: 'unknown device' };
 	c.delete('doorman', sid(mac));
 	c.commit('doorman');
+	require('doorman.sites').forget(mac);
 	core.bump();
 	apply_rules();
 	return { ok: true };

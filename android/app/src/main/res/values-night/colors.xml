@@ -27,5 +27,7 @@
     <color name="i_violet">#BBA6FF</color>
     <color name="i_orange">#FFB370</color>
     <color name="i_green">#7FD98A</color>
+    <color name="chart_down">#3987E5</color>
+    <color name="chart_up">#D95926</color>
     <color name="i_red">#FFB4AB</color>
 </resources>
