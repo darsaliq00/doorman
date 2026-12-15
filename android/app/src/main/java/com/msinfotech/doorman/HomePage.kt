@@ -24,11 +24,14 @@ class HomePage(a: MainActivity) : Page(a) {
         game = try { a.api.get("game") } catch (e: Exception) { null }
         snap = try { a.api.list() } catch (e: Exception) { null }
         today = try { a.api.get("today") } catch (e: Exception) { null }
+        netmap = try { NetMap.parse(a.api.get("netmap")) } catch (e: Exception) { null }
         Updater.checkInBackground(a, force)
     }
 
     private var snap: Snapshot? = null
     private var today: JSONObject? = null
+    private var netmap: NetMap? = null
+    private var miniMap: NetMapView? = null
 
     private var game: JSONObject? = null
     private var ticks = 0
@@ -38,6 +41,7 @@ class HomePage(a: MainActivity) : Page(a) {
         // While game mode is on, ping is measured live (every ~20 s).
         val down = rates.values.sumOf { it.down }; val upr = rates.values.sumOf { it.up }
         speedText?.text = "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}"
+        miniMap?.setRates(rates)
         // Only the live ping needs a full redraw; speed is updated in place.
         if (game?.optBoolean("on") == true && ticks++ % 5 == 0) try { GameMode.pingNow(a); return true } catch (e: Exception) {}
         return speedText == null
@@ -47,6 +51,7 @@ class HomePage(a: MainActivity) : Page(a) {
 
     override fun render(root: LinearLayout) {
         speedText = null
+        miniMap = null
         errorCard(root)
         val i = info ?: run { root.card { row("Connecting to your router…", if (a.api.direct) "Over this phone's own network" else "Through the app's own Tailscale connection") }; return }
         val wan = i.optJSONObject("wan") ?: JSONObject()
@@ -112,6 +117,21 @@ class HomePage(a: MainActivity) : Page(a) {
                 if (!i.isNull("temperature")) "router, up ${formatDuration(i.optLong("uptime"))}" else "router uptime"),
             Tile(mem?.let { formatBytes(it.optLong("available")) } ?: "–", "memory free"),
         ))
+
+        // The network as a picture, moving with the live traffic; tap for the full map.
+        if (devs.isNotEmpty()) {
+            root.sectionTitle("Your network")
+            root.card {
+                val v = NetMapView(context, interactive = false).apply {
+                    setData(devs, netmap, rates, up, NetMapPage.routerName(a))
+                    setOnClickListener { a.openSub(NetMapPage(a)) }
+                    contentDescription = "Network map. Opens the full map."
+                }
+                miniMap = v
+                addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, a.dp(240)))
+                note("Tap to open the map: zoom in, and tap a device to open it.")
+            }
+        }
 
         // Connection: ping over the last hours, with lost packets in red.
         root.sectionTitle("Connection · last 3 hours")

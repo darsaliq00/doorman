@@ -206,6 +206,7 @@ let routes = {
 	wifi_steer:      ['GET',  () => require('doorman.wifi').steer_status()],
 	wifi_steer_set:  ['POST', () => body.on ? require('doorman.wifi').steer_enable(body.set ?? {}) : require('doorman.wifi').steer_disable()],
 	mesh:            ['GET',  () => require('doorman.mesh').status()],
+	netmap:          ['GET',  () => require('doorman.netmap').snapshot()],
 	mesh_plan:       ['GET',  () => require('doorman.mesh').plan()],
 	mesh_setup:      ['POST', () => require('doorman.mesh').setup()],
 	mesh_remove:     ['POST', () => require('doorman.mesh').remove()],

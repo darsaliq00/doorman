@@ -1,0 +1,452 @@
+package com.msinfotech.doorman
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
+import android.text.TextUtils
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.widget.LinearLayout
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/** Where one device is connected, from the router's "netmap". */
+data class MapLink(val via: String, val band: String?, val port: String?, val node: String?, val signal: Int?)
+
+/** A mesh router linked to the main router. */
+data class MapNode(val mac: String, val name: String, val ip: String, val linked: Boolean, val signal: Int?, val lanMac: String?)
+
+class NetMap(val links: Map<String, MapLink>, val nodes: List<MapNode>) {
+    companion object {
+        /** Null when the router's Doorman is too old to say where devices are connected. */
+        fun parse(o: JSONObject?): NetMap? {
+            if (o == null || !o.has("links")) return null
+            val l = o.optJSONObject("links") ?: JSONObject()
+            val links = l.keys().asSequence().associate { mac ->
+                val x = l.getJSONObject(mac)
+                mac.lowercase() to MapLink(x.optString("via", "unknown"), x.optString("band").ifEmpty { null },
+                    x.optString("port").ifEmpty { null }, x.optString("node").ifEmpty { null },
+                    if (x.has("signal")) x.optInt("signal") else null)
+            }
+            val nodes = o.optJSONArray("nodes")?.objects().orEmpty().map {
+                MapNode(it.optString("mac").lowercase(), it.optString("name"), it.optString("ip"), it.optBoolean("linked"),
+                    if (it.has("signal")) it.optInt("signal") else null,
+                    if (it.isNull("lan_mac")) null else it.optString("lan_mac").lowercase().ifEmpty { null })
+            }
+            return NetMap(links, nodes)
+        }
+    }
+}
+
+/**
+ * The home network as a picture: the internet, the router, mesh routers and
+ * the devices online, each on its line (cable, WiFi or mesh). Dots move along
+ * the lines with the live traffic: download towards the device, upload back.
+ * [interactive]: pinch to zoom, drag to move, tap a device; otherwise the
+ * whole view is one button (the small map on Home).
+ */
+@SuppressLint("ViewConstructor")
+class NetMapView(context: Context, private val interactive: Boolean) : View(context) {
+    var onDevice: ((String) -> Unit)? = null
+    var onNode: ((MapNode) -> Unit)? = null
+    var onMore: (() -> Unit)? = null
+
+    private enum class Kind { INTERNET, ROUTER, NODE, DEVICE, MORE }
+
+    private class Item(
+        val kind: Kind, val label: String, val sub: String, val icon: Int, val mac: String?,
+        val parent: Item?, val via: String, val ring: Int, val node: MapNode? = null,
+    ) {
+        var x = 0f; var y = 0f
+        var down = 0L; var up = 0L
+        val children = mutableListOf<Item>()
+    }
+
+    private val dp = resources.displayMetrics.density
+    private fun c(id: Int) = ContextCompat.getColor(context, id)
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c(R.color.tile) }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dp }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = c(R.color.ink); textAlign = Paint.Align.CENTER
+        textSize = 11f * resources.displayMetrics.scaledDensity
+    }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = c(R.color.ink_soft); textAlign = Paint.Align.CENTER
+        textSize = 9.5f * resources.displayMetrics.scaledDensity
+    }
+    private val textPaint = android.text.TextPaint(text)
+    private val dash = DashPathEffect(floatArrayOf(6 * dp, 5 * dp), 0f)
+    private val shortDash = DashPathEffect(floatArrayOf(2 * dp, 4 * dp), 0f)
+
+    private var items: List<Item> = emptyList()
+    private var signature = ""
+    private var internetUp = true
+
+    // World to screen: screen = world * scale + offset.
+    private var scale = 1f
+    private var ox = 0f
+    private var oy = 0f
+    private var fitted = false
+
+    /** Devices online that aren't on the map (too many on one router). */
+    var hidden = 0
+        private set
+
+    fun setData(devices: List<Device>, map: NetMap?, rates: Map<String, Rate>, up: Boolean, routerName: String) {
+        internetUp = up
+        val nodes = map?.nodes.orEmpty()
+        val nodeOwn = nodes.flatMap { listOfNotNull(it.lanMac, it.mac) }.toSet()
+        val nodeIps = nodes.map { it.ip }.filter { it.isNotEmpty() }.toSet()
+        val shown = devices.filter { it.online && it.mac.lowercase() !in nodeOwn && it.ip !in nodeIps }
+
+        val internet = Item(Kind.INTERNET, if (up) "Internet" else "Internet down", "", R.drawable.ic_m_public, null, null, "", c(if (up) R.color.online else R.color.blocked))
+        val router = Item(Kind.ROUTER, routerName, "", R.drawable.ic_router, null, internet, "internet", c(if (up) R.color.brand else R.color.blocked))
+        internet.children += router
+        val all = mutableListOf(internet, router)
+        val nodeItems = nodes.associate { n ->
+            val item = Item(Kind.NODE, n.name.ifEmpty { "Mesh router" }, if (!n.linked) "not linked" else n.signal?.let { "$it dBm" } ?: "mesh",
+                R.drawable.ic_router, n.mac, router, "mesh", c(if (n.linked) R.color.i_violet else R.color.blocked), n)
+            n.mac to item
+        }
+        hidden = 0
+        val byParent = shown.groupBy { d ->
+            val l = map?.links?.get(d.mac.lowercase())
+            if (l?.via == "mesh" && l.node != null && nodeItems[l.node] != null) nodeItems[l.node]!! else router
+        }
+        for ((parent, list) in byParent) {
+            // Busy and wired first; a very full router gets a "+N more".
+            val sorted = list.sortedWith(compareByDescending<Device> { rateOf(rates, it.mac) }.thenBy { it.label.lowercase() })
+            val cap = if (parent === router) 30 else 16
+            val keep = if (sorted.size > cap) sorted.take(cap - 1) else sorted
+            for (d in keep) {
+                val l = map?.links?.get(d.mac.lowercase())
+                val via = when (l?.via) { "wired" -> "wired"; "wifi" -> "wifi"; "mesh" -> "meshdev"; else -> "unknown" }
+                val sub = when {
+                    l == null -> ""
+                    l.via == "wired" -> l.port?.let { "Cable · " + it.uppercase().replace("LAN", "LAN ") } ?: "Cable"
+                    l.via == "wifi" -> listOfNotNull(when (l.band) { "2g" -> "2.4 GHz"; "5g" -> "5 GHz"; "6g" -> "6 GHz"; else -> "WiFi" },
+                        l.signal?.let { "$it dBm" }).joinToString(" · ")
+                    else -> ""
+                }
+                val state = when {
+                    d.state == "pending" -> R.color.waiting
+                    d.state == "blocked" -> R.color.blocked
+                    d.paused || d.pausedNow -> R.color.offline
+                    else -> R.color.online
+                }
+                val item = Item(Kind.DEVICE, d.label, sub, iconFor(d), d.mac.lowercase(), parent, via, c(state))
+                parent.children += item; all += item
+            }
+            if (sorted.size > keep.size) {
+                hidden += sorted.size - keep.size
+                val more = Item(Kind.MORE, "+${sorted.size - keep.size} more", "", R.drawable.ic_dev_other, null, parent,
+                    if (parent === router) "unknown" else "meshdev", c(R.color.offline))
+                parent.children += more; all += more
+            }
+        }
+        // Mesh routers sit spread out between the router's own devices.
+        val merged = router.children.toMutableList()
+        router.children.clear()
+        val nodeList = nodeItems.values.toList()
+        nodeList.forEachIndexed { k, n ->
+            val at = ((k + 0.5) * (merged.size - k + 1) / nodeList.size).toInt() + k
+            merged.add(at.coerceIn(0, merged.size), n)
+        }
+        router.children += merged
+        all += nodeList
+
+        val sig = all.joinToString("|") { it.kind.name + it.mac + it.label }
+        val sameShape = sig == signature
+        val old = items.associateBy { it.kind.name + it.mac + it.label }
+        items = all
+        signature = sig
+        layout(internet, router)
+        setRates(rates)
+        if (!sameShape) {
+            // Keep the view where it was when only a few devices came or went.
+            if (old.isEmpty()) fitted = false
+            else if (kotlin.math.abs(old.size - all.size) > 3) fitted = false
+        }
+        invalidate()
+    }
+
+    fun setRates(rates: Map<String, Rate>) {
+        for (it in items) { it.down = 0; it.up = 0 }
+        for (it in items.filter { it.kind == Kind.DEVICE }) {
+            val r = rates[it.mac] ?: continue
+            it.down = r.down; it.up = r.up
+            var p = it.parent
+            while (p != null && p.kind != Kind.INTERNET) { p.down += r.down; p.up += r.up; p = p.parent }
+        }
+        invalidate()
+    }
+
+    private fun rateOf(rates: Map<String, Rate>, mac: String) = rates[mac.lowercase()]?.let { it.down + it.up } ?: 0L
+
+    private fun iconFor(d: Device): Int {
+        val n = (d.name + " " + d.hostname + " " + Vendors.of(context, d.mac).orEmpty()).lowercase()
+        return when {
+            Regex("iphone|android|oneplus|galaxy|vivo|redmi|realme|oppo|pixel|phone|poco|samsung|tab|xiaomi|apple").containsMatchIn(n) -> R.drawable.ic_dev_phone
+            Regex("tv|chromecast|firestick|roku|tcl|hisense").containsMatchIn(n) -> R.drawable.ic_dev_tv
+            Regex("laptop|desktop|pc|kernelx|ubuntu|windows|macbook|asustek|lenovo|dell|hp |intel|realtek").containsMatchIn(n) -> R.drawable.ic_dev_laptop
+            Regex("esp|espressif|tasmota|shelly|sonoff|tuya|wlan0|high-flying|^\\s*\\d{6,}").containsMatchIn(n) -> R.drawable.ic_dev_chip
+            Regex("openwrt|router|jio|arcadyan|tp-link|netgear").containsMatchIn(n) -> R.drawable.ic_router
+            else -> R.drawable.ic_dev_other
+        }
+    }
+
+    // --- Layout: the internet on top, devices around the router, a mesh
+    // router's devices around it, facing away from the main router. ---
+
+    private fun weight(it: Item) = if (it.kind == Kind.NODE) max(3f, 1.5f + it.children.size * 0.7f) else 1f
+
+    private fun layout(internet: Item, router: Item) {
+        router.x = 0f; router.y = 0f
+        internet.x = 0f; internet.y = -120 * dp
+        val kids = router.children
+        if (kids.isEmpty()) return
+        val total = kids.sumOf { weight(it).toDouble() }.toFloat()
+        val from = 35.0; val span = 290.0       // degrees, 0 = straight up, clockwise
+        val r1 = max(130 * dp, 72 * dp * total / (span * PI / 180).toFloat())
+        var acc = 0f
+        for (k in kids) {
+            val w = weight(k)
+            val a = (from + span * (acc + w / 2) / total) * PI / 180
+            acc += w
+            val r = if (k.kind == Kind.NODE) r1 + 110 * dp else r1
+            k.x = (r * sin(a)).toFloat(); k.y = (-r * cos(a)).toFloat()
+            if (k.kind == Kind.NODE && k.children.isNotEmpty()) {
+                val n = k.children.size
+                val arc = 220.0
+                val rc = max(95 * dp, 70 * dp * n / (arc * PI / 180).toFloat())
+                val start = a * 180 / PI - arc / 2
+                for ((i, d) in k.children.withIndex()) {
+                    val b = (start + arc * (i + 0.5) / n) * PI / 180
+                    d.x = k.x + (rc * sin(b)).toFloat(); d.y = k.y - (rc * cos(b)).toFloat()
+                }
+            }
+        }
+    }
+
+    private fun bounds(): RectF {
+        val b = RectF(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        for (it in items) b.union(it.x - 56 * dp, it.y - 30 * dp, it.x + 56 * dp, it.y + 52 * dp)
+        return b
+    }
+
+    private fun fit() {
+        if (width == 0 || height == 0 || items.isEmpty()) return
+        val b = bounds()
+        scale = min(width / b.width(), height / b.height()).coerceIn(0.25f, 1.4f)
+        ox = width / 2f - b.centerX() * scale
+        oy = height / 2f - b.centerY() * scale
+        fitted = true
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { fitted = false }
+
+    // --- Drawing ---
+
+    private fun radius(it: Item) = when (it.kind) {
+        Kind.ROUTER -> 28 * dp; Kind.INTERNET, Kind.NODE -> 24 * dp; else -> 19 * dp
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (items.isEmpty()) return
+        if (!fitted) fit()
+        canvas.save()
+        canvas.translate(ox, oy)
+        canvas.scale(scale, scale)
+        val now = SystemClock.uptimeMillis() / 1000.0
+        var moving = false
+        // Lines first, then the moving dots, then the circles on top.
+        for (it in items) {
+            val p = it.parent ?: continue
+            styleLine(it)
+            canvas.drawLine(p.x, p.y, it.x, it.y, line)
+        }
+        for (it in items) {
+            val p = it.parent ?: continue
+            if (it.kind == Kind.ROUTER && !internetUp) continue
+            moving = packets(canvas, p, it, it.down, true, now) or moving
+            moving = packets(canvas, p, it, it.up, false, now) or moving
+        }
+        for (it in items) drawItem(canvas, it)
+        canvas.restore()
+        if (moving && isShown) postInvalidateOnAnimation()
+    }
+
+    private fun styleLine(it: Item) {
+        line.pathEffect = null
+        line.alpha = 255
+        when (it.via) {
+            "internet" -> { line.color = c(if (internetUp) R.color.line else R.color.blocked); line.strokeWidth = 4 * dp
+                if (!internetUp) line.pathEffect = dash }
+            "wired" -> { line.color = c(R.color.ink_soft); line.strokeWidth = 3 * dp }
+            "mesh" -> { line.color = c(R.color.i_violet); line.strokeWidth = 3 * dp; line.pathEffect = dash
+                if (it.node?.linked == false) line.color = c(R.color.blocked) }
+            "unknown" -> { line.color = c(R.color.line); line.strokeWidth = 1.5f * dp; line.pathEffect = shortDash }
+            else -> { line.color = c(R.color.line); line.strokeWidth = 2 * dp }   // WiFi, and devices behind a mesh router
+        }
+    }
+
+    /** Dots for one direction of one line; true while any are moving. */
+    private fun packets(canvas: Canvas, p: Item, it: Item, bps: Long, down: Boolean, now: Double): Boolean {
+        if (bps < 2_000) return false
+        val n = when { bps < 100_000 -> 1; bps < 1_000_000 -> 2; bps < 10_000_000 -> 3; else -> 4 }
+        val secs = (2.4 - 0.35 * log10(bps / 1000.0)).coerceIn(0.55, 2.4)
+        val len = hypot((it.x - p.x).toDouble(), (it.y - p.y).toDouble())
+        if (len < 1) return false
+        // Keep the dots off the circles at both ends.
+        val a = radius(p) / len; val b = 1 - radius(it) / len
+        if (b <= a) return false
+        dot.color = c(if (down) R.color.chart_down else R.color.chart_up)
+        // Download and upload side by side, not on top of each other.
+        val nx = -(it.y - p.y) / len.toFloat() * 3.5f * dp * (if (down) 1 else -1)
+        val ny = (it.x - p.x) / len.toFloat() * 3.5f * dp * (if (down) 1 else -1)
+        val seed = ((it.mac ?: it.label).hashCode() and 0xff) / 255.0
+        for (i in 0 until n) {
+            var t = (now / secs + i.toDouble() / n + seed) % 1.0
+            if (!down) t = 1 - t
+            val f = (a + (b - a) * t).toFloat()
+            canvas.drawCircle(p.x + (it.x - p.x) * f + nx, p.y + (it.y - p.y) * f + ny, 3.6f * dp, dot)
+        }
+        return true
+    }
+
+    private fun drawItem(canvas: Canvas, it: Item) {
+        val r = radius(it)
+        canvas.drawCircle(it.x, it.y, r, fill)
+        ring.color = it.ring
+        canvas.drawCircle(it.x, it.y, r, ring)
+        ContextCompat.getDrawable(context, it.icon)?.mutate()?.let { d ->
+            val s = (r * 1.05f).toInt()
+            d.setBounds((it.x - s / 2).toInt(), (it.y - s / 2).toInt(), (it.x + s / 2).toInt(), (it.y + s / 2).toInt())
+            d.setTint(if (it.kind == Kind.ROUTER || it.kind == Kind.NODE) it.ring else c(R.color.ink_soft))
+            d.draw(canvas)
+        }
+        val label = TextUtils.ellipsize(it.label, textPaint, 104 * dp, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(label, it.x, it.y + r + 14 * dp, text)
+        if (interactive && it.sub.isNotEmpty()) canvas.drawText(it.sub, it.x, it.y + r + 27 * dp, small)
+    }
+
+    // --- Touch ---
+
+    private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: ScaleGestureDetector): Boolean {
+            val ns = (scale * d.scaleFactor).coerceIn(0.2f, 3f)
+            ox = d.focusX - (d.focusX - ox) * ns / scale
+            oy = d.focusY - (d.focusY - oy) * ns / scale
+            scale = ns
+            invalidate()
+            return true
+        }
+    })
+
+    private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+            ox -= dx; oy -= dy; invalidate(); return true
+        }
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            val wx = (e.x - ox) / scale; val wy = (e.y - oy) / scale
+            val hit = items.minByOrNull { hypot((it.x - wx).toDouble(), (it.y - wy).toDouble()) - radius(it) } ?: return false
+            if (hypot((hit.x - wx).toDouble(), (hit.y - wy).toDouble()) > radius(hit) + 14 * dp) return false
+            when (hit.kind) {
+                Kind.DEVICE -> hit.mac?.let { onDevice?.invoke(it) }
+                Kind.NODE -> hit.node?.let { onNode?.invoke(it) }
+                Kind.MORE -> onMore?.invoke()
+                else -> {}
+            }
+            return true
+        }
+        override fun onDoubleTap(e: MotionEvent): Boolean { fit(); invalidate(); return true }
+    })
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!interactive) return super.onTouchEvent(e)
+        // The page around the map must not scroll or refresh while it's moved.
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+        scaler.onTouchEvent(e)
+        if (!scaler.isInProgress) gestures.onTouchEvent(e)
+        return true
+    }
+}
+
+/** The network map, full screen: from Home's "Your network" card. */
+class NetMapPage(a: MainActivity) : SubPage(a) {
+    override val title get() = "Network map"
+    private var snap: Snapshot? = null
+    private var map: NetMap? = null
+    private var old = false
+    private var up = true
+    private var rates: Map<String, Rate> = emptyMap()
+    private var view: NetMapView? = null
+    private var ticks = 0
+
+    override suspend fun load() {
+        snap = a.api.list()
+        val m = try { a.api.get("netmap") } catch (e: Exception) { null }
+        map = NetMap.parse(m); old = map == null
+        up = try { a.api.get("info").optJSONObject("wan")?.optBoolean("up") ?: true } catch (e: Exception) { up }
+        rates = try { a.api.speed() } catch (e: Exception) { emptyMap() }
+    }
+
+    override suspend fun tick(): Boolean {
+        rates = try { a.api.speed() } catch (e: Exception) { return false }
+        // Devices come and go: where they are is read again every 15 s.
+        if (++ticks % 5 == 0) try {
+            snap = a.api.list()
+            if (!old) map = NetMap.parse(a.api.get("netmap"))
+            view?.setData(snap?.devices.orEmpty(), map, rates, up, routerName(a))
+            return false
+        } catch (e: Exception) {}
+        view?.setRates(rates)
+        return false
+    }
+
+    override fun render(root: LinearLayout) {
+        errorCard(root)
+        val s = snap ?: return
+        root.card {
+            val v = NetMapView(context, interactive = true).apply {
+                onDevice = { mac -> a.openDevice(mac) }
+                onNode = { a.startActivity(android.content.Intent(a, MeshActivity::class.java)) }
+                onMore = { a.openTab(R.id.tab_devices, R.id.chipOnline) }
+                setData(s.devices, map, rates, up, routerName(a))
+            }
+            view = v
+            val h = a.resources.displayMetrics.heightPixels - a.dp(250)
+            addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, max(h, a.dp(360))))
+            note(listOfNotNull(
+                "Pinch to zoom, drag to move, double tap to fit. Tap a device to open it.",
+                "Moving dots: blue is download, orange is upload. Thick line: cable. Thin: WiFi. Dashed: mesh.",
+                if (v.hidden > 0) "${v.hidden} quieter devices are grouped as \"more\"." else null,
+                if (old) "Update Doorman on the router to see which devices use a cable, WiFi or a mesh router." else null,
+            ).joinToString("\n"))
+        }
+        val offline = s.devices.count { !it.online }
+        if (offline > 0) root.card { row("$offline devices offline", "Not on the map. They're in Devices.") { a.openTab(R.id.tab_devices, R.id.chipAll) } }
+    }
+
+    companion object {
+        fun routerName(a: MainActivity) = Prefs(a).current?.name?.ifEmpty { null } ?: "Router"
+    }
+}
