@@ -52,10 +52,28 @@ export type Info = {
   lan_ip: string; tailscale_ip: string; lights_on: boolean; time: number;
 };
 
+export type Schedule = { from: string; to: string; days: string };
+export type Limit = { mb: number; action: 'alert' | 'pause' };
+
 export type Device = {
-  mac: string; name: string; hostname: string; state: 'approved' | 'waiting' | 'blocked' | string;
+  mac: string; name: string; hostname: string; state: 'approved' | 'pending' | 'blocked';
   ip: string; online: boolean; last_seen: number; first_seen: number;
+  paused: boolean; paused_now: boolean; schedule: Schedule | null;
+  limit: Limit | null; day_limit: Limit | null; vpn: string | null; vpn_name: string | null;
 };
 export type DeviceList = { enforce: boolean; wifi_block: boolean; seq: number; devices: Device[] };
+
+/** Live speeds in bits per second, by MAC. Empty on the first call (needs two samples). */
+export type Speed = { interval: number; bps: Record<string, { down: number; up: number }> };
+
+export type MapLink = { via: 'wired' | 'wifi' | 'mesh' | string; band?: '2g' | '5g' | '6g' | null; port?: string | null; node?: string; signal?: number };
+export type MapNode = { mac: string; name: string; ip: string; linked: boolean; signal?: number | null; lan_mac: string | null };
+export type NetMap = { links: Record<string, MapLink>; nodes: MapNode[] };
+
+export type Bucket = { t: number; down: number; up: number };
+export type History = {
+  available: boolean; small?: boolean; hours?: Bucket[]; days?: Bucket[]; since?: string | null;
+  sites: { allowed: boolean; on?: boolean; today?: { name: string; down: number; up: number }[]; week?: { name: string; down: number; up: number }[] };
+};
 
 export const label = (d: Device) => d.name || d.hostname || 'Unnamed device';

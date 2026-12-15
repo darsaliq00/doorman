@@ -1,24 +1,18 @@
 import { useState } from 'preact/hooks';
-import { Check, X, Laptop, DeviceMobile, Television, Cpu, Question, Clock, WarningCircle } from '@phosphor-icons/react';
-import { get, post, label, ApiError, type Device, type DeviceList, type Info } from '../api';
-import { canChange } from '../state';
+import { Check, X, Clock, WarningCircle, ArrowRight } from '@phosphor-icons/react';
+import { post, label, ApiError, type Device } from '../api';
+import { canChange, routerName } from '../state';
 import { duration, bytes, ago } from '../format';
 import { Shell } from '../Shell';
-import { useLive } from '../useLive';
 import { showToast } from '../ui/toast';
+import { useDevices, useSpeed, useNetMap, deviceIcon } from '../devices';
+import { NetMap } from '../map/NetMap';
+import { go } from '../route';
+import { useInfo } from './MapPage';
 
-const loadInfo = () => get<Info>('info');
-const loadList = () => get<DeviceList>('list');
-
-// A rough guess from the name, only to pick an icon.
 function DevIcon({ d }: { d: Device }) {
-  const n = (d.name + ' ' + d.hostname).toLowerCase();
-  const I = /tv|webos|bravia|roku|chromecast|fire/.test(n) ? Television
-    : /phone|pixel|galaxy|iphone|android|redmi|oneplus/.test(n) ? DeviceMobile
-    : /laptop|macbook|mbp|desktop|pc|thinkpad|windows/.test(n) ? Laptop
-    : /esp|pi|tasmota|shelly|sonoff|tuya/.test(n) ? Cpu
-    : Question;
-  return <span class={'dev-icon' + (d.state === 'waiting' ? ' waiting' : '')}><I size={18} /></span>;
+  const I = deviceIcon(d);
+  return <span class={'dev-icon' + (d.state === 'pending' ? ' waiting' : '')}><I size={18} /></span>;
 }
 
 function Skel({ w, h = 14 }: { w: number | string; h?: number }) {
@@ -26,13 +20,15 @@ function Skel({ w, h = 14 }: { w: number | string; h?: number }) {
 }
 
 export function Home() {
-  const info = useLive(loadInfo, 10000);
-  const list = useLive(loadList, 5000);
+  const info = useInfo();
+  const list = useDevices();
+  const speed = useSpeed();
+  const netmap = useNetMap();
   const [busy, setBusy] = useState<string | null>(null);
 
   const devices = list.data?.devices ?? [];
   const online = devices.filter((d) => d.online).length;
-  const waiting = devices.filter((d) => d.state === 'waiting');
+  const waiting = devices.filter((d) => d.state === 'pending');
   const i = info.data;
   const up = i?.wan.up;
 
@@ -96,10 +92,16 @@ export function Home() {
               </dl>
             </section>
 
-            <section class="panel">
-              <div class="empty">
-                <h3>Network map</h3>
-                <p>The live map of everything connected to this router comes to the web app in the next update. It’s on the Home page of the phone app today.</p>
+            <section class="panel" aria-labelledby="map-h">
+              <div class="panel-head">
+                <h2 id="map-h">Your network</h2>
+                <a class="right link-arrow" href="#/map">Full map<ArrowRight size={14} weight="bold" /></a>
+              </div>
+              <div class="map-card">
+                {list.data && netmap.data != null
+                  ? <NetMap devices={devices} map={netmap.data || null} rates={speed.data?.bps ?? {}} up={up ?? true}
+                      routerName={routerName.value || 'Router'} onDevice={(mac) => go('devices', mac)} onMore={() => go('devices')} />
+                  : <span class="skel" style={{ width: '100%', height: '100%' }} />}
               </div>
             </section>
           </div>

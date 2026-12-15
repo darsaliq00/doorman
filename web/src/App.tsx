@@ -3,6 +3,8 @@ import { me, checkSession, applyTheme } from './state';
 import { route } from './route';
 import { SignIn } from './pages/SignIn';
 import { Home } from './pages/Home';
+import { Devices } from './pages/Devices';
+import { MapPage } from './pages/MapPage';
 import { More } from './pages/More';
 import { Soon } from './pages/Soon';
 import { Toast } from './ui/toast';
@@ -19,7 +21,7 @@ export function App() {
   const page = route.value;
   return (
     <>
-      {page === 'home' ? <Home /> : page === 'more' ? <More /> : <Soon page={page} />}
+      {page === 'home' ? <Home /> : page === 'devices' ? <Devices /> : page === 'map' ? <MapPage /> : page === 'more' ? <More /> : <Soon page={page} />}
       <Toast />
     </>
   );

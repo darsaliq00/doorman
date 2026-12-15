@@ -42,6 +42,7 @@
   --bad-soft: #fbe0de;
   --down: #2a78d6;
   --up: #eb6834;
+  --mesh: #7353c9;
   --focus: #1e6fd9;
   --shadow: 0 1px 2px rgb(22 34 51 / 0.06), 0 6px 20px -8px rgb(22 34 51 / 0.12);
   --scrim: rgb(14 20 28 / 0.42);
@@ -76,6 +77,9 @@
     --wait-soft: #2d2212;
     --bad: #ee6b66;
     --bad-soft: #33191a;
+  --mesh: #a28bf0;
+  --down: #4f95ea;
+  --up: #f07a48;
     --focus: #6aa3f4;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -10px rgb(0 0 0 / 0.6);
     --scrim: rgb(0 0 0 / 0.55);
@@ -103,6 +107,9 @@
   --wait-soft: #2d2212;
   --bad: #ee6b66;
   --bad-soft: #33191a;
+  --mesh: #a28bf0;
+  --down: #4f95ea;
+  --up: #f07a48;
   --focus: #6aa3f4;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -10px rgb(0 0 0 / 0.6);
   --scrim: rgb(0 0 0 / 0.55);

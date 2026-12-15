@@ -1,3 +1,4 @@
+import { clearShared } from './live';
 import { signal, computed } from '@preact/signals';
 import { get, post, whenSignedOut, type Me } from './api';
 
@@ -26,7 +27,7 @@ export async function signIn(how: { password: string } | { key: string }) {
 }
 
 export async function signOut() {
-  try { await post('web_logout'); } finally { me.value = null; }
+  try { await post('web_logout'); } finally { me.value = null; clearShared(); }
 }
 
 // --- Theme: follows the system unless picked in Settings. ---

@@ -4,7 +4,7 @@ A browser front end for Doorman, served by the router itself, that replaces
 LuCI for everyday use. You type `doorman.lan` and get Doorman; `openwrt.lan`
 (or the router's IP) still opens LuCI, untouched.
 
-Status: phase 1 built (sign-in, doorman.lan, app shell, Home). Not yet tried on a real router.
+Status: phases 1 and 2 built and tried on a real router (OpenWrt 25.12): doorman.lan, sign-in, Home with the live network map, Devices with the device panel.
 
 ## 1. Goals and non-goals
 
@@ -157,12 +157,16 @@ Motion
 - Port the layout logic from `NetMap.kt` (internet, router, mesh nodes, devices
   per parent, the "+N more" cap, wired/WiFi/mesh line styles) to TypeScript so
   both look and behave the same.
-- Render with SVG for nodes and labels (crisp, accessible, clickable) and one
-  canvas layer for the moving traffic dots (cheap at 60 fps).
+- Render with SVG for lines, nodes and labels (crisp, accessible, clickable).
+  The moving traffic dots are SVG circles from a small pool, moved straight in
+  the DOM each frame outside Preact, so a busy network doesn't re-render the
+  page. With reduced motion the dots stand still.
+- The layout is only redone when what's drawn changes (devices, names, links),
+  not with every speed update, so the map doesn't jump around.
 - Zoom and pan with wheel/pinch, click a device to open its side panel, keyboard
   focus moves between nodes.
-- Home shows it large; on narrow screens it collapses to a compact version that
-  opens full screen.
+- Home shows a compact map (click a device to open it); "Full map" opens it
+  full size with drag, zoom and fit.
 
 ## 8. Code layout and build
 

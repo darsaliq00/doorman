@@ -21,19 +21,57 @@ const started = Date.now() / 1000 - 3 * 86400 - 7 * 3600 - 1260;
 
 const now = () => Math.floor(Date.now() / 1000);
 
-// Sample devices. Made up for development.
-const devices = [
-  ['a4:83:e7:1c:22:90', 'Living room TV', 'LGwebOSTV', 'approved', '192.168.1.24', true],
-  ['f0:18:98:4b:7e:13', 'Work laptop', 'MacBook-Pro', 'approved', '192.168.1.31', true],
-  ['3c:22:fb:91:0d:5e', 'Pixel 8', 'Pixel-8', 'approved', '192.168.1.45', true],
-  ['b8:27:eb:6a:f1:02', '', 'raspberrypi', 'approved', '192.168.1.60', true],
-  ['dc:a6:32:08:4c:aa', '', 'ESP_4CAA', 'waiting', '192.168.1.77', true],
-  ['00:1a:79:5d:3e:c1', 'Office printer', 'HP-LaserJet', 'approved', '192.168.1.90', false],
-  ['70:3a:cb:12:9f:44', 'Guest phone', 'iPhone', 'blocked', '192.168.1.112', false],
-].map(([mac, name, hostname, state, ip, online]) => ({
+// Sample devices and network. Made up for development.
+type Link = { via: string; band?: string; port?: string; node?: string; signal?: number };
+const devices: any[] = ([
+  // mac, name, hostname, state, ip, online, link, typical down / up (Mbit/s)
+  ['a4:83:e7:1c:22:90', 'Living room TV', 'LGwebOSTV', 'approved', '192.168.1.24', true, { via: 'wired', port: 'lan2' }, 18, 0.4],
+  ['f0:18:98:4b:7e:13', 'Work laptop', 'MacBook-Pro', 'approved', '192.168.1.31', true, { via: 'wifi', band: '5g', signal: -54 }, 4, 1.2],
+  ['3c:22:fb:91:0d:5e', 'Pixel 8', 'Pixel-8', 'approved', '192.168.1.45', true, { via: 'wifi', band: '5g', signal: -61 }, 1.5, 0.3],
+  ['b8:27:eb:6a:f1:02', '', 'raspberrypi', 'approved', '192.168.1.60', true, { via: 'wired', port: 'lan1' }, 0.05, 0.02],
+  ['dc:a6:32:08:4c:aa', '', 'ESP_4CAA', 'pending', '192.168.1.77', true, { via: 'wifi', band: '2g', signal: -71 }, 0, 0],
+  ['5c:cf:7f:21:9a:03', 'Study PC', 'DESKTOP-7QK2', 'approved', '192.168.1.82', true, { via: 'mesh', node: '02:11:32:aa:01:9c' }, 9, 2],
+  ['ac:bc:32:6e:11:d8', 'Kitchen speaker', 'Echo-Dot', 'approved', '192.168.1.84', true, { via: 'mesh', node: '02:11:32:aa:01:9c' }, 0.3, 0.05],
+  ['00:1a:79:5d:3e:c1', 'Office printer', 'HP-LaserJet', 'approved', '192.168.1.90', false, null, 0, 0],
+  ['70:3a:cb:12:9f:44', 'Guest phone', 'iPhone', 'blocked', '192.168.1.112', false, null, 0, 0],
+] as const).map(([mac, name, hostname, state, ip, online, link, down, up], i) => ({
   mac, name, hostname, state, ip, online,
-  last_seen: now() - (online ? 5 : 7200), first_seen: started,
+  last_seen: now() - (online ? 5 : 7200 * (i - 6)), first_seen: started - i * 86400 * 9,
+  paused: false, paused_now: false, schedule: i === 2 ? { from: '23:00', to: '07:00', days: '12345' } : null,
+  limit: null, day_limit: null, vpn: null, vpn_name: null,
+  _link: link as Link | null, _down: down * 1e6, _up: up * 1e6,
 }));
+const meshNode = { mac: '02:11:32:aa:01:9c', name: 'Upstairs', ip: '192.168.1.2', linked: true, signal: -58, lan_mac: '02:11:32:aa:01:9b' };
+
+const pub = (d: any) => Object.fromEntries(Object.entries(d).filter(([k]) => !k.startsWith('_')));
+
+function speeds() {
+  const bps: Record<string, { down: number; up: number }> = {};
+  for (const d of devices) {
+    if (!d.online || d.state !== 'approved' || d.paused) continue;
+    const wobble = () => 0.35 + Math.random() * 1.3;
+    bps[d.mac] = { down: Math.round(d._down * wobble()), up: Math.round(d._up * wobble()) };
+  }
+  return { interval: 2, bps };
+}
+
+// Hours and days of made-up use, heavier in the evening.
+function history(mac: string | null) {
+  const scale = mac ? (devices.find((d) => d.mac === mac)?._down ?? 0) / 4e6 + 0.05 : 6;
+  const h0 = Math.floor(now() / 3600);
+  const hours = Array.from({ length: 24 }, (_, i) => {
+    const k = h0 - 23 + i, hod = new Date(k * 3600e3).getHours();
+    const busy = hod >= 19 && hod <= 23 ? 3 : hod >= 1 && hod <= 6 ? 0.15 : 1;
+    return { t: k * 3600, down: Math.round(scale * busy * (0.6 + Math.random()) * 180e6), up: Math.round(scale * busy * (0.6 + Math.random()) * 14e6) };
+  });
+  const days = Array.from({ length: 30 }, (_, i) => ({
+    t: now() - (29 - i) * 86400,
+    down: Math.round(scale * (0.5 + Math.random()) * 2.6e9), up: Math.round(scale * (0.5 + Math.random()) * 0.2e9),
+  }));
+  const sites = [['youtube.com', 2.1e9], ['netflix.com', 1.4e9], ['googlevideo.com', 0.6e9], ['instagram.com', 0.31e9], ['whatsapp.net', 0.09e9]]
+    .map(([name, b]) => ({ name, down: Math.round((b as number) * scale / 3), up: Math.round((b as number) * scale / 60) }));
+  return { available: true, hours, days, since: '2026-10-02', sites: { allowed: true, on: true, today: sites.slice(0, 3), week: sites } };
+}
 
 function send(res: ServerResponse, status: number, body: unknown, cookie?: string) {
   res.statusCode = status;
@@ -109,7 +147,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       wan: { interface: 'wan', proto: 'pppoe', up: true, uptime: 86400 * 3, ip: '100.71.18.204', gateway: '100.64.0.1', device: 'pppoe-wan', dns: ['1.1.1.1'] },
       lan_ip: '192.168.1.1', tailscale_ip: '100.88.14.3', pending_change: null, lights_on: true, time: now(),
     });
-    case 'list': return send(res, 200, { enforce: true, wifi_block: false, seq: 1, devices });
+    case 'list': return send(res, 200, { enforce: true, wifi_block: false, seq: 1, devices: devices.map(pub) });
+    case 'speed': return send(res, 200, speeds());
+    case 'netmap': return send(res, 200, {
+      links: Object.fromEntries(devices.filter((d) => d._link).map((d) => [d.mac, d._link])),
+      nodes: [meshNode],
+    });
+    case 'history': return send(res, 200, history(url.searchParams.get('mac')));
     case 'approve':
     case 'block': {
       if (!post) return send(res, 405, { error: 'use POST' });
@@ -118,6 +162,24 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const d = devices.find((x) => x.mac === b?.mac);
       if (!d) return send(res, 400, { error: 'no such device' });
       d.state = a === 'approve' ? 'approved' : 'blocked';
+      return send(res, 200, { ok: true });
+    }
+    case 'device_set':
+    case 'rename':
+    case 'forget':
+    case 'wake': {
+      if (!post) return send(res, 405, { error: 'use POST' });
+      if (who.role === 'viewer') return send(res, 403, { error: 'view only: ask the owner to make this change' });
+      const b = await readBody(req);
+      const i = devices.findIndex((x) => x.mac === b?.mac);
+      if (i < 0) return send(res, 400, { error: 'unknown device' });
+      const d = devices[i];
+      if (a === 'forget') devices.splice(i, 1);
+      if (a === 'rename' || (a === 'device_set' && 'name' in b)) d.name = String(b.name ?? '').trim().slice(0, 40);
+      if (a === 'device_set') {
+        if ('paused' in b) d.paused = d.paused_now = !!b.paused;
+        if ('schedule' in b) d.schedule = b.schedule;
+      }
       return send(res, 200, { ok: true });
     }
     default: return send(res, 400, { error: 'unknown action' });
