@@ -14,6 +14,12 @@ export class ApiError extends Error {
 let onSignedOut: () => void = () => {};
 export function whenSignedOut(fn: () => void) { onSignedOut = fn; }
 
+/** The router's messages are lower-case phrases ("bad channel"): make them sentences. */
+const sentence = (m: string) => {
+  const t = String(m).trim();
+  return t ? t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.') : t;
+};
+
 async function call<T>(method: 'GET' | 'POST', action: string, query: Record<string, string> = {}, body?: unknown): Promise<T> {
   const qs = new URLSearchParams({ a: action, ...query });
   let res: Response;
@@ -32,7 +38,7 @@ async function call<T>(method: 'GET' | 'POST', action: string, query: Record<str
   if (res.status === 401 && action !== 'web_login') onSignedOut();
   if (!res.ok || data?.error) {
     const msg = data?.error ?? (res.status === 404 ? 'This router’s Doorman is too old for the web app. Update it from the phone app.' : `The router answered ${res.status}.`);
-    throw new ApiError(msg, res.status, data);
+    throw new ApiError(sentence(msg), res.status, data);
   }
   return data as T;
 }
@@ -50,6 +56,8 @@ export type Info = {
   uptime: number; load: number[]; memory: { total: number; available: number }; temperature: number | null;
   wan: { up: boolean; interface?: string; proto?: string; ip?: string; gateway?: string; uptime?: number };
   lan_ip: string; tailscale_ip: string; lights_on: boolean; time: number;
+  /** A change waiting for confirmation: the router undoes it at revert_at unless kept. */
+  pending_change?: { revert_at: number } | null;
 };
 
 export type Schedule = { from: string; to: string; days: string };
@@ -75,5 +83,46 @@ export type History = {
   available: boolean; small?: boolean; hours?: Bucket[]; days?: Bucket[]; since?: string | null;
   sites: { allowed: boolean; on?: boolean; today?: { name: string; down: number; up: number }[]; week?: { name: string; down: number; up: number }[] };
 };
+
+export type Band = '2g' | '5g' | '6g';
+export type Radio = { id: string; band: Band; channel: string; live_channel?: number; htmode: string; txpower: string; country: string; enabled: boolean; up: boolean };
+export type WifiClient = { mac: string; signal: number; rx_rate?: number; tx_rate?: number; inactive?: number };
+export type WifiNet = {
+  id: string; ssid: string; radio: string; network: string; encryption: string; key: string | null;
+  hidden: boolean; enabled: boolean; isolate: boolean; guest: boolean; ifname: string; clients: WifiClient[];
+};
+export type WifiData = {
+  radios: Radio[]; networks: WifiNet[];
+  guest: { exists: boolean; enabled: boolean; subnet: string; networks: WifiNet[]; off_at: number };
+};
+
+export type Wan = {
+  proto: string; disabled?: boolean; username?: string; has_password?: boolean; ipaddr?: string; netmask?: string;
+  gateway?: string; dns?: string | string[]; device?: string; up: boolean; uptime?: number; address?: string; via?: string; pppoe_ok?: boolean;
+};
+export type Internet = {
+  how: 'wan' | 'wifi' | 'ap'; online: boolean;
+  mode: { mode: 'router' | 'ap' | string };
+  wifi: { on: boolean; ssid?: string | null; up?: boolean; address?: string; gateway?: string };
+  wan: Wan | null;
+};
+export type Failover = {
+  supported: boolean; on: boolean; active: 'main' | 'backup' | null | string; since: number;
+  main: { up: boolean; ok: boolean; address?: string } | null;
+  backup: { device?: string; up: boolean; ok: boolean; address?: string } | null;
+  candidates: { device: string; kind: string; link: boolean }[]; vlan: boolean;
+};
+export type Sqm = {
+  installed: boolean; configured?: boolean; enabled?: boolean; interface?: string; interface_ok?: boolean;
+  running?: boolean; download?: number; upload?: number; qdisc?: string; script?: string;
+};
+export type Grade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F' | string;
+export type BloatSide = { ms: number; max_ms: number; increase_ms: number; grade: Grade; bps: number | null } | null;
+export type Bloat = {
+  none?: boolean; time?: number; idle_ms?: number; down?: BloatSide; up?: BloatSide; grade?: Grade;
+  upload_needs?: string | null; sqm: Sqm; suggest?: { download: number; upload: number; why: string } | null;
+  autorate_tip?: string | null; note?: string | null;
+};
+export type SpeedTest = { down_bps: number | null; up_bps: number | null; upload_needs: string | null; ping_ms: number | null; loss: number | null; time: number };
 
 export const label = (d: Device) => d.name || d.hostname || 'Unnamed device';

@@ -4,6 +4,7 @@ import {
   SignOut, Sun, Moon, Monitor, DotsThreeOutline, type Icon,
 } from '@phosphor-icons/react';
 import { Logo } from './ui/Logo';
+import { ChangeBar } from './ui/ChangeBar';
 import { me, routerName, signOut, theme, setTheme, type Theme } from './state';
 import { route, type Page } from './route';
 
@@ -77,6 +78,7 @@ export function Shell({ title, waiting, right, children }: {
           <h1>{title}</h1>
           <div class="right">{right}</div>
         </header>
+        <ChangeBar />
         <main class="content" id="content">{children}</main>
       </div>
 

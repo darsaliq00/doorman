@@ -5,10 +5,9 @@ import { canChange, routerName } from '../state';
 import { duration, bytes, ago } from '../format';
 import { Shell } from '../Shell';
 import { showToast } from '../ui/toast';
-import { useDevices, useSpeed, useNetMap, deviceIcon } from '../devices';
+import { useDevices, useSpeed, useNetMap, useInfo, deviceIcon } from '../devices';
 import { NetMap } from '../map/NetMap';
 import { go } from '../route';
-import { useInfo } from './MapPage';
 
 function DevIcon({ d }: { d: Device }) {
   const I = deviceIcon(d);

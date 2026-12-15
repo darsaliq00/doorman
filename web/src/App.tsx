@@ -1,14 +1,43 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import type { ComponentType } from 'preact';
 import { me, checkSession, applyTheme } from './state';
-import { route } from './route';
+import { route, type Page } from './route';
 import { SignIn } from './pages/SignIn';
 import { Home } from './pages/Home';
-import { Devices } from './pages/Devices';
-import { MapPage } from './pages/MapPage';
 import { More } from './pages/More';
 import { Soon } from './pages/Soon';
 import { Toast } from './ui/toast';
+import { AskDialog } from './ui/ask';
 import { Logo } from './ui/Logo';
+
+// Home and sign-in come with the first load; other pages are fetched the
+// first time they're opened, so the first page stays small however many
+// pages the app gets.
+const LAZY: Partial<Record<Page, () => Promise<ComponentType>>> = {
+  devices: () => import('./pages/Devices').then((m) => m.Devices),
+  map: () => import('./pages/MapPage').then((m) => m.MapPage),
+  wifi: () => import('./pages/Wifi').then((m) => m.Wifi),
+  internet: () => import('./pages/Internet').then((m) => m.InternetPage),
+};
+const loaded: Partial<Record<Page, ComponentType>> = {};
+
+function Lazy({ page }: { page: Page }) {
+  const [C, setC] = useState<ComponentType | null>(() => loaded[page] ?? null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (loaded[page]) return;
+    LAZY[page]!().then((c) => { loaded[page] = c; setC(() => c); }).catch(() => setFailed(true));
+  }, [page]);
+  if (failed) {
+    return (
+      <div class="page-loading" role="alert">
+        <p>This page didn’t load. The router may have been updated.</p>
+        <button class="btn quiet small" onClick={() => location.reload()}>Reload</button>
+      </div>
+    );
+  }
+  return C ? <C /> : <div class="page-loading" aria-busy="true" />;
+}
 
 export function App() {
   useEffect(() => { applyTheme(); void checkSession(); }, []);
@@ -21,8 +50,9 @@ export function App() {
   const page = route.value;
   return (
     <>
-      {page === 'home' ? <Home /> : page === 'devices' ? <Devices /> : page === 'map' ? <MapPage /> : page === 'more' ? <More /> : <Soon page={page} />}
+      {page === 'home' ? <Home /> : page === 'more' ? <More /> : LAZY[page] ? <Lazy key={page} page={page} /> : <Soon page={page} />}
       <Toast />
+      <AskDialog />
     </>
   );
 }

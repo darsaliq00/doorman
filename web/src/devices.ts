@@ -1,8 +1,9 @@
 import { Laptop, DeviceMobile, Television, Cpu, Question, HardDrives, Printer, SpeakerHifi, type Icon } from '@phosphor-icons/react';
-import { get, type Device, type DeviceList, type Speed, type NetMap, type MapLink } from './api';
+import { get, type Device, type DeviceList, type Speed, type NetMap, type MapLink, type Info } from './api';
 import { useShared } from './live';
 
 // The data behind Devices, Home and the map, shared between them.
+export const useInfo = () => useShared<Info>('info', () => get<Info>('info'), 10000);
 export const useDevices = () => useShared<DeviceList>('list', () => get<DeviceList>('list'), 5000);
 export const useSpeed = (every = 2000) => useShared<Speed>('speed', () => get<Speed>('speed'), every);
 /** false when the router's Doorman is too old to say where devices are connected; null until loaded. */

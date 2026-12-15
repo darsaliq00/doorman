@@ -4,7 +4,7 @@ A browser front end for Doorman, served by the router itself, that replaces
 LuCI for everyday use. You type `doorman.lan` and get Doorman; `openwrt.lan`
 (or the router's IP) still opens LuCI, untouched.
 
-Status: phases 1 and 2 built and tried on a real router (OpenWrt 25.12): doorman.lan, sign-in, Home with the live network map, Devices with the device panel.
+Status: phases 1 to 3 built and tried on a real router (OpenWrt 25.12): doorman.lan, sign-in, Home with the live network map, Devices with the device panel, WiFi (networks, QR codes, radios, guest WiFi) and Internet (connection, backup internet, speed test, lag test, SQM).
 
 ## 1. Goals and non-goals
 
@@ -180,7 +180,13 @@ router/doorman/www/     build output, committed so the router build needs no Nod
 ```
 
 - Preact + signals (about 10 KB), no CSS framework, plain CSS with custom
-  properties. Budget: JS 80 KB, CSS 15 KB, fonts 45 KB, all gzipped.
+  properties. Pages other than Home are loaded the first time they're opened.
+  Budget, gzipped: first load 60 KB of JS, all JS 160 KB, CSS 15 KB, fonts
+  55 KB (`web/scripts/size.mjs` fails the build past it).
+- Settings that could cut the router off go through the router's 90-second
+  undo: the page confirms once the router still answers after the change
+  (`web/src/change.ts`, like the phone app's `Api.change`). A bar under the top
+  bar shows it, and offers "Keep change" for a change made elsewhere.
 - `install.sh` and `openwrt/doorman/Makefile` gain a `doorman-web` package that
   copies `www/` to `/www/doorman/`, adds the symlink, `index_page` and the
   dnsmasq name. Uninstall removes all of it and restores `index_page`.

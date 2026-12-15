@@ -25,6 +25,6 @@ not be presented as the original Doorman or as made by its author.
 
 Third-party components keep their own licences; see the app's
 "Open-source licences" screen. The web app (web/, served by the router at
-/doorman/) uses Preact and Preact Signals (MIT), Phosphor Icons (MIT) and the
+/doorman/) uses Preact and Preact Signals (MIT), Phosphor Icons (MIT), uqr (MIT) and the
 Geist and Geist Mono fonts (SIL Open Font License 1.1); their licence texts
 ship with it as third-party-licenses.txt.

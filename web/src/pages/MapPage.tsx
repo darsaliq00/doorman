@@ -1,13 +1,9 @@
 import { WarningCircle } from '@phosphor-icons/react';
-import { get, type Info } from '../api';
 import { Shell } from '../Shell';
 import { NetMap } from '../map/NetMap';
-import { useDevices, useSpeed, useNetMap } from '../devices';
-import { useShared } from '../live';
+import { useDevices, useSpeed, useNetMap, useInfo } from '../devices';
 import { routerName } from '../state';
 import { go } from '../route';
-
-export const useInfo = () => useShared<Info>('info', () => get<Info>('info'), 10000);
 
 export function MapPage() {
   const list = useDevices();
