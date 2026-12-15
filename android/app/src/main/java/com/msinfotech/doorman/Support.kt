@@ -40,6 +40,27 @@ object Support {
         }
     }
 
+    /**
+     * Once, in the GitHub build: Android is starting to ask for extra steps
+     * to install apps from outside Google Play (developer verification), so
+     * Doorman should be on Google Play too. The F-Droid build doesn't ask.
+     */
+    fun askForPlay(a: MainActivity) {
+        val p = Prefs(a)
+        if (!BuildConfig.SELF_UPDATE || p.playAsked || !p.configured) return
+        p.playAsked = true
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Help bring Doorman to Google Play")
+            .setMessage("Android is starting to ask for extra steps to install apps from outside Google Play. " +
+                "Doorman stays on GitHub, and comes to F-Droid in a few months, but many people find Google Play easier. " +
+                "Getting there takes a developer account and a testing period.\n\n" +
+                "Doorman stays free and open source, with no paid features and no ads. " +
+                "If it helps you, a small donation helps bring it to Google Play.")
+            .setPositiveButton("Support") { _, _ -> pick(a) }
+            .setNegativeButton("Not now") { _, _ -> a.toast("OK. It's always under ⋮ → Support Doorman.") }
+            .show()
+    }
+
     private const val WEEK_MS = 7 * 24 * 3600 * 1000L
 
     private fun open(c: Context, url: String) = c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))

@@ -376,6 +376,7 @@ class MainActivity : AppCompatActivity() {
             else refresh()
             restartTicker()
             askAboutWaiting()
+            Support.askForPlay(this)
         }
         showRouterName()
     }
