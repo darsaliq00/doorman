@@ -71,6 +71,7 @@ define Package/doorman/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/mesh.sh $(1)/usr/share/doorman/mesh.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/ts-zone.sh $(1)/usr/share/doorman/ts-zone.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/uninstall.sh $(1)/usr/share/doorman/uninstall.sh
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/web.sh $(1)/usr/share/doorman/web.sh
 	echo "$(PKG_VERSION)" > $(1)/usr/share/doorman/version
 	# Setup runs from uci-defaults: right away when the package is installed,
 	# or on the first boot of a firmware image that includes Doorman.
@@ -85,4 +86,42 @@ sh /usr/share/doorman/uninstall.sh --package
 exit 0
 endef
 
+# The web app (http://doorman.lan), a separate package so routers with little
+# flash can leave it out. Its files are built from web/ and kept in
+# router/doorman/www, so building this package needs no Node.js.
+define Package/doorman-web
+  SECTION:=net
+  CATEGORY:=Network
+  TITLE:=Doorman in the browser, at http://doorman.lan
+  URL:=https://github.com/darsaliq00/doorman
+  DEPENDS:=+doorman
+  PKGARCH:=all
+endef
+
+define Package/doorman-web/description
+  The Doorman web app, served by the router itself. Open http://doorman.lan
+  on any computer or phone on the home network; the router's own address
+  still opens LuCI. Sign in with the router password or a Doorman key.
+endef
+
+define Package/doorman-web/install
+	$(INSTALL_DIR) $(1)/www/doorman
+	$(CP) $(PKG_BUILD_DIR)/www/* $(1)/www/doorman/
+endef
+
+define Package/doorman-web/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+sh /usr/share/doorman/web.sh on
+exit 0
+endef
+
+define Package/doorman-web/prerm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+sh /usr/share/doorman/web.sh off
+exit 0
+endef
+
 $(eval $(call BuildPackage,doorman))
+$(eval $(call BuildPackage,doorman-web))

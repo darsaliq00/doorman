@@ -27,6 +27,7 @@ if grep -q '# doorman schedules: begin' /etc/crontabs/root 2>/dev/null; then
 	sed -i '/# doorman schedules: begin/,/# doorman schedules: end/d' /etc/crontabs/root
 	/etc/init.d/cron restart >/dev/null 2>&1
 fi
+[ -f /usr/share/doorman/web.sh ] && sh /usr/share/doorman/web.sh off
 /etc/init.d/doorman stop 2>/dev/null
 /etc/init.d/doorman disable 2>/dev/null
 nft delete table inet doorman 2>/dev/null
@@ -39,7 +40,7 @@ sed -i '/doorman/d' /etc/sysupgrade.conf
 
 if [ $PKG = 0 ]; then
 	rm -rf /usr/share/ucode/doorman /usr/bin/doorman /etc/init.d/doorman /www-doorman /www-doorman-portal \
-		/etc/hotplug.d/iface/90-doorman /usr/share/doorman
+		/etc/hotplug.d/iface/90-doorman /usr/share/doorman /www/doorman
 fi
 [ $PURGE = 1 ] && rm -f /etc/config/doorman
 

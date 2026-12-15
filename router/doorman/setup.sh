@@ -45,6 +45,9 @@ uci set uhttpd.doorman.max_requests="$([ $small = 1 ] && echo 4 || echo 12)"
 uci -q delete uhttpd.devguard
 uci commit uhttpd
 
+# --- Web app at http://doorman.lan (when its files are installed) -----------
+[ -d /www/doorman ] && sh /usr/share/doorman/web.sh on
+
 # --- Tailscale zone: only the API and LuCI are reachable from the tailnet --
 # Reuses a zone the router already has for tailscale0 (see ts-zone.sh).
 sh /usr/share/doorman/ts-zone.sh >/dev/null
@@ -53,7 +56,8 @@ sh /usr/share/doorman/ts-zone.sh >/dev/null
 # its config file by itself and is reinstalled with the firmware) ---------
 if [ $PKG = 0 ]; then
 	for f in /usr/share/ucode/doorman/ /usr/bin/doorman /etc/init.d/doorman \
-		/www-doorman/ /etc/hotplug.d/iface/90-doorman /usr/share/doorman/ /etc/config/doorman; do
+		/www-doorman/ /etc/hotplug.d/iface/90-doorman /usr/share/doorman/ /etc/config/doorman \
+		/www/doorman/ /www/doorman.html /www/cgi-bin/doorman; do
 		grep -qx "$f" /etc/sysupgrade.conf || echo "$f" >> /etc/sysupgrade.conf
 	done
 fi

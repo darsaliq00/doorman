@@ -39,6 +39,14 @@ function from_token(token) {
 	return who;
 }
 
+// A person by their id ('owner' or a user section), or null if removed.
+function by_id(id) {
+	if (id == 'owner') return { id: 'owner', name: 'Owner', role: 'owner' };
+	let c = core.cursor();
+	if (!match('' + id, /^u_[0-9a-f]+$/) || c.get('doorman', id) != 'user') return null;
+	return { id, name: c.get('doorman', id, 'name') ?? '', role: c.get('doorman', id, 'role') ?? 'viewer' };
+}
+
 function router_name() {
 	return trim(core.sh('uci -q get system.@system[0].hostname')) || 'Router';
 }
@@ -87,4 +95,4 @@ function allowed(who, action, method, q) {
 	return true;
 }
 
-return { list, from_token, add, del, allowed, pair_url, router_name };
+return { list, from_token, by_id, add, del, allowed, pair_url, router_name };

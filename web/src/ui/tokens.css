@@ -1,0 +1,110 @@
+/* Doorman web: design tokens.
+   One accent (the app's brand blue), one cool grey ramp, status colours used
+   only for status. Light and dark follow the system unless picked in
+   Settings ([data-theme] on <html>). */
+
+@font-face {
+  font-family: 'Geist';
+  src: url('../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --font: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'Geist Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+
+  /* Light */
+  --bg: #f3f5f8;
+  --surface: #fcfdfe;
+  --surface-2: #edf0f4;
+  --line: #dde2e9;
+  --line-strong: #c6cdd8;
+  --ink: #121821;
+  --ink-2: #4f5968;
+  --ink-3: #6f7989;
+  --accent: #1e6fd9;
+  --accent-hover: #195fbc;
+  --accent-ink: #fbfcfe;
+  --accent-soft: #e2ecfb;
+  --accent-soft-ink: #0f3f86;
+  --ok: #2b7a30;
+  --ok-soft: #dcf1de;
+  --wait: #9a5c00;
+  --wait-soft: #fdebcf;
+  --bad: #c0282a;
+  --bad-soft: #fbe0de;
+  --down: #2a78d6;
+  --up: #eb6834;
+  --focus: #1e6fd9;
+  --shadow: 0 1px 2px rgb(22 34 51 / 0.06), 0 6px 20px -8px rgb(22 34 51 / 0.12);
+  --scrim: rgb(14 20 28 / 0.42);
+
+  --r-panel: 10px;
+  --r-control: 8px;
+  --rail: 236px;
+  --bar: 56px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0d1015;
+    --surface: #14181f;
+    --surface-2: #1b2029;
+    --line: #262d38;
+    --line-strong: #353e4c;
+    --ink: #e7ebf1;
+    --ink-2: #a2abb9;
+    --ink-3: #7e8899;
+    --accent: #4b8ff0;
+    --accent-hover: #6aa3f4;
+    --accent-ink: #08111f;
+    --accent-soft: #15253c;
+    --accent-soft-ink: #a9c9f7;
+    --ok: #5cb96a;
+    --ok-soft: #15291a;
+    --wait: #e2a548;
+    --wait-soft: #2d2212;
+    --bad: #ee6b66;
+    --bad-soft: #33191a;
+    --focus: #6aa3f4;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -10px rgb(0 0 0 / 0.6);
+    --scrim: rgb(0 0 0 / 0.55);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0d1015;
+  --surface: #14181f;
+  --surface-2: #1b2029;
+  --line: #262d38;
+  --line-strong: #353e4c;
+  --ink: #e7ebf1;
+  --ink-2: #a2abb9;
+  --ink-3: #7e8899;
+  --accent: #4b8ff0;
+  --accent-hover: #6aa3f4;
+  --accent-ink: #08111f;
+  --accent-soft: #15253c;
+  --accent-soft-ink: #a9c9f7;
+  --ok: #5cb96a;
+  --ok-soft: #15291a;
+  --wait: #e2a548;
+  --wait-soft: #2d2212;
+  --bad: #ee6b66;
+  --bad-soft: #33191a;
+  --focus: #6aa3f4;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -10px rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}

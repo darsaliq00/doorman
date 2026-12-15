@@ -27,7 +27,7 @@ rm -rf $lib
 put() { cp "$1" "$3" && chmod "$2" "$3"; }
 
 mkdir -p /usr/share/ucode/doorman /www-doorman/cgi-bin /www-doorman-portal/cgi-bin /usr/share/doorman
-for m in core devices wifi lan system diag health doctor bloat users audit alerts terminal adguard rgb pkgs limits game wifidoc sched ifaces mode networks uplink report usb internet vpn history sites failover portal mesh netmap; do
+for m in core devices wifi lan system diag health doctor bloat users audit alerts terminal adguard rgb pkgs limits game wifidoc sched ifaces mode networks uplink report usb internet vpn history sites failover portal mesh netmap web; do
 	put "$m.uc" 0644 "/usr/share/ucode/doorman/$m.uc"
 done
 put doorman 0755 /usr/bin/doorman
@@ -40,5 +40,11 @@ put extras.sh 0755 /usr/share/doorman/extras.sh
 put mesh.sh 0755 /usr/share/doorman/mesh.sh
 put ts-zone.sh 0755 /usr/share/doorman/ts-zone.sh
 put uninstall.sh 0755 /usr/share/doorman/uninstall.sh
+put web.sh 0755 /usr/share/doorman/web.sh
+
+# The web app (http://doorman.lan), when this folder has it.
+if [ -f www/index.html ]; then
+	rm -rf /www/doorman && mkdir -p /www/doorman && cp -r www/. /www/doorman/
+fi
 
 sh /usr/share/doorman/setup.sh

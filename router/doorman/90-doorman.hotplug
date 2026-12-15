@@ -1,8 +1,12 @@
 #!/bin/sh
-# Report internet up/down to the Doorman app (installed in /etc/hotplug.d/iface/).
+# Report internet up/down to the Doorman app (installed in /etc/hotplug.d/iface/),
+# and keep doorman.lan pointing at the router when its LAN address changes.
 [ "$ACTION" = ifup ] || [ "$ACTION" = ifdown ] || exit 0
 case "$INTERFACE" in
 	wan|wwan) ;;
+	lan)
+		[ "$ACTION" = ifup ] && [ -f /usr/share/doorman/web.sh ] && sh /usr/share/doorman/web.sh refresh
+		exit 0 ;;
 	*) exit 0 ;;
 esac
 kind=wan_up

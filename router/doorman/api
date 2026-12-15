@@ -1,7 +1,9 @@
 #!/usr/bin/ucode
-// Doorman HTTP API (CGI on port 8099). Reachable on the LAN and the tailnet,
-// never from the internet. Every request needs
-//   Authorization: Bearer <token>        (doorman pair shows it)
+// Doorman HTTP API (CGI on port 8099, and at /cgi-bin/doorman on the main
+// web server for the web app). Reachable on the LAN and the tailnet, never
+// from the internet. Every request needs one of
+//   Authorization: Bearer <token>        the phone app (doorman pair shows it)
+//   the dm_s session cookie              the web app, after web_login
 // Reads use GET, changes use POST with a JSON body. See README for the list.
 
 'use strict';
@@ -9,8 +11,8 @@
 let fs = require('fs');
 let core = require('doorman.core');
 
-function reply(code, obj) {
-	print(sprintf('Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n%J\n', code, obj));
+function reply(code, obj, extra) {
+	print(sprintf('Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n%s\r\n%J\n', code, extra ?? '', obj));
 	exit(0);
 }
 
@@ -25,11 +27,39 @@ for (let kv in split(getenv('QUERY_STRING') ?? '', '&')) {
 }
 
 let users = require('doorman.users');
-let auth = getenv('HTTP_AUTHORIZATION') ?? '';
-let who = substr(auth, 0, 7) == 'Bearer ' ? users.from_token(substr(auth, 7)) : null;
-if (!who) reply('401 Unauthorized', { error: 'bad token' });
-
+let web = require('doorman.web');
 let method = getenv('REQUEST_METHOD');
+let auth = getenv('HTTP_AUTHORIZATION') ?? '';
+let bearer = substr(auth, 0, 7) == 'Bearer ';
+let who = bearer ? users.from_token(substr(auth, 7)) : null;
+
+// The web app's sign-in page shows which router it is, like LuCI's does.
+if (q.a == 'web_hello')
+	reply('200 OK', { router: users.router_name(), signed_in: !!(who ?? web.from_cookie()) });
+
+// The web app: sign in, sign out, and the session cookie.
+if (!bearer && (q.a == 'web_login' || q.a == 'web_logout' || index(getenv('HTTP_COOKIE') ?? '', 'dm_s=') >= 0)) {
+	if (method == 'POST' && !web.same_origin())
+		reply('403 Forbidden', { error: 'this request did not come from the Doorman web app' });
+	if (q.a == 'web_login') {
+		if (method != 'POST') reply('405 Method Not Allowed', { error: 'use POST' });
+		let n = +(getenv('CONTENT_LENGTH') ?? 0);
+		if (n > 4096) reply('413 Payload Too Large', { error: 'too large' });
+		let b = core.parse_json(n > 0 ? fs.stdin.read(n) : '', null);
+		if (type(b) != 'object') reply('400 Bad Request', { error: 'send a password or a key' });
+		let r = web.login(b);
+		if (r.error) reply(r.status == 429 ? '429 Too Many Requests' : '401 Unauthorized', { error: r.error, wait: r.wait });
+		reply('200 OK', { ok: true, id: r.who.id, name: r.who.name, role: r.who.role, router: users.router_name() },
+			'Set-Cookie: ' + web.cookie(r.sid, r.max_age) + '\r\n');
+	}
+	if (q.a == 'web_logout') {
+		web.logout();
+		reply('200 OK', { ok: true }, 'Set-Cookie: ' + web.cookie('', 0) + '\r\n');
+	}
+	who = web.from_cookie();
+}
+if (!who) reply('401 Unauthorized', { error: bearer ? 'bad token' : 'sign in first' });
+
 let body = {};
 if (method == 'POST') {
 	let n = +(getenv('CONTENT_LENGTH') ?? 0);
