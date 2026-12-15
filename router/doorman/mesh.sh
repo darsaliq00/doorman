@@ -567,6 +567,11 @@ node_setup() {  # NOW; the profile from the main router's API comes on stdin
 	# The mesh network, not on the LAN yet: the cable is still in.
 	mesh_section "$r" "$id" "$key"
 	uci -q delete wireless.$SEC.network
+	# A fixed address: the main router names mesh routers by it, and the one
+	# OpenWrt picks itself can change when the router restarts.
+	mac="$(uci -q get wireless.$SEC.macaddr)"
+	case "$mac" in ??:??:??:??:??:??) ;; *) mac="02$(head -c 5 /dev/urandom | hexdump -v -e '1/1 ":%02x"')" ;; esac
+	uci set wireless.$SEC.macaddr="$mac"
 	want=0; n=0
 	while [ -n "$(j "@.wifi[$n].ssid")" ]; do
 		band="$(j "@.wifi[$n].band")"
