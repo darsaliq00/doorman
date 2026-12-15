@@ -110,7 +110,8 @@ class Api(private val context: Context, private val routerId: String? = null) {
         // Direct: plain HTTP over whatever network the phone has (its own
         // Tailscale or VPN app, or home WiFi). Long-poll "wait" needs ~30 s.
         return withContext(Dispatchers.IO) {
-            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            val u = java.net.URL(url)
+            val c = (Lan.networkFor(context, u.host)?.openConnection(u) ?: u.openConnection()) as java.net.HttpURLConnection
             try {
                 c.requestMethod = method
                 c.connectTimeout = 10_000

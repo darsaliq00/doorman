@@ -27,6 +27,9 @@ class WifiPage(a: MainActivity) : Page(a) {
 
         root.card {
             row("WiFi doctor", "Signal of every device, and the quietest channel", icon = R.drawable.ic_wifi) { WifiDoctor.open(a) }
+            row("Mesh WiFi", "More WiFi range with a second router, no cable needed") {
+                a.startActivity(android.content.Intent(a, MeshActivity::class.java))
+            }
         }
         root.sectionTitle("Your WiFi")
         steer?.let { s -> oneName(root, s) }

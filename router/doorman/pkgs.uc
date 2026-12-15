@@ -622,7 +622,10 @@ function upload(name, data) {
 	if (!bin || length(bin) < 1000) return { error: 'the file is empty or damaged' };
 	let f = '/tmp/' + name;
 	fs.writefile(f, bin);
-	let inst = apk() ? 'apk add --progress-fd 3 --allow-untrusted ' : 'opkg install --force-reinstall ';
+	// Without the package feeds first: the router may be offline, and nothing
+	// else is needed unless a new version asks for another package.
+	let inst = apk() ? 'apk add --no-network --allow-untrusted ' + core.shq(f) + ' || apk add --progress-fd 3 --allow-untrusted '
+		: 'opkg install --force-reinstall ';
 	return enqueue([{ action: 'update', name: 'doorman', file: f, size: length(bin),
 		sh: 'echo install > "$Q/$I.phase"\n' + inst + core.shq(f) + '\nrc=$?; rm -f ' + core.shq(f) + '; exit $rc\n' }]);
 }

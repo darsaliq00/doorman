@@ -1,9 +1,7 @@
 package com.msinfotech.doorman
 
-import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
-import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
@@ -22,12 +20,11 @@ import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.net.Inet4Address
 
 /**
  * Set up Doorman on a router from the phone: the router's address and admin
  * password are enough. Over SSH the app checks the router, copies the Doorman
- * package to it, installs it (the package manager fetches what it needs),
+ * package to it and installs it (no internet needed: the package is in the app),
  * optionally installs and signs in Tailscale for use away from home, and pairs
  * the app with the router's token. The password is never saved.
  */
@@ -59,7 +56,8 @@ class RouterSetupActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-1, -2).apply { marginStart = -dp(16); marginEnd = -dp(16) })
         root.addView(TextView(this).apply {
             text = "Doorman installs itself on your OpenWrt router. Connect this phone to the router's WiFi, " +
-                "then type the router's address and its admin (LuCI) password.\n\n" +
+                "then type the router's address and its admin (LuCI) password. " +
+                "The router doesn't need internet for this.\n\n" +
                 "The password is only used for this setup and is never saved."
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
         })
@@ -71,11 +69,11 @@ class RouterSetupActivity : AppCompatActivity() {
             root.addView(l, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
             return e
         }
-        host = field("Router address", gateway() ?: "192.168.1.1", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        host = field("Router address", Lan.gateway(this) ?: "192.168.1.1", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         user = field("Username", "root", InputType.TYPE_CLASS_TEXT)
         pass = field("Password (blank if none is set yet)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         remote = MaterialSwitch(this).apply {
-            text = "Also use it away from home (installs Tailscale on the router, about 12 MB)"
+            text = "Also use it away from home (installs Tailscale on the router, about 12 MB; needs internet)"
             isChecked = true
         }
         root.addView(remote, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
@@ -104,13 +102,6 @@ class RouterSetupActivity : AppCompatActivity() {
     }
 
     private lateinit var detailsToggle: MaterialButton
-
-    /** The phone's default gateway on WiFi: almost always the router. */
-    private fun gateway(): String? = try {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        cm.getLinkProperties(cm.activeNetwork)?.routes
-            ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress
-    } catch (e: Exception) { null }
 
     private fun note(s: String) {
         log.append(s).append('\n')
@@ -170,7 +161,7 @@ class RouterSetupActivity : AppCompatActivity() {
                 line.startsWith("@@step ") -> runOnUiThread {
                     when (line.removePrefix("@@step ")) {
                         "update" -> step("Getting the package lists")
-                        "install" -> step("Installing (the router downloads what it needs)")
+                        "install" -> step("Installing")
                         "start" -> step("Starting Doorman")
                     }
                 }
@@ -197,7 +188,6 @@ class RouterSetupActivity : AppCompatActivity() {
         val have = info["doorman"].orEmpty()
         val mine = Updater.appVersion(this)
         if (have.isEmpty() || have == "old" || Updater.newer(mine, have)) {
-            if (info["online"] != "1") throw Exception("The router has no internet. It needs it once to download what Doorman uses.")
             step(if (have.isEmpty()) "Getting Doorman $mine for the router" else "Updating Doorman on the router ($have → $mine)")
             val pkg = RouterPackage.get(this, info["ext"] ?: "apk") { note(it) }
             val f = "/tmp/doorman-setup." + (info["ext"] ?: "apk")
@@ -207,7 +197,9 @@ class RouterSetupActivity : AppCompatActivity() {
 
         var url: String
         val direct: Boolean
-        if (remote.isChecked) {
+        val offline = info["online"] != "1"
+        if (remote.isChecked && offline) step("No internet on the router: skipping Tailscale for now")
+        if (remote.isChecked && !offline) {
             if (info["tailscale"] != "1") {
                 step("Installing Tailscale")
                 script(ssh, "tailscale")
@@ -254,8 +246,10 @@ class RouterSetupActivity : AppCompatActivity() {
         val pair = JSONObject(out.toString().substring(out.indexOf("{")))
         if (direct) url = "http://${pair.optString("lan_ip").ifEmpty { ssh.host }}:8099"
         val prefs = Prefs(this)
-        val id = prefs.newRouterId()
-        val name = pair.optString("name").takeIf { it.isNotBlank() && it != "OpenWrt" } ?: if (prefs.routers.isEmpty()) "Home" else "Router ${prefs.routers.size + 1}"
+        // Set up again (e.g. for Tailscale later): the same router, not a second one.
+        val before = prefs.routers.firstOrNull { it.token == pair.getString("token") }
+        val id = before?.id ?: prefs.newRouterId()
+        val name = before?.name ?: pair.optString("name").takeIf { it.isNotBlank() && it != "OpenWrt" } ?: if (prefs.routers.isEmpty()) "Home" else "Router ${prefs.routers.size + 1}"
         prefs.saveRouter(Router(id, name, url, pair.getString("token"), direct))
 
         step("Checking the app can reach Doorman")
@@ -267,15 +261,17 @@ class RouterSetupActivity : AppCompatActivity() {
             if (i == 3 && !direct) { note("checking Tailscale on the router"); tsLogin(ssh) }
         }
         if (!reached) {
-            prefs.removeRouter(id)
+            if (before != null) prefs.saveRouter(before) else prefs.removeRouter(id)
             throw Exception(if (direct) "Doorman is installed, but the app can't reach it at $url yet."
                 else "Doorman is installed, but the app can't reach it at $url. Check that Tailscale is on in this phone with the same account as the router, then tap Set up again.")
         }
         prefs.currentId = id
-        prefs.quickSetupPending = true
+        if (before == null) prefs.quickSetupPending = true
         current?.let { it.text = "✓  " + it.text.removePrefix("•  ") }
         bar.visibility = View.GONE
-        status.text = "Done. Doorman is set up on $name."
+        status.text = "Done. Doorman is set up on $name." + if (offline)
+            "\n\nThe router has no internet yet, so Doorman works at home for now. Data graphs are added by themselves once it is online." +
+                (if (remote.isChecked) " For use away from home, run this setup again then." else "") else ""
         GuardService.start(this)
         go.text = "Open Doorman"; go.isEnabled = true
         go.setOnClickListener {

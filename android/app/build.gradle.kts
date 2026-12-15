@@ -21,8 +21,8 @@ android {
         applicationId = "com.msinfotech.doorman"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "3.7.0"
+        versionCode = 47
+        versionName = "3.8.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -40,6 +40,7 @@ android {
             buildConfigField("boolean", "SELF_UPDATE", "false")
         }
     }
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("meshscript"))
     sourceSets["github"].assets.srcDir(layout.buildDirectory.dir("routerpkg"))
 
     signingConfigs {
@@ -98,5 +99,11 @@ val copyRouterPackages by tasks.registering(Sync::class) {
     }
     into(layout.buildDirectory.dir("routerpkg/router"))
 }
+// The mesh script runs on the second router too: the app copies it there.
+val copyMeshScript by tasks.registering(Sync::class) {
+    from(rootProject.file("../router/doorman/mesh.sh"))
+    into(layout.buildDirectory.dir("meshscript"))
+}
+tasks.named("preBuild") { dependsOn(copyMeshScript) }
 tasks.matching { it.name.startsWith("pre") && it.name.contains("Github") && it.name.endsWith("Build") }
     .configureEach { dependsOn(copyRouterPackages) }

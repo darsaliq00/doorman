@@ -22,7 +22,13 @@ online() {
 }
 refresh() {
 	step update
-	if [ $MGR = apk ]; then apk update; else opkg update; fi || fail "Couldn't download the package lists. Check the router's internet."
+	if [ $MGR = apk ]; then apk update; else opkg update; fi
+}
+# What Doorman needs and this firmware doesn't have (normally nothing).
+missing() {
+	m=""
+	for p in ucode ucode-mod-fs ucode-mod-uci uhttpd firewall4; do have $p || m="$m $p"; done
+	echo $m
 }
 
 case "$1" in
@@ -36,6 +42,7 @@ check)
 	info "ext=$EXT"
 	info "free_kb=$(free_kb)"
 	info "online=$(online && echo 1 || echo 0)"
+	info "missing=$(missing)"
 	if have doorman; then
 		info "doorman=$(cat /usr/share/doorman/version 2>/dev/null || echo old)"
 	else
@@ -49,22 +56,23 @@ install)
 	[ -s "$f" ] || fail "The package didn't arrive on the router."
 	free=$(free_kb)
 	[ -n "$free" ] && [ "$free" -lt 1024 ] && fail "Not enough space on the router: ${free} KB free, needs about 1 MB."
-	online || fail "The router has no internet. It needs it once to download what Doorman uses."
-	refresh
+	# Everything Doorman needs is normally in the firmware, so it installs
+	# without internet. The optional packages follow when there is some
+	# (/usr/share/doorman/extras.sh).
+	need="$(missing)"
+	net=--no-network   # don't wait for package feeds that aren't needed
+	if [ -n "$need" ]; then
+		online || fail "This router's firmware lacks $need. Connect the router to the internet once, then try again."
+		refresh || fail "Couldn't download the package lists. Check the router's internet."
+		net=
+	fi
 	step install
 	if [ $MGR = apk ]; then
-		apk add --allow-untrusted "$f" || fail "Installing Doorman failed (see details)."
+		apk add $net --allow-untrusted "$f" || fail "Installing Doorman failed (see details)."
 	else
 		opkg install "$f" || fail "Installing Doorman failed (see details)."
 	fi
 	rm -f "$f"
-	# Bridge filtering (holding new devices on WiFi/LAN): best effort, since
-	# snapshot firmware often can't install kernel modules.
-	if ! nft add table bridge doorman_probe >/dev/null 2>&1; then
-		if [ $MGR = apk ]; then apk add kmod-nft-bridge >/dev/null 2>&1; else opkg install kmod-nft-bridge >/dev/null 2>&1; fi
-		nft add table bridge doorman_probe >/dev/null 2>&1 || echo "Note: kmod-nft-bridge isn't available for this firmware, so new devices are cut off from the internet but can still reach other devices on the LAN."
-	fi
-	nft delete table bridge doorman_probe >/dev/null 2>&1
 	step start
 	/etc/init.d/doorman enable >/dev/null 2>&1
 	/etc/init.d/doorman restart >/dev/null 2>&1
@@ -76,7 +84,7 @@ tailscale)
 	have tailscale && { echo "@@done"; exit 0; }
 	free=$(free_kb)
 	[ -n "$free" ] && [ "$free" -lt 12000 ] && fail "Tailscale needs about 12 MB; the router has ${free} KB free. Doorman still works at home."
-	refresh
+	refresh || fail "Couldn't download the package lists. Check the router's internet."
 	step install
 	if [ $MGR = apk ]; then apk add tailscale; else opkg install tailscale; fi || fail "Installing Tailscale failed (see details)."
 	/etc/init.d/tailscale enable >/dev/null 2>&1

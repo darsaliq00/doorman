@@ -24,7 +24,7 @@ class HomePage(a: MainActivity) : Page(a) {
         game = try { a.api.get("game") } catch (e: Exception) { null }
         snap = try { a.api.list() } catch (e: Exception) { null }
         today = try { a.api.get("today") } catch (e: Exception) { null }
-        Updater.check(a, force)
+        Updater.checkInBackground(a, force)
     }
 
     private var snap: Snapshot? = null
@@ -48,7 +48,7 @@ class HomePage(a: MainActivity) : Page(a) {
     override fun render(root: LinearLayout) {
         speedText = null
         errorCard(root)
-        val i = info ?: run { root.card { row("Connecting to your router…", "Through the app's own Tailscale connection") }; return }
+        val i = info ?: run { root.card { row("Connecting to your router…", if (a.api.direct) "Over this phone's own network" else "Through the app's own Tailscale connection") }; return }
         val wan = i.optJSONObject("wan") ?: JSONObject()
         Updater.card(a, root)
 

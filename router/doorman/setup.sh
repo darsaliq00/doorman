@@ -81,20 +81,10 @@ echo
 echo "Doorman installed. Protection is $( [ "$(uci -q get doorman.main.enforce)" = 1 ] && echo ON || echo OFF )."
 [ $small = 1 ] && echo "Small-router mode is ON (see: doorman doctor)."
 echo "Connect the app with:  doorman pair"
-# After an update, check devices still get online (DNS, firewall, rules) once
-# the services have settled, and repair what can be repaired.
-# kmod-nft-bridge is optional in the package (snapshot firmware may lack it),
-# so apk would drop it as unneeded on updates: ask for it by name once the
-# package manager is free again. Then check devices still get online.
-# nlbwmon counts data per device (download/upload). Installed once by
-# default, not on small routers (RAM); if it's removed later, it stays removed.
-nlbw=0
-[ $small = 0 ] && [ "$(uci -q get doorman.main.nlbw_auto)" != 1 ] && nlbw=1 && uci set doorman.main.nlbw_auto=1 && uci commit doorman
+# Once the services have settled and the package manager is free again: the
+# optional packages (when there is internet, see extras.sh), then check that
+# devices still get online and repair what can be repaired.
 (sleep 30
- if [ -x /usr/bin/apk ]; then apk add kmod-nft-bridge; else opkg install kmod-nft-bridge; fi
- if [ $nlbw = 1 ] && [ ! -x /usr/sbin/nlbw ]; then
-	if [ -x /usr/bin/apk ]; then apk add nlbwmon; else opkg update && opkg install nlbwmon; fi
-	/etc/init.d/nlbwmon enable; /etc/init.d/nlbwmon start
- fi
+ sh /usr/share/doorman/extras.sh
  /usr/bin/doorman selfcheck --fix) >/dev/null 2>&1 </dev/null &
 exit 0

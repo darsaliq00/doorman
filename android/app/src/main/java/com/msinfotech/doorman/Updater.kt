@@ -23,7 +23,9 @@ import java.net.URL
  * New Doorman releases on GitHub: a card on Home when the app or the router
  * part is older, with buttons that update each one. The app downloads the new
  * APK and hands it to Android's installer; the router updates its package
- * from the same release through the package queue.
+ * from the same release through the package queue. The app also carries the
+ * router package of its own version: a router that is older gets that one
+ * straight from the phone, without internet.
  */
 object Updater {
     private const val REPO = "darsaliq00/doorman"
@@ -52,7 +54,8 @@ object Updater {
 
     /** Called from Home's load(): asks GitHub at most every 6 hours, the router every time. */
     suspend fun check(a: MainActivity, force: Boolean = false) {
-        if (force || latest == null || System.currentTimeMillis() - checkedAt > CHECK_EVERY) {
+        // No answer (no internet): not again for five minutes.
+        if (force || System.currentTimeMillis() - checkedAt > (if (latest == null) 300_000L else CHECK_EVERY)) {
             latest = try { fetchLatest() } catch (e: Exception) { latest }
             checkedAt = System.currentTimeMillis()
         }
@@ -65,6 +68,54 @@ object Updater {
             askedFresh = v
             router = try { a.api.get("agent_version", "fresh=1") } catch (e: Exception) { router }
         }
+    }
+
+    /** Home doesn't wait for this: without internet it can take a while. */
+    fun checkInBackground(a: MainActivity, force: Boolean) {
+        a.lifecycleScope.launch {
+            check(a, force)
+            if (a.current is HomePage) a.redraw()
+            autoUpdate(a)
+        }
+    }
+
+    // --- The router package inside this app ---
+
+    /** F-Droid builds don't carry it. */
+    fun carriesPackage(c: Context): Boolean = try {
+        c.assets.list("router").orEmpty().any { it.contains("-" + appVersion(c) + "-") }
+    } catch (e: java.io.IOException) { false }
+
+    /** The router is older than this app, takes packages from it (3.4.5 and newer) and this app has one. */
+    private fun canSend(a: MainActivity): Boolean {
+        val have = router?.optString("installed").orEmpty()
+        return a.role == "owner" && have.isNotEmpty() && newer(appVersion(a), have) && !newer("3.4.5", have) && carriesPackage(a)
+    }
+
+    private fun sendPackage(a: MainActivity) {
+        a.lifecycleScope.launch {
+            val pkg = try {
+                // apk on OpenWrt 25 and newer (and snapshots), ipk before.
+                val v = a.api.get("info").optString("version")
+                val ext = if ((v.substringBefore('.').toIntOrNull() ?: 99) >= 25) "apk" else "ipk"
+                withContext(Dispatchers.IO) { RouterPackage.bundled(a, ext) }
+            } catch (e: Exception) { a.toast("Can't update the router: ${e.message}"); return@launch } ?: return@launch
+            PkgJob.run(a, "pkg_upload", listOf(pkg.first), "Updating the router", "Router updated",
+                JSONObject().put("data", android.util.Base64.encodeToString(pkg.second, android.util.Base64.NO_WRAP))) {
+                // Don't offer it again while the router is still looking for updates.
+                router = JSONObject().put("installed", appVersion(a)).put("update", false)
+            }
+        }
+    }
+
+    /** With "Update the router with the app" on: once per version and router. */
+    private fun autoUpdate(a: MainActivity) {
+        val p = Prefs(a)
+        if (!p.routerFollowsApp || p.lockMode == AppLock.ACTIONS || !canSend(a)) return
+        val key = "${p.current?.id}:${appVersion(a)}"
+        if (p.routerUpdateTried == key) return
+        p.routerUpdateTried = key
+        sendPackage(a)
     }
 
     private suspend fun fetchLatest(): Release = withContext(Dispatchers.IO) {
@@ -83,24 +134,25 @@ object Updater {
     }
 
     private fun appBehind(a: MainActivity) = latest?.let { it.apkUrl != null && newer(it.version, appVersion(a)) } == true
-    private fun routerBehind() = router?.optBoolean("update") == true
+    private fun routerBehind(a: MainActivity) = router?.optBoolean("update") == true || canSend(a)
 
     /** The update card at the top of Home, when anything is out of date. */
     fun card(a: MainActivity, root: LinearLayout) {
-        val rel = latest ?: return
+        val rel = latest
         val app = BuildConfig.SELF_UPDATE && appBehind(a)   // F-Droid updates the app itself
-        val rt = routerBehind() && a.role != "viewer"
+        val rt = routerBehind(a) && a.role != "viewer"
         if (!app && !rt) return
-        if (dismissed == rel.version) return
+        val version = if (rel != null && newer(rel.version, appVersion(a))) rel.version else appVersion(a)
+        if (dismissed == version) return
         root.card(a.attrColor(com.google.android.material.R.attr.colorTertiaryContainer)) {
-            row("Doorman ${rel.version} is out", listOfNotNull(
+            row(if (app) "Doorman $version is out" else "Doorman $version for your router", listOfNotNull(
                 if (app) "This phone has ${appVersion(a)}" else null,
                 if (rt) "The router has ${router?.optString("installed")}" else null,
-            ).joinToString(" · "), icon = R.drawable.ic_refresh) { notes(a, rel) }
+            ).joinToString(" · "), icon = R.drawable.ic_refresh, onClick = rel?.let { { notes(a, it) } })
             val btns = buildList<Pair<String, () -> Unit>> {
-                if (app) add("Update app" to { updateApp(a, rel) })
+                if (app && rel != null) add("Update app" to { updateApp(a, rel) })
                 if (rt) add("Update router" to { updateRouter(a) })
-                add("Later" to { dismissed = rel.version; a.redraw() })
+                add("Later" to { dismissed = version; a.redraw() })
             }
             buttons(*btns.toTypedArray())
         }
@@ -120,9 +172,12 @@ object Updater {
             a.toast("Checking for updates…")
             check(a, force = true)
             val rel = latest
-            if (rel == null) { a.toast("Couldn't reach GitHub. Check the phone's internet."); return@launch }
+            if (rel == null) {
+                if (canSend(a)) updateRouter(a) else a.toast("Couldn't reach GitHub. Check the phone's internet.")
+                return@launch
+            }
             val app = BuildConfig.SELF_UPDATE && appBehind(a)
-            val rt = routerBehind()
+            val rt = routerBehind(a)
             val lines = buildList {
                 add("Latest: Doorman ${rel.version}")
                 add("This phone: ${appVersion(a)}" + if (app) " (update available)" else "")
@@ -159,6 +214,18 @@ object Updater {
     }
 
     fun updateRouter(a: MainActivity) {
+        if (canSend(a) && latest?.let { newer(it.version, appVersion(a)) } != true) {
+            val auto = Prefs(a).routerFollowsApp
+            MaterialAlertDialogBuilder(a).setTitle("Update the router?")
+                .setMessage("This app sends Doorman ${appVersion(a)} to the router and installs it there. No internet needed. " +
+                    "The app may lose the router for a few seconds while Doorman restarts." +
+                    if (auto) "" else "\n\n\"Always\" also does it by itself after future app updates (Router → Update the router with the app).")
+                .setPositiveButton("Update") { _, _ -> sendPackage(a) }
+                .setNegativeButton("Cancel", null)
+                .apply { if (!auto) setNeutralButton("Always") { _, _ -> Prefs(a).routerFollowsApp = true; sendPackage(a) } }
+                .show()
+            return
+        }
         a.confirm("Update the router?", "The router downloads Doorman ${latest?.version ?: ""} from GitHub and installs it. " +
             "The app may lose the router for a few seconds while it restarts its service.", "Update") {
             PkgJob.run(a, "pkg_update", listOf("doorman"), "Updating the router", "Router updated")

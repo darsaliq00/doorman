@@ -43,16 +43,20 @@ object PkgQueue {
 
     fun item(name: String): JSONObject? = job?.optJSONArray("items")?.objects()?.lastOrNull { it.optString("name") == name }
 
-    /** Start (or keep) watching the queue on the current router. */
-    fun watch(context: Context) {
+    /**
+     * Start (or keep) watching the queue on the current router. [started]: a
+     * job was just started, so it counts even if it is over before the first look.
+     */
+    fun watch(context: Context, started: Boolean = false) {
         val app = context.applicationContext
         val rid = Prefs(app).current?.id
         if (poller?.isActive == true && rid == routerId) return
         poller?.cancel()
         routerId = rid
+        if (started) job = null
         poller = scope.launch {
             val api = Api(app, rid)
-            var wasRunning = false
+            var wasRunning = started
             var errors = 0
             while (isActive) {
                 val j = try { api.get("pkg_job").also { errors = 0 } } catch (e: Exception) {

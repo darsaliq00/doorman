@@ -217,6 +217,11 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("App settings", "This router's address and token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
             row("Support Doorman", "Free and open source. Donate by UPI or card (India) or Buy Me a Coffee") { Support.pick(a) }
             row("Check for updates", "App and router, from GitHub") { Updater.checkNow(a) }
+            if (a.role == "owner" && Updater.carriesPackage(a)) switchRow("Update the router with the app",
+                "When this app is newer, it sends its own router package. No internet needed", Prefs(a).routerFollowsApp) { on ->
+                Prefs(a).routerFollowsApp = on
+                if (on) Updater.checkInBackground(a, false)
+            }
             if (a.role == "owner") row("Install router package from file", "Update Doorman on the router by hand with a .apk or .ipk") { Updater.installFromFile(a) }
             if (a.role != "viewer") row("Send diagnostics", "A report for the developer when something doesn't work (no passwords)") { sendDiagnostics() }
             row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }

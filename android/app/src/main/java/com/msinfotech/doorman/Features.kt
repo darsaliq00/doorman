@@ -341,14 +341,14 @@ fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }
 /** Runs a package job on the router (install or update, one or several packages) and shows its progress. */
 object PkgJob {
     /** Start a package job (outside the Store) and show its progress in a small dialog. */
-    fun run(a: MainActivity, action: String, names: List<String>, title: String, done: String, extra: JSONObject? = null) {
+    fun run(a: MainActivity, action: String, names: List<String>, title: String, done: String, extra: JSONObject? = null, onOk: () -> Unit = {}) {
         a.lifecycleScope.launch {
             try {
                 val body = JSONObject().put("name", names.joinToString(" "))
                 extra?.keys()?.forEach { body.put(it, extra.get(it)) }
                 a.api.post(action, body)
             } catch (e: Exception) { a.toast(e.message?.take(160) ?: "failed"); return@launch }
-            PkgQueue.watch(a)
+            PkgQueue.watch(a, started = true)
             kotlinx.coroutines.delay(700)
             if (PkgQueue.job?.has("items") == false) { watchLegacy(a, title, done); return@launch }
             val head = android.widget.TextView(a).apply { setPadding(a.dp(20), a.dp(8), a.dp(20), 0) }
@@ -373,6 +373,7 @@ object PkgJob {
                 PkgQueue.listeners -= onUpdate; PkgQueue.finishedListeners -= onDone
                 val ok = j.optString("state") == "done"
                 if (dlg.isShowing) dlg.dismiss()
+                if (ok) onOk()
                 a.toast(if (ok) done else "Didn't work: open Store for details")
                 StorePage.Cache.clear(a)
                 a.current?.force = true
@@ -381,7 +382,7 @@ object PkgJob {
             PkgQueue.listeners += onUpdate
             PkgQueue.finishedListeners += onDone
             dlg.setOnDismissListener { PkgQueue.listeners -= onUpdate }
-            PkgQueue.job?.let { show(it) }
+            PkgQueue.job?.let { if (it.optString("state") == "running") show(it) else onDone(it) }
         }
     }
 

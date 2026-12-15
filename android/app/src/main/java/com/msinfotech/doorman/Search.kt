@@ -53,6 +53,9 @@ object Search {
             },
 
             Item("WiFi doctor", wifi, "signal weak slow channel scan") { WifiDoctor.open(it) },
+            Item("Mesh WiFi", wifi, "second router extender repeater range 802.11s add node coverage", popular = true) {
+                it.startActivity(Intent(it, MeshActivity::class.java))
+            },
             Item("Change WiFi name", wifi, "ssid rename network", CHANGE, at = "Change name"),
             Item("Change WiFi password", wifi, "key wpa security", CHANGE, at = "Change password", popular = true),
             Item("Share WiFi with QR", wifi, "code guest scan connect", at = "Share with QR"),
@@ -96,6 +99,7 @@ object Search {
             Item("App lock", router, "fingerprint face pin security"),
             Item("App settings", router, "token address tailscale connection") { it.startActivity(Intent(it, SetupActivity::class.java)) },
             Item("Check for updates", router, "doorman new version upgrade app") { Updater.checkNow(it) },
+            Item("Update the router with the app", router, "automatic update package offline", OWNER),
             Item("Install router package from file", router, "apk ipk manual update", OWNER),
             Item("Send diagnostics", router, "bug report problem help", CHANGE),
             Item("Support Doorman", router, "donate coffee upi") { Support.pick(it) },

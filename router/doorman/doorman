@@ -207,7 +207,7 @@ case 'watch':
 	alerts.boot_check();
 	require('doorman.rgb').reapply();       // a fixed light colour survives restarts
 	require('doorman.portal').apply_rules();
-	let extra = ['history', 'sites', 'failover'];
+	let extra = ['history', 'sites', 'failover'], extras_at = core.now() + 120;
 	while (true) {
 		for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
 		dev.refresh_pauses();
@@ -216,6 +216,12 @@ case 'watch':
 		wifi.guest_timer();
 		alerts.check();
 		for (let m in extra) try { require('doorman.' + m).tick(); } catch (e) { warn(sprintf('%s: %s\n', m, e.message)); }
+		// Doorman was installed without internet: get the optional packages once there is some.
+		if (core.now() >= extras_at) {
+			extras_at = core.now() + 180;
+			if (fs.stat('/etc/doorman/extras-pending'))
+				system('sh /usr/share/doorman/extras.sh --if-pending >/dev/null 2>&1 </dev/null &');
+		}
 		system(core.small() ? 'sleep 20' : 'sleep 10');
 	}
 

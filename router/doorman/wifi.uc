@@ -86,6 +86,8 @@ function set_network(id, f) {
 function set_radio(id, f) {
 	return core.apply(['wireless'], RELOAD, (c) => {
 		if (c.get('wireless', id) != 'wifi-device') return { error: 'unknown radio' };
+		if (('channel' in f || 'htmode' in f || 'enabled' in f) && require('doorman.mesh').uses_radio(c, id))
+			return { error: 'your mesh routers are connected through this radio, and this change would cut them off' };
 		if ('channel' in f) {
 			let ch = '' + f.channel;
 			if (ch != 'auto' && !match(ch, /^[0-9]{1,3}$/)) return { error: 'bad channel' };

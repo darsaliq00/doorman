@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doorman
-PKG_VERSION:=3.7.0
+PKG_VERSION:=3.8.0
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Mohammad Saliq (github.com/darsaliq00)
@@ -67,6 +67,8 @@ define Package/doorman/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/90-doorman.hotplug $(1)/etc/hotplug.d/iface/90-doorman
 	$(INSTALL_DIR) $(1)/usr/share/doorman
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/setup.sh $(1)/usr/share/doorman/setup.sh
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/extras.sh $(1)/usr/share/doorman/extras.sh
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/mesh.sh $(1)/usr/share/doorman/mesh.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/ts-zone.sh $(1)/usr/share/doorman/ts-zone.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/uninstall.sh $(1)/usr/share/doorman/uninstall.sh
 	echo "$(PKG_VERSION)" > $(1)/usr/share/doorman/version

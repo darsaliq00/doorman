@@ -100,6 +100,16 @@ class Prefs(context: Context) {
         get() = p.getBoolean("support_card_done", false)
         set(v) = p.edit().putBoolean("support_card_done", v).apply()
 
+    /** Send the router the package inside this app whenever the router's is older. */
+    var routerFollowsApp: Boolean
+        get() = p.getBoolean("router_follows_app", false)
+        set(v) = p.edit().putBoolean("router_follows_app", v).apply()
+
+    /** The last automatic router update tried ("router:version"), so a failing one isn't repeated. */
+    var routerUpdateTried: String
+        get() = p.getString("router_update_tried", "") ?: ""
+        set(v) = p.edit().putString("router_update_tried", v).apply()
+
     var joined: Boolean
         get() = p.getBoolean("joined", false)
         set(v) = p.edit().putBoolean("joined", v).apply()

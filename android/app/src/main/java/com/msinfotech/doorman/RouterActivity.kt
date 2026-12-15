@@ -115,6 +115,9 @@ class RouterActivity : AppCompatActivity() {
         }
     }
 
+    private var onLan = false
+    private fun cm() = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+
     private var mode = LUCI
     private var directHost: String? = null
     private var basicAuth: Pair<String, String>? = null
@@ -122,6 +125,8 @@ class RouterActivity : AppCompatActivity() {
     /** Direct connection: open the router's pages straight, no local proxy. */
     private suspend fun openDirect(api: Api, host: String) {
         directHost = host
+        // Home WiFi without internet while mobile data is on: these pages must use the WiFi.
+        Lan.networkFor(this, host)?.let { onLan = cm().bindProcessToNetwork(it) }
         val cookies = CookieManager.getInstance()
         when (mode) {
             TERMINAL -> {
@@ -172,6 +177,7 @@ class RouterActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (onLan) cm().bindProcessToNetwork(null)
         Tsbridge.stopProxy()
         web.destroy()
         // End the terminal session on the router right away.

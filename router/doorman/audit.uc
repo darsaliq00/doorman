@@ -59,7 +59,8 @@ const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
-	'sites_set', 'portal_set', 'portal_kick'];
+	'sites_set', 'portal_set', 'portal_kick',
+	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
 function keep() { return core.small() ? 100 : 500; }
 
@@ -157,6 +158,13 @@ function describe(a, b, q, res) {
 	case 'vlan_edit': return 'changed the ports of a VLAN';
 	case 'vlan_delete': return 'deleted a VLAN';
 	case 'wan_set':     return sprintf('changed the internet connection to %s', { dhcp: 'automatic (DHCP)', pppoe: 'PPPoE', static: 'a fixed address' }[b.set?.proto] ?? '?');
+	case 'mesh_setup':  return 'turned the mesh on';
+	case 'mesh_remove': return 'turned the mesh off';
+	case 'mesh_link':   return 'started preparing a new mesh router';
+	case 'mesh_link_close': return 'finished with the cable to the new mesh router';
+	case 'mesh_profile': return 'copied the WiFi settings to a mesh router';
+	case 'mesh_node_add': return sprintf('added mesh router %s', b.name ?? '');
+	case 'mesh_node_del': return 'removed a mesh router from the list';
 	case 'sites_set':   return 'turned top sites ' + on_off(!!b.on);
 	case 'failover_set': return 'turned backup internet ' + on_off(!!b.set?.on);
 	case 'portal_set':  return 'turned the guest login page ' + on_off(!!b.set?.on);
