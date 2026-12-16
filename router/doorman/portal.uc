@@ -28,10 +28,28 @@ function conf(c) {
 	};
 }
 
-function guest_dev(c) {
-	let d = c.get('network', 'guest', 'device') ?? '';
-	return match(d, /^[A-Za-z0-9_.-]{1,15}$/) ? d : null;
+// The guest network's live interfaces. Not only "device" in its settings:
+// a guest network made in LuCI often has none, and its WiFi networks then
+// carry the traffic themselves (#18).
+function guest_devs(c) {
+	let out = {};
+	let add = (d) => { if (type(d) == 'string' && match(d, /^[A-Za-z0-9_.@-]{1,15}$/)) out[d] = true; };
+	let st = core.parse_json(core.sh('ubus call network.interface.guest status 2>/dev/null'), null) ?? {};
+	if (c.get('network', 'guest') == 'interface') {
+		add(st.l3_device); add(st.device);
+		add(c.get('network', 'guest', 'device'));
+		let names = require('doorman.wifi').ifnames();
+		c.foreach('wireless', 'wifi-iface', (s) => {
+			let nets = type(s.network) == 'array' ? s.network : split(s.network ?? '', ' ');
+			if ('guest' in nets && s.disabled != '1') add(names[s['.name']]);
+		});
+	}
+	return keys(out);
 }
+
+function guest_dev(c) { let d = guest_devs(c); return length(d) ? d : null; }
+
+function nft_set(devs) { return '{ ' + join(', ', map(devs, (d) => '"' + d + '"')) + ' }'; }
 
 // Devices let in now: mac -> seconds left.
 function allowed() {
@@ -44,8 +62,9 @@ function allowed() {
 function remove_rules() { system('nft delete table ' + TABLE + ' 2>/dev/null'); }
 
 function apply_rules() {
-	let c = core.cursor(), dev = guest_dev(c);
-	if (!conf(c).on || !dev) { remove_rules(); return true; }
+	let c = core.cursor(), devs = guest_devs(c);
+	if (!conf(c).on || !length(devs)) { remove_rules(); return true; }
+	let dev = nft_set(devs);
 	let keep = [];
 	for (let mac, left in allowed()) if (left > 0) push(keep, sprintf('%s timeout %ds', mac, left));
 	core.ensure_dir(core.RUN);
@@ -55,12 +74,12 @@ table ${TABLE} {
 	set ok { type ether_addr; flags timeout; ${length(keep) ? 'elements = { ' + join(', ', keep) + ' }' : ''} }
 	chain to_page {
 		type nat hook prerouting priority dstnat - 10; policy accept;
-		iifname "${dev}" ether saddr != @ok tcp dport 80 redirect to :${PORT}
+		iifname ${dev} ether saddr != @ok tcp dport 80 redirect to :${PORT}
 	}
 	chain hold {
 		type filter hook forward priority filter - 6; policy accept;
-		iifname "${dev}" ether saddr != @ok meta l4proto tcp reject with tcp reset
-		iifname "${dev}" ether saddr != @ok drop
+		iifname ${dev} ether saddr != @ok meta l4proto tcp reject with tcp reset
+		iifname ${dev} ether saddr != @ok drop
 	}
 }
 `);
@@ -86,7 +105,7 @@ function status(show_code) {
 function set(f) {
 	f ??= {};
 	let c = core.cursor();
-	if (f.on && !guest_dev(c)) return { error: 'set up guest WiFi first' };
+	if (f.on && !guest_dev(c)) return { error: c.get('network', 'guest') ? 'the guest network isn\'t running: turn guest WiFi on first' : 'set up guest WiFi first' };
 	let text = (x, n) => substr(trim(replace('' + (x ?? ''), /[[:cntrl:]]+/g, ' ')), 0, n);
 	if (f.on) {
 		let code = text(f.code, 32), hours = int(f.hours ?? 12);
@@ -143,10 +162,12 @@ function kick(mac) {
 
 // The MAC of a guest asking for the page, only when on the guest network.
 function mac_of(ip) {
-	let dev = guest_dev(core.cursor());
-	if (!dev || !match('' + ip, /^[0-9a-fA-F.:]+$/)) return null;
-	let m = match(core.sh(sprintf('ip neigh show %s dev %s 2>/dev/null', replace('' + ip, /^::ffff:/, ''), dev)), /lladdr ([0-9a-f:]{17})/);
-	return m ? m[1] : null;
+	if (!match('' + ip, /^[0-9a-fA-F.:]+$/)) return null;
+	for (let dev in guest_devs(core.cursor())) {
+		let m = match(core.sh(sprintf('ip neigh show %s dev %s 2>/dev/null', replace('' + ip, /^::ffff:/, ''), dev)), /lladdr ([0-9a-f:]{17})/);
+		if (m) return m[1];
+	}
+	return null;
 }
 
 return { status, set, conf, apply_rules, remove_rules, allowed, let_in, kick, mac_of };

@@ -416,5 +416,5 @@ function steer_disable() {
 	});
 }
 
-return { radios_up, have_wnm, radios, networks, set_network, set_radio, restart, guest_zone, guest_status, guest_setup, guest_enable, guest_timer,
+return { ifnames, radios_up, have_wnm, radios, networks, set_network, set_radio, restart, guest_zone, guest_status, guest_setup, guest_enable, guest_timer,
 	steer_status, steer_enable, steer_disable, steer_check };
