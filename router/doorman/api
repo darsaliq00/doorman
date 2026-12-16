@@ -188,6 +188,10 @@ let routes = {
 	}],
 	procs:           ['GET',  () => require('doorman.traffic').procs()],
 
+	// The web app at an HTTPS address on the tailnet (tailscale serve).
+	remote:          ['GET',  () => require('doorman.remote').status()],
+	remote_set:      ['POST', () => require('doorman.remote').set(!!body.on)],
+
 	// Backup internet and the guest login page
 	failover:        ['GET',  () => require('doorman.failover').status()],
 	failover_set:    ['POST', () => require('doorman.failover').set(body.set ?? {})],

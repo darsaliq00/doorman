@@ -83,7 +83,7 @@ function del(id) {
 }
 
 // What a role may do with an API action.
-const OWNER_ONLY = ['users', 'user_add', 'user_del', 'uninstall', 'sites_set', 'pkg_updates_set', 'pkg_upload'];
+const OWNER_ONLY = ['users', 'user_add', 'user_del', 'uninstall', 'sites_set', 'pkg_updates_set', 'pkg_upload', 'remote_set'];
 
 function allowed(who, action, method, q) {
 	if (action in OWNER_ONLY) return who.role == 'owner';

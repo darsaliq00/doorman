@@ -81,6 +81,13 @@ off)
 		uci commit dhcp
 		/etc/init.d/dnsmasq reload >/dev/null 2>&1
 	fi
+	# The tailnet HTTPS address (remote.uc), when it was turned on.
+	if command -v tailscale >/dev/null 2>&1 &&
+		tailscale serve status --json 2>/dev/null | grep -q '127.0.0.1:80/doorman/'; then
+		for p in /doorman/ /cgi-bin/doorman /; do
+			tailscale serve --https=443 --set-path="$p" off >/dev/null 2>&1
+		done
+	fi
 	rm -rf /tmp/doorman/web
 	;;
 refresh)
