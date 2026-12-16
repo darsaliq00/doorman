@@ -172,26 +172,6 @@ function decorate(p, inst, upg) {
 	return p;
 }
 
-// Search names and descriptions. Name matches come first.
-function search(q, limit) {
-	catalogue_ready();
-	q = lc(trim('' + (q ?? '')));
-	if (length(q) < 2) return { error: 'type at least 2 letters' };
-	if (!match(q, /^[a-z0-9 ._+-]+$/)) return { error: 'letters, digits and . _ + - only' };
-	limit = min(max(int(limit ?? 60), 10), 200);
-	let lines = split(core.sh(sprintf("grep -iF -- %s %s | head -n 600", core.shq(q), CAT)), '\n');
-	let byname = [], bydesc = [];
-	for (let line in lines) {
-		let p = parse_line(line);
-		if (!p) continue;
-		if (index(lc(p.name), q) >= 0) push(byname, p); else push(bydesc, p);
-	}
-	sort(byname, (a, b) => (index(lc(a.name), q) - index(lc(b.name), q)) || (length(a.name) - length(b.name)));
-	let inst = installed_map(), upg = upgradable_map();
-	let all = slice([ ...byname, ...bydesc ], 0, limit);
-	return { query: q, results: map(all, (p) => decorate(p, inst, upg)) };
-}
-
 // Curated picks, shown only when the router's repositories have them.
 const FEATURED = [
 	['Ad blocking & privacy', ['adguardhome', 'adblock-fast', 'https-dns-proxy', 'luci-app-https-dns-proxy', 'banip']],
@@ -316,12 +296,16 @@ const THIRD_PARTY = [
 // Doorman's own router package: updated from its GitHub releases like the
 // themes above, but not listed in the Store.
 const SELF = { name: 'doorman', repo: 'darsaliq00/doorman', title: 'Doorman', description: 'Router side of Doorman.' };
-const ALL_TP = [...THIRD_PARTY, SELF];
+// Doorman's web app (http://doorman.lan): listed in the Store, installed and
+// updated from Doorman's own GitHub releases.
+const WEB = { name: 'doorman-web', repo: 'darsaliq00/doorman', title: 'Doorman in the browser', own: true, category: 'web',
+	description: 'Doorman in the browser: open http://doorman.lan on any computer or phone at home and sign in with the router password. Everything the app does, on a bigger screen.' };
+const ALL_TP = [...THIRD_PARTY, SELF, WEB];
 const TP_CACHE = core.RUN + '/pkg_thirdparty.json';
 
 function third_party_info() {
 	let cache = core.read_json(TP_CACHE, null);
-	if (cache && core.now() - (cache.time ?? 0) < 6 * 3600) return cache.items;
+	if (cache && cache.v == 2 && core.now() - (cache.time ?? 0) < 6 * 3600) return cache.items;
 	let ext = apk() ? '.apk' : '_all.ipk';
 	// Ask GitHub about all of them at once (each answer to its own file).
 	core.ensure_dir(core.RUN + '/tp');
@@ -342,12 +326,13 @@ function third_party_info() {
 		// Version from the file name: name-1.2.0-r1.apk / name_1.2.0-1_all.ipk
 		let ver = asset ? substr(asset.name, length(t.name) + 1, length(asset.name) - length(t.name) - 1 - length(ext)) : null;
 		push(items, { name: t.name, title: t.title, repo: t.repo, description: t.description, version: ver,
+			category: t.category ?? 'themes', own: !!t.own,
 			size: asset?.size ?? 0, url: asset?.browser_download_url ?? null, file: asset?.name ?? null });
 	}
 	system('rm -rf ' + core.RUN + '/tp');
 	// Don't cache a failed lookup (no internet, GitHub rate limit) for long.
 	let got = length(filter(items, (x) => x.url));
-	core.write_json(TP_CACHE, { time: got ? core.now() : core.now() - 6 * 3600 + 600, items });
+	core.write_json(TP_CACHE, { v: 2, time: got ? core.now() : core.now() - 6 * 3600 + 600, items });
 	return items;
 }
 
@@ -374,18 +359,42 @@ function tp_update(p, i) {
 	return p;
 }
 
-function third_party_packages(inst, upg) {
+function third_party_packages(inst, upg, cat) {
 	let out = [];
 	// OpenWrt's own repositories win when they carry the same package.
 	let official = {};
 	for (let line in split(core.sh(sprintf("grep -o '^luci-theme-[^\t]*' %s", CAT)), '\n')) official[line] = true;
 	for (let i in third_party_info()) {
 		if (official[i.name] || i.name == SELF.name) continue;
+		if (cat && (i.category ?? 'themes') != cat) continue;
 		if (!i.url && !(i.name in inst)) continue;      // no package for this router's package manager
-		push(out, tp_update(decorate({ name: i.name, version: i.version ?? '', size: i.size, category: 'themes',
-			description: i.description, third_party: { repo: i.repo, title: i.title } }, inst, upg), i));
+		let p = { name: i.name, version: i.version ?? '', size: i.size, category: i.category ?? 'themes', description: i.description };
+		if (i.own) p.title = i.title; else p.third_party = { repo: i.repo, title: i.title };
+		push(out, tp_update(decorate(p, inst, upg), i));
 	}
 	return out;
+}
+
+// Search names and descriptions. Name matches come first.
+function search(q, limit) {
+	catalogue_ready();
+	q = lc(trim('' + (q ?? '')));
+	if (length(q) < 2) return { error: 'type at least 2 letters' };
+	if (!match(q, /^[a-z0-9 ._+-]+$/)) return { error: 'letters, digits and . _ + - only' };
+	limit = min(max(int(limit ?? 60), 10), 200);
+	let lines = split(core.sh(sprintf("grep -iF -- %s %s | head -n 600", core.shq(q), CAT)), '\n');
+	let byname = [], bydesc = [];
+	for (let line in lines) {
+		let p = parse_line(line);
+		if (!p) continue;
+		if (index(lc(p.name), q) >= 0) push(byname, p); else push(bydesc, p);
+	}
+	sort(byname, (a, b) => (index(lc(a.name), q) - index(lc(b.name), q)) || (length(a.name) - length(b.name)));
+	let inst = installed_map(), upg = upgradable_map();
+	let all = map(slice([ ...byname, ...bydesc ], 0, limit), (p) => decorate(p, inst, upg));
+	// Doorman's web app, found by "doorman", "web", "browser" and the like.
+	let own = filter(third_party_packages(inst, upg, 'web'), (p) => index(lc(p.name + ' ' + p.title + ' ' + p.description), q) >= 0);
+	return { query: q, results: [ ...own, ...all ] };
 }
 
 function details(name) {
@@ -394,9 +403,10 @@ function details(name) {
 	if (tp) {
 		let inst = installed_map();
 		if (!tp.url && !(name in inst)) return { error: 'no package for this router on ' + tp.repo };
-		let p = decorate({ name, version: tp.version ?? '', size: tp.size, license: '', depends: [],
-			url: 'https://github.com/' + tp.repo, description: tp.description,
-			third_party: { repo: tp.repo, title: tp.title } }, inst, upgradable_map());
+		let p = { name, version: tp.version ?? '', size: tp.size, license: tp.own ? 'GPL-3.0-or-later' : '', depends: tp.own ? ['doorman'] : [],
+			url: 'https://github.com/' + tp.repo, description: tp.description };
+		if (tp.own) p.title = tp.title; else p.third_party = { repo: tp.repo, title: tp.title };
+		p = decorate(p, inst, upgradable_map());
 		tp_update(p, tp);
 		p.storage = storage();
 		return p;
@@ -726,8 +736,13 @@ function home() {
 		if (counts[c[0]]) push(cats, { id: c[0], title: c[1], icon: c[2], count: counts[c[0]] });
 
 	let groups = featured(inst, upg).groups;
-	let tp = third_party_packages(inst, upg);
+	// Doorman's own web app leads the Top list.
+	let own = third_party_packages(inst, upg, 'web');
+	top = [ ...own, ...top ];
+	let tp = third_party_packages(inst, upg, 'themes');
 	if (length(tp)) push(groups, { title: 'Router themes from GitHub (third-party)', packages: tp });
+	// Updates of the packages from GitHub (the themes and Doorman's web app).
+	for (let p in [...own, ...tp]) if (p.update) push(updates, p);
 
 	return {
 		manager: apk() ? 'apk' : 'opkg', total: +trim(core.sh('wc -l < ' + CAT)),
@@ -747,7 +762,7 @@ function category(id, limit) {
 		let p = parse_line(line);
 		if (p) push(out, decorate(p, inst, upg));
 	}
-	if (id == 'themes') out = [ ...out, ...third_party_packages(inst, upg) ];
+	if (id == 'themes' || id == 'web') out = [ ...out, ...third_party_packages(inst, upg, id) ];
 	// Installed first, then apps before kernel modules, then the shorter
 	// (usually main) names.
 	let km = (p) => match(p.name, /^kmod-/) ? 1 : 0;

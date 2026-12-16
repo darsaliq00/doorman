@@ -589,6 +589,9 @@ class StorePage(a: MainActivity) : Page(a) {
 
     // --- Details ---
 
+    /** One package's page, from outside the Store (Router → Doorman in the browser). */
+    fun openPackage(name: String) = details(name)
+
     private fun details(name: String) {
         a.lifecycleScope.launch {
             val p = try { a.api.get("pkg_info", "name=" + Uri.encode(name)) } catch (e: Exception) { a.toast(e.message ?: "error"); return@launch }

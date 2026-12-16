@@ -209,6 +209,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             if (a.role != "viewer") row("Terminal", "A command line on the router (root). Careful: no undo here") {
                 a.startActivity(Intent(a, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
             }
+            row("Doorman in the browser", "Doorman on any computer at home: open doorman.lan and sign in") { WebApp.open(a) }
             if (a.role != "viewer") row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
             }

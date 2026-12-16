@@ -95,6 +95,7 @@ object Search {
             Item("Routers", router, "switch add another") { Routers.pick(it) },
             Item("Router check", router, "doctor missing support problems fix"),
             Item("Terminal", router, "ssh shell command line root console", CHANGE),
+            Item("Doorman in the browser", router, "web app computer pc laptop doorman.lan console") { WebApp.open(it) },
             Item("Router settings (LuCI)", router, "openwrt web advanced", CHANGE),
             Item("App lock", router, "fingerprint face pin security"),
             Item("App settings", router, "token address tailscale connection") { it.startActivity(Intent(it, SetupActivity::class.java)) },

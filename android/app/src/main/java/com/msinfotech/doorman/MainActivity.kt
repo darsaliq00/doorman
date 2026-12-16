@@ -183,6 +183,11 @@ class MainActivity : AppCompatActivity() {
         openSub(DataPage(this, mac, page))
     }
 
+    fun openStorePackage(name: String) {
+        openTab(R.id.tab_store)
+        (pages[R.id.tab_store] as? StorePage)?.openPackage(name)
+    }
+
     fun searchStore(q: String) {
         (pages[R.id.tab_store] as? StorePage)?.searchFor(q)
         openTab(R.id.tab_store)
