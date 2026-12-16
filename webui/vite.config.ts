@@ -25,11 +25,12 @@ function csp(): Plugin {
 }
 
 export default defineConfig({
-  // Served by the router at /doorman/ (see router/doorman/web.sh).
+  // Served by the router at /doorman/ (see router/doorman/web.sh). Built into
+  // www/, which is committed so packaging the router side needs no Node.js.
   base: '/doorman/',
   plugins: [preact(), csp(), mockApi()],
   build: {
-    outDir: '../router/doorman/www',
+    outDir: 'www',
     emptyOutDir: true,
     // Fonts and icons stay files: the page's policy blocks nothing inline,
     // and the router serves files fine.

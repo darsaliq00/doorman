@@ -171,26 +171,26 @@ Motion
 ## 8. Code layout and build
 
 ```
-web/                    Vite + Preact + TypeScript (dev machine only)
+webui/                  the whole web app: Vite + Preact + TypeScript
   src/api.ts            typed wrapper over the API actions
   src/pages/*.tsx
   src/map/              layout (ported from NetMap.kt) + renderer
   src/ui/               buttons, tables, sheets, toasts, tokens.css
-router/doorman/www/     build output, committed so the router build needs no Node
+  www/                  build output, committed so the router build needs no Node
 ```
 
 - Preact + signals (about 10 KB), no CSS framework, plain CSS with custom
   properties. Pages other than Home are loaded the first time they're opened.
   Budget, gzipped: first load 60 KB of JS, all JS 160 KB, CSS 15 KB, fonts
-  55 KB (`web/scripts/size.mjs` fails the build past it).
+  55 KB (`webui/scripts/size.mjs` fails the build past it).
 - Settings that could cut the router off go through the router's 90-second
   undo: the page confirms once the router still answers after the change
-  (`web/src/change.ts`, like the phone app's `Api.change`). A bar under the top
+  (`webui/src/change.ts`, like the phone app's `Api.change`). A bar under the top
   bar shows it, and offers "Keep change" for a change made elsewhere.
 - `install.sh` and `openwrt/doorman/Makefile` gain a `doorman-web` package that
   copies `www/` to `/www/doorman/`, adds the symlink, `index_page` and the
   dnsmasq name. Uninstall removes all of it and restores `index_page`.
-- CI: build `web/`, check the size budget, fail if the committed `www/` differs.
+- CI: build `webui/`, check the size budget, fail if the committed `www/` differs.
 
 ## 9. Phases
 

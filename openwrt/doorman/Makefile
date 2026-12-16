@@ -41,12 +41,15 @@ define Package/doorman/conffiles
 /etc/config/doorman
 endef
 
-# The router files live in router/doorman in the same repository.
+# The router files live in router/doorman in the same repository, the web
+# app's built files in webui/www.
 SRC:=$(CURDIR)/../../router/doorman
+WEB:=$(CURDIR)/../../webui/www
 
 define Build/Prepare
-	mkdir -p $(PKG_BUILD_DIR)
+	mkdir -p $(PKG_BUILD_DIR)/www
 	$(CP) $(SRC)/* $(PKG_BUILD_DIR)/
+	$(CP) $(WEB)/* $(PKG_BUILD_DIR)/www/
 endef
 
 define Build/Compile
@@ -87,8 +90,8 @@ exit 0
 endef
 
 # The web app (http://doorman.lan), a separate package so routers with little
-# flash can leave it out. Its files are built from web/ and kept in
-# router/doorman/www, so building this package needs no Node.js.
+# flash can leave it out. Its files are built from webui/ and kept in
+# webui/www, so building this package needs no Node.js.
 define Package/doorman-web
   SECTION:=net
   CATEGORY:=Network

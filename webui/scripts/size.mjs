@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const OUT = new URL('../../router/doorman/www/', import.meta.url);
+const OUT = new URL('../www/', import.meta.url);
 // js: every script, fetched page by page as they're opened. first: what the
 // first page needs (the entry script and what index.html preloads).
 const BUDGET = { first: 60, js: 160, css: 15, woff2: 55, other: 10 }; // KB, gzipped
