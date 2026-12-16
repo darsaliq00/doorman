@@ -41,15 +41,16 @@ define Package/doorman/conffiles
 /etc/config/doorman
 endef
 
-# The router files live in router/doorman in the same repository, the web
-# app's built files in webui/www.
+# The router files live in router/doorman in the same repository. The web
+# app is its own repository, doorman-console: its built files (www/) are
+# taken from a checkout next to this one, or from WEB=/path/to/www.
 SRC:=$(CURDIR)/../../router/doorman
-WEB:=$(CURDIR)/../../webui/www
+WEB?=$(CURDIR)/../../../doorman-console/www
 
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)/www
 	$(CP) $(SRC)/* $(PKG_BUILD_DIR)/
-	$(CP) $(WEB)/* $(PKG_BUILD_DIR)/www/
+	if [ -f $(WEB)/index.html ]; then $(CP) $(WEB)/* $(PKG_BUILD_DIR)/www/; fi
 endef
 
 define Build/Compile
@@ -90,8 +91,9 @@ exit 0
 endef
 
 # The web app (http://doorman.lan), a separate package so routers with little
-# flash can leave it out. Its files are built from webui/ and kept in
-# webui/www, so building this package needs no Node.js.
+# flash can leave it out. Its files are built in the doorman-console
+# repository and committed there (www/), so building this package needs no
+# Node.js.
 define Package/doorman-web
   SECTION:=net
   CATEGORY:=Network
@@ -108,6 +110,7 @@ define Package/doorman-web/description
 endef
 
 define Package/doorman-web/install
+	@[ -f $(PKG_BUILD_DIR)/www/index.html ] || { echo "doorman-web: no web app files; check out doorman-console next to this repository or pass WEB=/path/to/doorman-console/www"; exit 1; }
 	$(INSTALL_DIR) $(1)/www/doorman
 	$(CP) $(PKG_BUILD_DIR)/www/* $(1)/www/doorman/
 endef

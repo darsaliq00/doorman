@@ -43,7 +43,7 @@ put uninstall.sh 0755 /usr/share/doorman/uninstall.sh
 put web.sh 0755 /usr/share/doorman/web.sh
 
 # The web app (http://doorman.lan), when this folder has it: a www/ folder
-# beside this script, copied from webui/www in the repository.
+# beside this script, copied from www/ in the doorman-console repository.
 if [ -f www/index.html ]; then
 	rm -rf /www/doorman && mkdir -p /www/doorman && cp -r www/. /www/doorman/
 fi
