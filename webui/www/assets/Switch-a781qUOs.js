@@ -1,0 +1,1 @@
+import{x as e}from"./index-De78hwei.js";function t({on:t,onChange:n,label:r,disabled:i}){return e(`button`,{type:`button`,role:`switch`,"aria-checked":t,"aria-label":r,title:r,class:`switch`,disabled:i,onClick:()=>n(!t),children:e(`span`,{class:`knob`})})}export{t};

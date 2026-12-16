@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { netAction, pendingUntil } from './net.ts';
 import { systemAction, lights } from './system.ts';
+import { appsAction, vpnName } from './apps.ts';
 
 type Who = { id: string; name: string; role: 'owner' | 'admin' | 'viewer' };
 
@@ -181,11 +182,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (a === 'device_set') {
         if ('paused' in b) d.paused = d.paused_now = !!b.paused;
         if ('schedule' in b) d.schedule = b.schedule;
+        if ('vpn' in b) { if (b.vpn && !vpnName(b.vpn)) return send(res, 200, { error: 'no such VPN profile' }); d.vpn = b.vpn || null; d.vpn_name = b.vpn ? vpnName(b.vpn) : null; }
       }
       return send(res, 200, { ok: true });
     }
     default: {
-      const r = await systemAction(a, post, who as any, () => readBody(req)) ?? await netAction(a, post, who, () => readBody(req), url.searchParams);
+      const r = await systemAction(a, post, who as any, () => readBody(req)) ?? await appsAction(a, post, who as any, () => readBody(req), url.searchParams, devices) ?? await netAction(a, post, who, () => readBody(req), url.searchParams);
       return r ? send(res, r[0], r[1]) : send(res, 400, { error: 'unknown action' });
     }
   }

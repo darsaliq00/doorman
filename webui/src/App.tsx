@@ -20,6 +20,9 @@ const LAZY: Partial<Record<Page, () => Promise<ComponentType>>> = {
   internet: () => import('./pages/Internet').then((m) => m.InternetPage),
   router: () => import('./pages/RouterPage').then((m) => m.RouterPage),
   people: () => import('./pages/People').then((m) => m.People),
+  store: () => import('./pages/Store').then((m) => m.Store),
+  protection: () => import('./pages/Protection').then((m) => m.Protection),
+  vpn: () => import('./pages/Vpn').then((m) => m.VpnPage),
 };
 const loaded: Partial<Record<Page, ComponentType>> = {};
 

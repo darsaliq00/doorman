@@ -2,8 +2,8 @@ import { signal } from '@preact/signals';
 
 // Pages live in the URL's #fragment (#/devices, #/devices/aa:bb:..), so the
 // router's web server needs no rules for them and Back/Forward work.
-export type Page = 'home' | 'devices' | 'wifi' | 'internet' | 'network' | 'protection' | 'store' | 'router' | 'people' | 'more' | 'map';
-const PAGES: Page[] = ['home', 'devices', 'wifi', 'internet', 'network', 'protection', 'store', 'router', 'people', 'more', 'map'];
+export type Page = 'home' | 'devices' | 'wifi' | 'internet' | 'network' | 'protection' | 'vpn' | 'store' | 'router' | 'people' | 'more' | 'map';
+const PAGES: Page[] = ['home', 'devices', 'wifi', 'internet', 'network', 'protection', 'vpn', 'store', 'router', 'people', 'more', 'map'];
 
 function read(): { page: Page; arg: string | null } {
   const [p, arg] = location.hash.replace(/^#\/?/, '').split('/');
