@@ -62,7 +62,9 @@ function tick() {
 
 // One device's history, or everyone's together without a mac. The lists have
 // no gaps: hours and days without data are 0.
-function get(mac) {
+// days: how many days back (1 to 60; 30 by default).
+function get(mac, ndays) {
+	ndays = min(max(int(ndays) || 30, 1), 60);
 	if (core.small()) return { available: false, small: true };
 	if (!fs.stat('/usr/sbin/nlbw')) return { available: false };
 	let h = load(), now = core.now();
@@ -80,13 +82,13 @@ function get(mac) {
 	}
 	// Noon, so a clock change never skips or repeats a day.
 	let l = localtime(now), noon = now - (l.hour - 12) * 3600;
-	for (let i = 29; i >= 0; i--) {
+	for (let i = ndays - 1; i >= 0; i--) {
 		let t = noon - i * 86400, v = pick(h.days[day_key(t)]);
 		push(days, { t, down: v[0], up: v[1] });
 	}
 	let out = { available: true, hours, days, since: sort(keys(h.days))[0] ?? null };
 	if (!mac) {
-		// Who used the most in the last 30 days and today.
+		// Who used the most in those days and today.
 		let sum = {}, today = h.days[day_key(now)] ?? {};
 		for (let d in days) for (let m, v in h.days[day_key(d.t)] ?? {}) add(sum, m, v[0], v[1]);
 		let rows = (o) => slice(sort(map(keys(o), (m) => ({ mac: m, down: o[m][0], up: o[m][1] })),

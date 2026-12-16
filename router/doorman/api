@@ -173,10 +173,20 @@ let routes = {
 	history:         ['GET',  () => {
 		let mac = q.mac ? dev().norm_mac(q.mac) : null;
 		if (q.mac && !mac) return { error: 'bad mac' };
-		return { ...require('doorman.history').get(mac),
+		return { ...require('doorman.history').get(mac, +(q.days ?? 30)),
 			sites: who.role == 'owner' ? { allowed: true, ...require('doorman.sites').get(mac) } : { allowed: false } };
 	}],
 	sites_set:       ['POST', () => require('doorman.sites').set(!!body.on)],
+
+	// Live traffic (the web app's Traffic page). Where each device connects
+	// is for the owner and admins, like the top sites.
+	conns:           ['GET',  () => who.role == 'viewer' ? { error: 'only the owner and admins can see connections' } : require('doorman.traffic').conns()],
+	apps:            ['GET',  () => {
+		let mac = q.mac ? dev().norm_mac(q.mac) : null;
+		if (q.mac && !mac) return { error: 'bad mac' };
+		return require('doorman.traffic').apps(mac);
+	}],
+	procs:           ['GET',  () => require('doorman.traffic').procs()],
 
 	// Backup internet and the guest login page
 	failover:        ['GET',  () => require('doorman.failover').status()],
