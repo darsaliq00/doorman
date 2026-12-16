@@ -522,3 +522,17 @@ select.input { appearance: none; padding-right: 30px; cursor: pointer;
 .btn.solid-danger:hover { background: var(--bad); filter: brightness(0.94); }
 .form .actions-row, .guest .actions-row, .subbox .actions-row { padding: 0; }
 .page-loading { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--ink-2); }
+
+/* Router and People pages */
+.row > .avatar {
+  display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%;
+  background: var(--surface-2); color: var(--ink-2); font-weight: 600; font-size: 13.5px;
+}
+.log {
+  margin: 0; padding: 12px 14px; max-height: 240px; overflow: auto; border-radius: var(--r-control);
+  background: var(--surface-2); font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.log-list { list-style: none; margin: 0; padding: 0; }
+.title.undone { text-decoration: line-through; color: var(--ink-3); }
+.invited { border-top: 1px solid var(--line); }
+.invite { border-top: 1px solid var(--line); }

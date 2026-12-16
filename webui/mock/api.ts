@@ -7,6 +7,7 @@ import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { netAction, pendingUntil } from './net.ts';
+import { systemAction, lights } from './system.ts';
 
 type Who = { id: string; name: string; role: 'owner' | 'admin' | 'viewer' };
 
@@ -146,7 +147,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       uptime: Math.floor(Date.now() / 1000 - started), load: [0.18, 0.22, 0.19],
       memory: { total: 256 * 1048576, available: 151 * 1048576 }, temperature: 51.4,
       wan: { interface: 'wan', proto: 'pppoe', up: true, uptime: 86400 * 3, ip: '100.71.18.204', gateway: '100.64.0.1', device: 'pppoe-wan', dns: ['1.1.1.1'] },
-      lan_ip: '192.168.1.1', tailscale_ip: '100.88.14.3', pending_change: pendingUntil > now() ? { revert_at: pendingUntil } : null, lights_on: true, time: now(),
+      lan_ip: '192.168.1.1', tailscale_ip: '100.88.14.3', pending_change: pendingUntil > now() ? { revert_at: pendingUntil } : null, lights_on: lights(), time: now(),
     });
     case 'list': return send(res, 200, { enforce: true, wifi_block: false, seq: 1, devices: devices.map(pub) });
     case 'speed': return send(res, 200, speeds());
@@ -184,7 +185,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       return send(res, 200, { ok: true });
     }
     default: {
-      const r = await netAction(a, post, who, () => readBody(req), url.searchParams);
+      const r = await systemAction(a, post, who as any, () => readBody(req)) ?? await netAction(a, post, who, () => readBody(req), url.searchParams);
       return r ? send(res, r[0], r[1]) : send(res, 400, { error: 'unknown action' });
     }
   }

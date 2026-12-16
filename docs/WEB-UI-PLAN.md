@@ -4,7 +4,7 @@ A browser front end for Doorman, served by the router itself, that replaces
 LuCI for everyday use. You type `doorman.lan` and get Doorman; `openwrt.lan`
 (or the router's IP) still opens LuCI, untouched.
 
-Status: phases 1 to 3 built and tried on a real router (OpenWrt 25.12): doorman.lan, sign-in, Home with the live network map, Devices with the device panel, WiFi (networks, QR codes, radios, guest WiFi) and Internet (connection, backup internet, speed test, lag test, SQM).
+Status: phases 1 to 4 built and tried on a real router (OpenWrt 25.12): doorman.lan, sign-in, Home with the live network map, Devices with the device panel, WiFi (networks, QR codes, radios, guest WiFi), Internet (connection, backup internet, speed test, lag test, SQM), Router (about, lights, LuCI without a password, restart, firmware upgrade, backup and restore, schedules) and People (invites with a QR code for the phone app, removing people, the activity log with undo).
 
 ## 1. Goals and non-goals
 

@@ -19,7 +19,7 @@ export const NAV: Item[] = [
   { page: 'protection', label: 'Protection', icon: ShieldCheck },
   { page: 'store', label: 'Store', icon: Storefront },
   { page: 'router', label: 'Router', icon: HardDrives },
-  { page: 'people', label: 'People', icon: UsersThree, owner: true },
+  { page: 'people', label: 'People', icon: UsersThree },
 ];
 const TABS: Page[] = ['home', 'devices', 'wifi', 'internet'];
 
