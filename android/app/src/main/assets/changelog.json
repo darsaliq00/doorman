@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v4.0.2",
+"published_at": "2026-12-17",
+"body": "## Doorman 4.0.2\n\n**Fixed**\n- **Old addresses after switching to access point mode** ([#16](https://github.com/darsaliq00/doorman/issues/16)). Devices kept the address this router gave them until the lease ran out. Now the router restarts its WiFi a few seconds after the switch (both ways), so devices reconnect and get a new address straight away.\n- **Internet over WiFi together with access point mode** isn't possible: an access point needs a cable to the main router to pass addresses through. The app now says so instead of letting you turn both on.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-4.0.2-r1.apk` (OpenWrt 25.x) or `doorman_4.0.2-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n- Web app (optional, or from the app's Store): `doorman-web-4.0.2-r1.apk` or `doorman-web_4.0.2-r1_all.ipk`."
+},
+{
 "tag_name": "v4.0.1",
 "published_at": "2026-12-16",
 "body": "## Doorman 4.0.1\n\n**New**\n- **Install Doorman in the browser from the app.** The web app (http://doorman.lan) is now in the Store, first in **Top**, in the Web category and in search. One tap installs it on the router, and the Store offers updates when a new version is out.\n- **Router → Doorman in the browser**: opens doorman.lan when the web app is on the router, otherwise takes you to its page in the Store.\n\n**Good to know**\n- The router needs internet to install it, since it comes from Doorman's GitHub releases.\n- This needs Doorman 4.0.1 on the router. You can still install `doorman-web` by hand as before.\n\n**Install**\n- App: `Doorman.apk`\n- Router: `doorman-4.0.1-r1.apk` (OpenWrt 25.x) or `doorman_4.0.1-r1_all.ipk` (OpenWrt 24.10 and older), or update from the app.\n- Web app (optional, or from the app's Store): `doorman-web-4.0.1-r1.apk` or `doorman-web_4.0.1-r1_all.ipk`."

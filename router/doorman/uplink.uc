@@ -82,6 +82,9 @@ function wan_zone(c) {
 // f: { radio, ssid, bssid?, channel, encryption, key }
 function connect(f) {
 	f ??= {};
+	let c0 = core.cursor();
+	if (c0.get('doorman', 'main', 'mode') == 'ap' && c0.get('network', 'wan', 'disabled') == '1')
+		return { error: 'This router is in access point mode. Internet over WiFi works only in router mode: switch back to router mode first.' };
 	let ssid = '' + (f.ssid ?? '');
 	if (!length(ssid) || length(ssid) > 32) return { error: 'pick a network' };
 	let enc = f.encryption ?? 'psk2';

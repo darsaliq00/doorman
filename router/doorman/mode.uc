@@ -58,6 +58,10 @@ function to_ap(f) {
 	f ??= {};
 	let c0 = core.cursor();
 	if (current_mode(c0) == 'ap') return { error: 'already in access point mode' };
+	// Internet over WiFi can't feed an access point: devices behind it would get
+	// no proper address from the main router (that needs a cable).
+	if (c0.get('wireless', 'dm_uplink') == 'wifi-iface' && c0.get('wireless', 'dm_uplink', 'disabled') != '1')
+		return { error: 'Internet over WiFi is on. Access point mode needs a cable to the main router: turn Internet over WiFi off first.' };
 	let addr = f.addr == 'static' ? 'static' : 'dhcp';
 	if (addr == 'static') {
 		if (!is_ip(f.ipaddr) || !is_ip(f.gateway)) return { error: 'a fixed address needs the address and the main router\'s address' };
@@ -98,6 +102,9 @@ function to_ap(f) {
 		}
 	});
 	if (r.error) return r;
+	// Devices still hold addresses from this router's DHCP: restart WiFi a few
+	// seconds later so they reconnect and ask the main router for new ones.
+	system('(sleep 5; wifi reload) >/dev/null 2>&1 </dev/null &');
 	let d = core.cursor();
 	d.set('doorman', 'main', 'mode', 'ap');
 	d.commit('doorman');
@@ -114,6 +121,8 @@ function to_router() {
 	for (let x in CONFIGS) files[x] = fs.readfile(BACKUP + '/' + x) ?? '';
 	let r = core.apply_files(files, SERVICES);
 	if (r.error) return r;
+	// Same the other way: devices pick up addresses from this router again.
+	system('(sleep 5; wifi reload) >/dev/null 2>&1 </dev/null &');
 	let d = core.cursor();
 	d.set('doorman', 'main', 'mode', 'router');
 	d.commit('doorman');
