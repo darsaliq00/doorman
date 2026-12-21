@@ -1,7 +1,7 @@
 name: Doorman OpenWrt feed
 on:
   push:
-    branches: ['codex/openwrt-apk-feed']
+    branches: ['feature/openwrt-feed']
   pull_request:
     paths: ['openwrt/**', 'router/doorman/**', 'packaging/**', '.github/workflows/openwrt-feed.yml']
   workflow_dispatch:
