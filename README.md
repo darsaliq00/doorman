@@ -362,3 +362,9 @@ version, you must publish your source under the same license, keep the
 copyright notices, and keep the attribution "Based on Doorman by Mohammad
 Saliq" in the app's About screen and your README (an additional term under
 GPLv3 section 7(b); see [NOTICE](NOTICE)).
+
+## OpenWrt APK feed
+
+See the [signed feed guide](docs/openwrt-feed.md) for the OpenWrt 25.12
+package build, key setup, installation and upstream submission checklist.
+Use the existing release downloads until a verified feed key is published.
