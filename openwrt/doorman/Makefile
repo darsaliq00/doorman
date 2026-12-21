@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doorman
 PKG_VERSION:=4.0.2
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_MAINTAINER:=Mohammad Saliq (github.com/darsaliq00)
 PKG_LICENSE:=GPL-3.0-or-later
@@ -24,7 +24,7 @@ define Package/doorman
   # kmod-nft-bridge is wanted but not required: snapshot firmware often has
   # no kernel modules in its package lists. Setup installs it when it can;
   # without it Doorman still blocks internet access, not LAN-to-LAN traffic.
-  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-uci +uhttpd +firewall4
+  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +uhttpd +firewall4
   PKGARCH:=all
 endef
 
@@ -44,8 +44,9 @@ endef
 # The router files live in router/doorman in the same repository. The web
 # app is its own repository, doorman-console: its built files (www/) are
 # taken from a checkout next to this one, or from WEB=/path/to/www.
-SRC:=$(CURDIR)/../../router/doorman
-WEB?=$(CURDIR)/../../../doorman-console/www
+DOORMAN_DIR:=$(realpath $(CURDIR))
+SRC:=$(abspath $(DOORMAN_DIR)/../../router/doorman)
+WEB?=$(abspath $(DOORMAN_DIR)/../../../doorman-console/www)
 
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)/www

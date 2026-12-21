@@ -1,0 +1,4 @@
+*.key
+*.priv
+*.pem
+!doorman.pem

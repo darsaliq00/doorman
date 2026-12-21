@@ -1,0 +1,77 @@
+name: Doorman OpenWrt feed
+on:
+  push:
+    branches: ['feature/openwrt-feed']
+  pull_request:
+    paths: ['openwrt/**', 'router/doorman/**', 'packaging/**', '.github/workflows/openwrt-feed.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish the signed feed from main
+        default: false
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: darsaliq00/doorman-console
+          ref: 3e8630300a23b3ea94196e4d1b06e546e79fa3fe
+          path: console
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gawk gettext libncurses-dev libssl-dev rsync unzip zstd file wget
+          bash packaging/sdk.sh
+          bash packaging/build-feed.sh sdk console/www
+          bash packaging/test-feed.sh sdk/staging_dir/host/bin/apk console/www
+          bash packaging/sign-feed.sh sdk/staging_dir/host/bin/apk test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: test-feed-ephemeral-key
+          path: site/
+          if-no-files-found: error
+      - id: publish
+        if: >-
+          github.repository == 'darsaliq00/doorman' &&
+          ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish) ||
+          (github.event_name == 'release' && !github.event.release.prerelease && vars.DOORMAN_AUTO_PUBLISH == 'true'))
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            version=$(sed -n 's/^PKG_VERSION:=//p' openwrt/doorman/Makefile)
+            test "${GITHUB_REF_NAME#v}" = "$version"
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - if: steps.publish.outputs.ready == 'true'
+        env:
+          FEED_PRIVATE_KEY: ${{ secrets.DOORMAN_APK_KEY }}
+        run: bash packaging/sign-feed.sh sdk/staging_dir/host/bin/apk publish
+      - if: steps.publish.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: site
+    outputs:
+      publish: ${{ steps.publish.outputs.ready }}
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-24.04
+    environment: github-pages
+    concurrency: doorman-pages
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
