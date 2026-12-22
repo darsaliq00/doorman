@@ -95,10 +95,10 @@ class Prefs(context: Context) {
         get() = p.getBoolean("quick_setup_pending", false)
         set(v) = p.edit().putBoolean("quick_setup_pending", v).apply()
 
-    /** The "Help bring Doorman to Google Play" message was shown: never again. */
-    var playAsked: Boolean
-        get() = p.getBoolean("play_asked", false)
-        set(v) = p.edit().putBoolean("play_asked", v).apply()
+    /** The "Help bring Doorman to Google Play" message was shown in this app version (its versionCode). */
+    var playAskedVersion: Int
+        get() = p.getInt("play_asked_version", 0)
+        set(v) = p.edit().putInt("play_asked_version", v).apply()
 
     /** The "Enjoying Doorman?" card on Home was answered or closed: never again. */
     var supportCardDone: Boolean

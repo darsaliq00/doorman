@@ -41,14 +41,14 @@ object Support {
     }
 
     /**
-     * Once, in the GitHub build: Android is starting to ask for extra steps
+     * Once after installing and after every update, in the GitHub build: Android is starting to ask for extra steps
      * to install apps from outside Google Play (developer verification), so
      * Doorman should be on Google Play too. The F-Droid build doesn't ask.
      */
     fun askForPlay(a: MainActivity) {
         val p = Prefs(a)
-        if (!BuildConfig.SELF_UPDATE || p.playAsked || !p.configured) return
-        p.playAsked = true
+        if (!BuildConfig.SELF_UPDATE || p.playAskedVersion == BuildConfig.VERSION_CODE || !p.configured) return
+        p.playAskedVersion = BuildConfig.VERSION_CODE
         MaterialAlertDialogBuilder(a)
             .setTitle("Help bring Doorman to Google Play")
             .setMessage("Android is starting to ask for extra steps to install apps from outside Google Play. " +
