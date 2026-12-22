@@ -138,16 +138,24 @@ class HomePage(a: MainActivity) : Page(a) {
         root.card {
             if (hs == null || hs.optInt("minutes") == 0) {
                 row("Measuring…", "Doorman checks your connection every minute.")
+                buttons("Outages" to { a.openSub(OutagesPage(a)) }, outlined = true)
             } else {
                 val worst = mins.maxOfOrNull { it.optJSONObject("net")?.optDouble("max") ?: 0.0 } ?: 0.0
-                note("Average %.0f ms · worst %.0f ms · %d minute%s with lost packets (24 h) · loss to ISP %.2f%%, to internet %.2f%%".format(
-                    hs.optDouble("avg_ping"), worst, bad, if (bad == 1) "" else "s", hs.optDouble("isp_loss_pct"), hs.optDouble("net_loss_pct")))
+                // What answers no pings (some gateways, some whole lines) can't be measured.
+                val loss = listOfNotNull(
+                    if (hs.optInt("isp_minutes", 1) > 0) "to ISP %.2f%%".format(hs.optDouble("isp_loss_pct")) else null,
+                    if (hs.optInt("net_minutes", 1) > 0) "to internet %.2f%%".format(hs.optDouble("net_loss_pct")) else null)
+                note(if (loss.isEmpty()) "The internet works, but nothing answers pings on this line, so lag and lost packets can't be measured."
+                    else listOfNotNull(
+                        if (hs.isNull("avg_ping")) null else "Average %.0f ms · worst %.0f ms".format(hs.optDouble("avg_ping"), worst),
+                        "%d minute%s with lost packets (24 h)".format(bad, if (bad == 1) "" else "s"),
+                        "loss " + loss.joinToString()).joinToString(" · "))
                 if (mins.isNotEmpty()) {
                     addView(PingGraph(context, mins), LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, a.dp(110)).apply { setMargins(a.dp(14), 0, a.dp(14), a.dp(2)) })
                     pingLegend()
                 }
-                buttons("Report for ISP" to { shareReport(hs) }, "Speed test" to { runSpeedTest() }, outlined = true)
+                buttons("Outages" to { a.openSub(OutagesPage(a)) }, "Report for ISP" to { shareReport(hs) }, "Speed test" to { runSpeedTest() }, outlined = true)
             }
         }
         GameMode.card(a, root, game, GameMode.lastPing)
@@ -174,6 +182,9 @@ class HomePage(a: MainActivity) : Page(a) {
                 },
                 outlined = true,
             )
+            root.buttons("Terminal" to {
+                a.startActivity(android.content.Intent(a, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
+            }, outlined = true)
         }
         // Recent events: the last few; the activity log has the rest.
         if (events.isNotEmpty()) {
@@ -206,13 +217,20 @@ class HomePage(a: MainActivity) : Page(a) {
         val w = s.optJSONObject("worst")
         val text = buildString {
             appendLine("Connection report from my router (last ${s.optInt("minutes")} minutes measured):")
-            appendLine("- Packet loss to your gateway ${s.optString("gateway")}: ${"%.2f".format(s.optDouble("isp_loss_pct"))}%")
-            appendLine("- Packet loss to the internet (1.1.1.1): ${"%.2f".format(s.optDouble("net_loss_pct"))}%")
+            // Routers with Doorman 4.0.2 and older ping only 1.1.1.1.
+            val to = if (s.has("net_minutes")) "1.1.1.1 and 8.8.8.8, the better of the two" else "1.1.1.1"
+            val gateway = s.optInt("isp_minutes", 1) > 0
+            appendLine(if (gateway) "- Packet loss to your gateway ${s.optString("gateway")}: ${"%.2f".format(s.optDouble("isp_loss_pct"))}%"
+                else "- Your gateway ${s.optString("gateway")} doesn't answer pings, so loss is measured to the internet")
+            appendLine("- Packet loss to the internet ($to): ${"%.2f".format(s.optDouble("net_loss_pct"))}%")
             appendLine("- Minutes with 3 or more lost pings out of 60: ${s.optInt("bad_minutes")}")
-            appendLine("- Average ping to the internet: ${"%.1f".format(s.optDouble("avg_ping"))} ms")
-            if (w != null) appendLine("- Worst minute: ${time(w.optLong("time"))}, ${w.optJSONObject("isp")?.optInt("lost") ?: 0} of 60 pings lost to your gateway")
+            if (!s.isNull("avg_ping")) appendLine("- Average ping to the internet: ${"%.1f".format(s.optDouble("avg_ping"))} ms")
+            if (w != null) appendLine("- Worst minute: ${time(w.optLong("time"))}, " + listOfNotNull(
+                w.optJSONObject("isp")?.let { "${it.optInt("lost")} of 60 pings lost to your gateway" },
+                w.optJSONObject("net")?.let { "${it.optInt("lost")} of 60 pings lost to the internet" }).joinToString())
             appendLine()
-            appendLine("My router pings your gateway once a second. Loss there means packets are lost between my connection and your network. Please check my line and the equipment it connects to.")
+            appendLine((if (gateway) "My router pings your gateway once a second. Loss there means packets are lost between my connection and your network. " else "") +
+                "Please check my line and the equipment it connects to.")
         }
         a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, "Packet loss on my connection").putExtra(Intent.EXTRA_TEXT, text), "Send report"))

@@ -13,7 +13,6 @@ let system_mod = require('doorman.system');
 
 const LAST = core.RUN + '/bloat.json';
 const HISTORY = '/etc/doorman/bloat_history.jsonl';
-const TARGET = '1.1.1.1';
 const LOAD_SECONDS = 10;
 const STREAMS = 4;
 
@@ -41,7 +40,7 @@ function ping_stats(out) {
 }
 
 // Load one direction with STREAMS transfers for LOAD_SECONDS while pinging.
-function loaded(dir, dev) {
+function loaded(dir, dev, target) {
 	let script = core.RUN + '/bloat.sh';
 	let n = LOAD_SECONDS;
 	// The test server refuses single transfers over 25 MB, so each stream
@@ -60,7 +59,7 @@ ping -c %d -i 1 -W 1 %s
 for p in $(cat %s/bloat.pids); do kill $p 2>/dev/null; done
 for p in $(ps w | grep "[s]peed.cloudflare.com/__" | awk '{print $1}'); do kill $p 2>/dev/null; done
 rm -f %s/bloat.pids
-`, core.RUN, jobs, n, TARGET, core.RUN, core.RUN));
+`, core.RUN, jobs, n, target, core.RUN, core.RUN));
 
 	// The first 2 s (ramp-up) are skipped: counters are read when pinging
 	// starts and when it ends, so speed and pings cover the same period.
@@ -146,11 +145,17 @@ function test(force) {
 	if (!dev || !fs.stat('/sys/class/net/' + dev)) return { error: 'can\'t find the internet interface' };
 	core.ensure_dir(core.RUN);
 
-	let idle = ping_stats(core.sh(sprintf('ping -c 6 -i 1 -W 1 %s', TARGET)));
-	if (idle.avg == null) return { error: 'no answer from ' + TARGET };
+	// Ping the first address that answers on this line.
+	let target, idle;
+	for (let t in core.PING_TARGETS) {
+		target = t;
+		idle = ping_stats(core.sh('ping -c 6 -i 1 -W 1 ' + t));
+		if (idle.avg != null) break;
+	}
+	if (idle.avg == null) return { error: 'no answer to pings from ' + join(' or ', core.PING_TARGETS) };
 
-	let down = loaded('down', dev);
-	let up = fs.stat('/usr/bin/curl') ? loaded('up', dev) : null;
+	let down = loaded('down', dev, target);
+	let up = fs.stat('/usr/bin/curl') ? loaded('up', dev, target) : null;
 
 	let inc = (x) => x?.avg != null ? max(0, x.avg - idle.avg) : null;
 	let dinc = inc(down), uinc = inc(up);

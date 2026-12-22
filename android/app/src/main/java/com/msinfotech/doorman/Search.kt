@@ -42,11 +42,13 @@ object Search {
         val home = R.id.tab_home; val devices = R.id.tab_devices; val wifi = R.id.tab_wifi; val router = R.id.tab_router
         listOf(
             Item("Connection health", home, "ping latency packet loss drops graph isp", at = "Connection"),
+            Item("Outages", home, "internet down log power cut history provider isp downtime", popular = true) { it.openSub(OutagesPage(it)) },
             Item("Report for ISP", home, "packet loss complaint provider"),
             Item("Game mode", home, "gaming lag ping console priority"),
             Item("Reboot", home, "restart router", CHANGE),
 
             Item("Protect network", devices, "approve new devices unknown security enforce block"),
+            Item("Family", devices, "child kids profile parental control pause bedtime schedule block youtube tiktok games sites extra bonus more time", popular = true) { it.openSub(FamilyPage(it)) },
             Item("MAC filter", devices, "allow block list address whitelist blacklist") { MacFilter.open(it) },
             Item("Data use", devices, "graph history usage traffic download upload top sites apps websites month day", popular = true) { a ->
                 a.devicesPage?.let { a.openSub(DataPage(a, null, it)) }
@@ -62,6 +64,8 @@ object Search {
             Item("Hidden WiFi", wifi, "hide ssid invisible", CHANGE, at = "Hidden"),
             Item("Guest WiFi", wifi, "visitors friends timer isolate", popular = true),
             Item("Login page for guests", wifi, "captive portal hotspot code welcome voucher") { Portal.open(it) },
+            Item("Best channel", wifi, "scan quiet interference neighbours slow", CHANGE) { WifiDoctor.scan(it) },
+            Item("New guest password", wifi, "automatic change rotate weekly monthly", CHANGE),
             Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", CHANGE, at = "Channel"),
             Item("One WiFi name for 2.4 and 5 GHz", wifi, "band steering roaming merge same ssid"),
             Item("Restart WiFi", wifi, "reset radio", CHANGE),
@@ -80,6 +84,10 @@ object Search {
             Item("Lights", router, "led colour brightness night port"),
             Item("Firmware", router, "upgrade openwrt version owut sysupgrade"),
             Item("Backup settings", router, "save restore file configuration", at = "Save settings"),
+            Item("Automatic backup", router, "weekly save restore settings upgrade", CHANGE),
+            Item("Dynamic DNS", router, "ddns duckdns no-ip name address cgnat public ip") { Ddns.open(it) },
+            Item("Open port check", router, "security risky telnet scan cameras vulnerable", CHANGE) { Ports.open(it) },
+            Item("Weekly report", router, "sunday summary data devices outages") { Weekly.open(it) },
             Item("Ping", router, "test site answer latency"),
             Item("Traceroute", router, "path hops"),
             Item("Speed test", router, "bandwidth mbps fast slow", popular = true),
@@ -95,10 +103,10 @@ object Search {
             Item("Routers", router, "switch add another") { Routers.pick(it) },
             Item("Router check", router, "doctor missing support problems fix"),
             Item("Terminal", router, "ssh shell command line root console", CHANGE),
-            Item("Doorman in the browser", router, "web app computer pc laptop doorman.lan console") { WebApp.open(it) },
+            Item("Doorman in the browser", router, "web app computer pc laptop doorman.lan console install") { WebApp.open(it) },
             Item("Router settings (LuCI)", router, "openwrt web advanced", CHANGE),
             Item("App lock", router, "fingerprint face pin security"),
-            Item("App settings", router, "token address tailscale connection") { it.startActivity(Intent(it, SetupActivity::class.java)) },
+            Item("App settings", router, "token address tailscale connection install doorman web") { it.startActivity(Intent(it, SetupActivity::class.java)) },
             Item("Check for updates", router, "doorman new version upgrade app") { Updater.checkNow(it) },
             Item("Update the router with the app", router, "automatic update package offline", OWNER),
             Item("Install router package from file", router, "apk ipk manual update", OWNER),

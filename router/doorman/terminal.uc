@@ -1,7 +1,7 @@
 // Doorman terminal: a root shell in the app, like the router's own console.
 //
 // Each time the app opens the terminal, the router starts a private ttyd
-// (web terminal) for that one session: reachable only from the tailnet, with
+// (web terminal) for that one session: only on the address the app uses, with
 // a new random password that the app passes along, and gone when the app
 // disconnects (or after 30 minutes at most). Owners and admins only.
 'use strict';
@@ -55,20 +55,24 @@ function iface_for(addr) {
 
 function start(addr) {
 	if (!fs.stat('/usr/bin/ttyd')) return { error: 'the terminal needs ttyd on the router', needs: 'ttyd' };
-	let dev = iface_for(addr) ?? 'tailscale0';
+	let found = iface_for(addr);
+	let dev = found ?? 'tailscale0';
 	if (dev == 'tailscale0' && !length(trim(core.sh('tailscale ip -4 2>/dev/null | head -1'))))
 		return { error: 'Tailscale is not up on the router' };
 	stop();
 	ensure_firewall();
 	core.ensure_dir(core.RUN);
 	let pass = rand_hex(16);
-	// -o: one client, then exit. -W: writable. Bound to the network the app
-	// came from only (the tailnet, or the home network), never the internet.
+	// -o: one client, then exit. -W: writable. Bound to the address the app
+	// uses only (the tailnet's, or the home network's), never the internet's.
 	if (match(dev, /^(pppoe-|wan|wwan)/)) return { error: 'the terminal is not offered on the internet side' };
-	// On the very address the app uses: given an interface name, ttyd listens
-	// on one of its addresses only, which can be another one.
+	// On the very address the app uses, not its interface's name. Given a
+	// name, ttyd listens on one of its addresses only, which can be another
+	// one, and since libwebsockets 4.4 (OpenWrt 25.12) it also ignores anyone
+	// coming in another way: a phone on the home WiFi using the router's
+	// tailnet address comes in through br-lan, not tailscale0.
 	let cmd = sprintf('ttyd -p %d -i %s -c %s -W -o -w /root -t fontSize=14 -t titleFixed=Doorman-terminal /bin/ash -l',
-		PORT, dev == 'tailscale0' ? dev : addr, core.shq('doorman:' + pass));
+		PORT, found ? addr : dev, core.shq('doorman:' + pass));
 	system(sprintf('(%s >%s 2>&1 & p=$!; echo $p > %s; sleep %d; ' +
 		'grep -q ttyd /proc/$p/cmdline 2>/dev/null && kill $p) >/dev/null 2>&1 </dev/null &',
 		cmd, LOGF, PIDF, MAX_SECONDS));

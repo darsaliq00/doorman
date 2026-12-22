@@ -26,4 +26,6 @@ stop_service() {
 service_stopped() {
 	sleep 1
 	for p in $(ps w | grep "[/]tmp/doorman/hp.sh" | awk '{print $1}'); do kill $p 2>/dev/null; done
+	# The DNS servers for blocked sites; the watcher starts them again.
+	for p in $(ps w | grep "[/]tmp/doorman/block-" | awk '{print $1}'); do kill $p 2>/dev/null; done
 }

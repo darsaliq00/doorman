@@ -26,6 +26,12 @@ The devices and numbers shown are examples.
   you approve them, and your phone alerts you with **Approve / Block** buttons.
 - **Pause** a device's internet with one tap, or give it a **bedtime
   schedule** (e.g. off 23:00–07:00 on school nights).
+- **Family profiles**: a child's devices together, with one pause, bedtime
+  schedule and list of blocked sites. **+30 min / +1 hour** ends by itself, and
+  children can **ask for more time**.
+- **Blocked sites** per device or profile: YouTube, TikTok, Instagram, games or
+  any site. A VPN or mobile data gets around it.
+- **Usage hours**: when a device was online, for the last 7 days.
 - **Live speed** per device and **data used**.
 - **Data per device**: graphs per hour and per day, and the top sites and apps if
   the owner turns that on.
@@ -41,6 +47,7 @@ The devices and numbers shown are examples.
 - **Guest WiFi** in one tap: its own network with internet only, no access to
   your devices, optional auto-off timer, QR to share.
 - **Login page for guests**: your text and a Connect button, with an optional code.
+- **New guest password** every week or month, and a scan for the **best channel**.
 - Channel and channel width per radio, restart WiFi.
 
 **Router**
@@ -48,6 +55,9 @@ The devices and numbers shown are examples.
 - **Connection health**: every minute the router checks for packet loss to
   your ISP's gateway and to the internet; you get an **alert when your ISP is
   dropping packets** and a one-tap **report to send them**.
+- **Outage log**: start, end, length and cause of each outage, to share with
+  your ISP, and an alert after a **power cut** saying how long the router was off.
+- **Weekly report** every Sunday: data, top devices, outages, new devices, ping.
 - **Diagnostics** from the router: ping, traceroute, speed test.
 - **Lag under load (bufferbloat) test**: pings while loading the line in
   each direction and grades the extra delay A+ to F. Suggests and applies
@@ -61,6 +71,9 @@ The devices and numbers shown are examples.
 - Home network address and DHCP range, **port forwarding**.
 - **Firmware updates** that keep your packages and settings (via `owut`).
 - **Backup** all settings to your phone, and restore them.
+- **Automatic backup** to the app every week and before firmware upgrades.
+- **Dynamic DNS** (DuckDNS, No-IP, Dynu or your own link), and an **open port
+  check** of the devices at home.
 - Full **LuCI** inside the app, **already logged in** (no password stored on
   the phone).
 
@@ -272,7 +285,10 @@ or the router undoes them.
 |---|---|
 | Status / events | `info`, `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
 | Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`), `enforce`, `wake` |
-| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_enable` |
+| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
+| Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
+| Outages, reports | `outages`, `outages_set`, `outages_clear`, `weekly`, `ports`, `ports_scan` |
+| Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
 | People / log | `whoami`, `users`, `user_add` (owner), `user_del` (owner), `log`, `undo` |

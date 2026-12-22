@@ -193,7 +193,9 @@ case 'undo': {
 
 case 'restore-extras': {
 	let portal = require('doorman.portal'), f = portal.conf(core.cursor());
-	if (f.on) done(portal.set(f));
+	if (f.on) portal.set(f);
+	let family = require('doorman.family');
+	if (family.ask_on()) done(family.set_ask(true));
 	exit(0);
 }
 
@@ -207,13 +209,14 @@ case 'watch':
 	alerts.boot_check();
 	require('doorman.rgb').reapply();       // a fixed light colour survives restarts
 	require('doorman.portal').apply_rules();
-	let extra = ['history', 'sites', 'failover'], extras_at = core.now() + 120;
+	let extra = ['outages', 'history', 'online', 'sites', 'failover', 'block', 'ddns', 'weekly'], extras_at = core.now() + 120;
 	while (true) {
 		for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
 		dev.refresh_pauses();
 		dev.wifi_bans();
 		try { require('doorman.rgb').tick(); } catch (e) {}
 		wifi.guest_timer();
+		try { wifi.rotate_timer(); } catch (e) { warn('guest password: ' + e.message + '\n'); }
 		alerts.check();
 		for (let m in extra) try { require('doorman.' + m).tick(); } catch (e) { warn(sprintf('%s: %s\n', m, e.message)); }
 		// Doorman was installed without internet: get the optional packages once there is some.

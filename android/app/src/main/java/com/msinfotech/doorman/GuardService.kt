@@ -66,6 +66,7 @@ class GuardService : Service() {
                 }
                 failures = 0
                 backoff = 5_000L
+                AutoBackup.ifDue(this, routerId)
             } catch (e: Exception) {
                 // Phones drop the connection now and then (sleep, WiFi to mobile
                 // data, Tailscale reconnecting). Only say so when it lasts.
@@ -107,10 +108,18 @@ class GuardService : Service() {
             if (muteKey(kind) in muted) continue
             val d = e.optJSONObject("data") ?: JSONObject()
             val (title, text) = describe(kind, d) ?: continue
+            if (kind == "time_request") {
+                // An old request is no use: the router forgets it after an hour.
+                if (System.currentTimeMillis() / 1000 - e.optLong("time") < 3600)
+                    Notify.moreTime(this, routerId, "$pre$title", text, d.optString("mac"), viewer(api))
+                continue
+            }
             Notify.event(this, "$pre$title", text, "$routerId/$kind")
         }
         if (events.isNotEmpty()) prefs.setLastEvent(routerId, events.maxOf { it.optLong("seq") })
     }
+
+    private suspend fun viewer(api: Api) = try { api.get("whoami").optString("role") == "viewer" } catch (e: Exception) { false }
 
     private fun update(routerId: String, text: String) {
         status[routerId] = text
@@ -132,7 +141,11 @@ class GuardService : Service() {
             "wan_down" to "Internet down / back",
             "failover" to "Switched to backup internet / back",
             "isp_loss" to "ISP dropping packets",
-            "unexpected_reboot" to "Router restarted unexpectedly",
+            "unexpected_reboot" to "Power cuts and unexpected restarts",
+            "time_request" to "A child asks for more time",
+            "weekly_report" to "Weekly report on Sundays",
+            "guest_password" to "New guest WiFi password",
+            "ddns" to "Dynamic DNS changed",
             "temp_high" to "Router running hot",
             "wan_ip" to "Internet address changed",
             "login" to "New SSH or LuCI login",
@@ -155,7 +168,7 @@ class GuardService : Service() {
             "failover" -> "Using the backup internet" to "The main connection has no internet, so the router switched over."
             "failback" -> "Back on the main internet" to "The main connection works again."
             "isp_loss" -> "Your ISP is dropping packets" to
-                "${d.optInt("isp_lost")} of 60 pings to your ISP lost in the last minute. Games and calls may stutter."
+                "${maxOf(d.optInt("isp_lost"), d.optInt("net_lost"))} of 60 pings lost in the last minute. Games and calls may stutter."
             "isp_ok" -> "Connection back to normal" to "No more packet loss to your ISP."
             "selfcheck" -> {
                 val fixed = d.optJSONArray("fixed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
@@ -165,8 +178,14 @@ class GuardService : Service() {
             }
             "reverted" -> "Settings change undone" to "The router undid a change because the app couldn't confirm it."
             "guest_off" -> "Guest WiFi turned off" to "Its timer ran out."
-            "unexpected_reboot" -> "Router restarted unexpectedly" to
-                "It started again without being told to: a power cut, or it crashed."
+            "unexpected_reboot" -> if (d.optLong("off") > 0)
+                "Router was off for about ${OutagesPage.length(d.optLong("off"))}" to
+                    "${OutagesPage.span(d.optLong("from"), d.optLong("to"))}. Probably a power cut, or someone pulled the plug."
+                else "Router restarted unexpectedly" to "It started again without being told to: a short power cut, or it crashed."
+            "time_request" -> "${who(d)} asks for more time" to "${Family.minutes(d.optInt("minutes"))} more internet."
+            "weekly_report" -> "Your network this week" to Weekly.text(d)
+            "guest_password" -> "Guest WiFi has a new password" to "Open WiFi → Guest WiFi → Share with QR to show it to guests."
+            "ddns" -> "${d.optString("host")} points to the new address" to "Your internet address is now ${d.optString("ip")}."
             "temp_high" -> "Router is running hot" to
                 "${d.optInt("celsius")} °C for 5 minutes. Make sure it has air around it."
             "temp_ok" -> "Router cooled down" to "Temperature is back to normal (${d.optInt("celsius")} °C)."

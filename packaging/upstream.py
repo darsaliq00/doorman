@@ -22,7 +22,7 @@ for filename in ["doorman.init", "90-doorman.hotplug"]:
     shutil.copyfile(src / filename, dest / "files" / filename)
 shutil.copyfile(pkg / "files/doorman.uci-defaults", dest / "files/doorman.uci-defaults")
 inputs = [root / "LICENSE", *sorted(src.glob("*.uc"))]
-inputs += [src / x for x in ("doorman", "api", "portal.cgi", "setup.sh", "extras.sh",
+inputs += [src / x for x in ("doorman", "api", "portal.cgi", "ask.cgi", "setup.sh", "extras.sh",
                              "mesh.sh", "ts-zone.sh", "uninstall.sh", "web.sh")]
 with archive.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
     with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:

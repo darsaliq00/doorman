@@ -45,23 +45,62 @@ object Notify {
 
     fun notifId(routerId: String, mac: String) = 1000 + ("$routerId/$mac".hashCode() and 0xffff)
 
+    /** A notification button. With the app lock on it opens the app, which asks first. */
+    private fun button(context: Context, routerId: String, mac: String, act: String, code: Int): PendingIntent = if (AppLock.on(context)) PendingIntent.getActivity(
+        context, code,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("act", act).putExtra("mac", mac).putExtra("router", routerId),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    ) else PendingIntent.getBroadcast(
+        context, code,
+        Intent(context, ActionReceiver::class.java).putExtra("act", act).putExtra("mac", mac).putExtra("router", routerId),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    /** What a notification button does, and what to say afterwards. */
+    suspend fun run(context: Context, routerId: String, act: String, mac: String): String {
+        val api = Api(context, routerId)
+        val said = when (act) {
+            "approve" -> { api.approve(mac); "Device approved" }
+            "block" -> { api.block(mac); "Device blocked" }
+            "more_yes", "more_no" -> {
+                api.post("ask_answer", org.json.JSONObject().put("mac", mac).put("ok", act == "more_yes"))
+                if (act == "more_yes") "Allowed" else "Refused"
+            }
+            else -> throw IllegalStateException("unknown button")
+        }
+        cancel(context, routerId, if (act.startsWith("more_")) "more/$mac" else mac)
+        return said
+    }
+
+    /** A child asks for more time, with Allow / No. */
+    fun moreTime(context: Context, routerId: String, title: String, text: String, mac: String, viewer: Boolean) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) return
+        val id = notifId(routerId, "more/$mac")
+        val n = NotificationCompat.Builder(context, CH_DEVICES)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setContentTitle(title).setContentText(text)
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setTimeoutAfter(3_600_000)
+            .apply { if (!viewer) {
+                addAction(0, "Allow", button(context, routerId, mac, "more_yes", id * 4 + 1))
+                addAction(0, "No", button(context, routerId, mac, "more_no", id * 4 + 2))
+            } }
+            .build()
+        NotificationManagerCompat.from(context).notify(id, n)
+    }
+
     /** "New device wants to join" with Approve / Block buttons. */
     fun newDevice(context: Context, routerId: String, prefix: String, d: Device) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
         val id = notifId(routerId, d.mac)
-        // With the app lock on, the buttons open the app, which asks first.
-        fun action(act: String, code: Int) = if (AppLock.on(context)) PendingIntent.getActivity(
-            context, id * 4 + code,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("act", act).putExtra("mac", d.mac).putExtra("router", routerId),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        ) else PendingIntent.getBroadcast(
-            context, id * 4 + code,
-            Intent(context, ActionReceiver::class.java).putExtra("act", act).putExtra("mac", d.mac).putExtra("router", routerId),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        fun action(act: String, code: Int) = button(context, routerId, d.mac, act, id * 4 + code)
         val detail = listOf(d.ip, d.mac).filter { it.isNotEmpty() }.joinToString(" · ")
         val n = NotificationCompat.Builder(context, CH_DEVICES)
             .setSmallIcon(R.drawable.ic_shield)

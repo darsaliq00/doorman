@@ -119,6 +119,31 @@ let routes = {
 	forward_set:     ['POST', () => lan().forward_set(body.id, body)],
 	forward_del:     ['POST', () => lan().forward_del(body.id)],
 
+	guest_rotate:    ['POST', () => body.now ? wifi().guest_rotate_now() : wifi().guest_rotate(body.every ?? '')],
+
+	// Family profiles, bonus time, asking for more time, usage hours
+	family:          ['GET',  () => require('doorman.family').list()],
+	family_add:      ['POST', () => require('doorman.family').add(body.name, body.macs)],
+	family_set:      ['POST', () => require('doorman.family').set(body.id, body.set ?? {})],
+	family_del:      ['POST', () => require('doorman.family').del(body.id)],
+	bonus:           ['POST', () => require('doorman.family').bonus({ id: body.id, mac: body.mac }, body.minutes)],
+	ask_set:         ['POST', () => require('doorman.family').set_ask(!!body.on)],
+	ask_answer:      ['POST', () => require('doorman.family').answer(body.mac, !!body.ok, body.minutes)],
+	online:          ['GET',  () => {
+		let mac = dev().norm_mac(q.mac);
+		return mac ? require('doorman.online').get(mac) : { error: 'bad mac' };
+	}],
+
+	// Outage log, weekly report, open ports, dynamic DNS
+	outages:         ['GET',  () => require('doorman.outages').list()],
+	outages_set:     ['POST', () => require('doorman.outages').set(!!body.on)],
+	outages_clear:   ['POST', () => require('doorman.outages').clear()],
+	weekly:          ['GET',  () => require('doorman.weekly').report()],
+	ports:           ['GET',  () => who.role == 'viewer' ? { error: 'only the owner and admins can see open ports' } : require('doorman.ports').last()],
+	ports_scan:      ['POST', () => require('doorman.ports').scan()],
+	ddns:            ['GET',  () => require('doorman.ddns').status()],
+	ddns_set:        ['POST', () => require('doorman.ddns').set(body.set ?? {})],
+
 	// Router
 	reboot:          ['POST', () => sys().reboot()],
 	uninstall:       ['POST', () => body.confirm === 'remove doorman' ? sys().uninstall(!!body.purge) : { error: 'not confirmed' }],

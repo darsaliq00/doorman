@@ -9,7 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Handles the Approve / Block buttons on a "new device" alert. */
+/** Handles the buttons on alerts: Approve / Block, and Allow / No for more time. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val mac = intent.getStringExtra("mac") ?: return
@@ -17,19 +17,16 @@ class ActionReceiver : BroadcastReceiver() {
         val router = intent.getStringExtra("router") ?: Prefs(context).current?.id ?: return
         // Older alert, posted before the app lock was turned on: open the app instead.
         if (AppLock.on(context)) {
-            Toast.makeText(context, "Doorman is locked: open the app to approve or block", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Doorman is locked: open the app to answer", Toast.LENGTH_LONG).show()
             return
         }
         val result = goAsync()
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             val msg = try {
-                val api = Api(app, router)
-                if (act == "approve") api.approve(mac) else api.block(mac)
-                Notify.cancel(app, router, mac)
-                if (act == "approve") "Device approved" else "Device blocked"
+                Notify.run(app, router, act, mac)
             } catch (e: Exception) {
-                "Couldn't reach router: ${e.message?.take(80)}"
+                "Didn't work: ${e.message?.take(80)}"
             }
             withContext(Dispatchers.Main) { Toast.makeText(app, msg, Toast.LENGTH_SHORT).show() }
             result.finish()

@@ -27,6 +27,7 @@ class WifiPage(a: MainActivity) : Page(a) {
 
         root.card {
             row("WiFi doctor", "Signal of every device, and the quietest channel", icon = R.drawable.ic_wifi) { WifiDoctor.open(a) }
+            if (a.role != "viewer") row("Best channel", "Listens to the WiFi around you and offers a quieter channel") { WifiDoctor.scan(a) }
             row("Mesh WiFi", "More WiFi range with a second router, no cable needed") {
                 a.startActivity(android.content.Intent(a, MeshActivity::class.java))
             }
@@ -75,6 +76,9 @@ class WifiPage(a: MainActivity) : Page(a) {
                 if (g.optLong("off_at") > 0) note("Turns off by itself at " +
                     java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(g.optLong("off_at") * 1000)))
                 row("Name, password and timer") { setupGuest(ssid) }
+                if (g.has("rotate") && a.role != "viewer") row("New guest password", GuestPassword.text(g)) {
+                    GuestPassword.open(a) { gn.firstOrNull()?.optString("id")?.let { shareQr(it) } }
+                }
                 row("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { Portal.open(a) }
                 gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
             }

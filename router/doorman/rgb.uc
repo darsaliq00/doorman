@@ -39,7 +39,8 @@ function current(g) {
 //   ok      internet works
 //   noinet  WAN is up but nothing on the internet answers (last health minute)
 //   down    no WAN / no gateway
-// The bad states blink. Checked by the watch loop every few seconds.
+// The bad states blink if their colour can (see can_blink). Checked by the
+// watch loop every few seconds.
 const STATUS_DEFAULT = { ok: 'green', noinet: 'yellow', down: 'red' };
 const STATUS_FILE = core.RUN + '/rgb_status';
 
@@ -47,13 +48,20 @@ function net_state() {
 	let w = require('doorman.system').wan_status();
 	if (!w.up) return 'down';
 	let h = core.parse_json(trim(core.sh('tail -n 1 ' + core.RUN + '/health.jsonl 2>/dev/null')), null);
-	if (h && core.now() - (h.time ?? 0) < 180 && (h.net?.sent ?? 0) > 0 && h.net.lost >= h.net.sent) return 'noinet';
+	// A check counts until the next one is due (small routers check less often).
+	let fresh = (h?.every ?? 1) * 60 + 120;
+	if (h && core.now() - (h.time ?? 0) < fresh && (h.net?.sent ?? 0) > 0 && h.net.lost >= h.net.sent) return 'noinet';
 	return 'ok';
 }
 
 function status_color(c, g, state) {
 	return c.get('doorman', sid(g.name), 's_' + state) ?? STATUS_DEFAULT[state];
 }
+
+// Every LED blinks on a timer of its own, so two of them don't stay together:
+// blinking yellow (red + green) would show red, green and yellow in turn. Only
+// the colours of a single LED can blink; mixed ones stay on.
+function can_blink(color) { return length(filter(COLORS[color] ?? [], (on) => on)) == 1; }
 
 function status() {
 	let c = core.cursor();
@@ -66,6 +74,7 @@ function status() {
 			status: { ok: status_color(c, g, 'ok'), noinet: status_color(c, g, 'noinet'), down: status_color(c, g, 'down') },
 		})),
 		colors: keys(COLORS),
+		blinks: filter(keys(COLORS), can_blink),
 		auto_script: !!fs.stat('/etc/init.d/ledstatus'),
 	};
 }
@@ -73,6 +82,7 @@ function status() {
 function show(g, color, blink) {
 	let rgb = COLORS[color] ?? COLORS.off;
 	let i = 0;
+	blink = blink && can_blink(color);
 	for (let c in ['red', 'green', 'blue']) {
 		let p = L + g.leds[c];
 		if (rgb[i++] && blink) {
@@ -136,7 +146,7 @@ function set(name, color, blink, f) {
 	if (!(color in keys(COLORS))) return { error: 'colour must be one of ' + join(', ', keys(COLORS)) };
 	c.set('doorman', sid(name), 'rgb');
 	c.set('doorman', sid(name), 'color', color);
-	c.set('doorman', sid(name), 'blink', blink ? '1' : '0');
+	c.set('doorman', sid(name), 'blink', blink && can_blink(color) ? '1' : '0');
 	c.commit('doorman');
 	auto_script(false);
 	show(g, color, !!blink);

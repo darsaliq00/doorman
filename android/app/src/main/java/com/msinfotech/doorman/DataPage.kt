@@ -21,6 +21,7 @@ abstract class SubPage(a: MainActivity) : Page(a) {
  */
 class DataPage(a: MainActivity, private val mac: String?, private val devices: DevicesPage) : SubPage(a) {
     private var data: JSONObject? = null
+    private var online: List<JSONObject>? = null
     private var old = false          // the router's Doorman doesn't have this yet
     private var daily = false
     private var week = false
@@ -34,6 +35,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         val d = a.api.get("history", mac?.let { "mac=$it" } ?: "")
         old = d.optString("error") == "unknown action"
         data = if (d.has("error")) null else d
+        online = mac?.let { m -> try { a.api.get("online", "mac=$m").optJSONArray("days")?.objects() } catch (e: Exception) { null } }
     }
 
     override suspend fun tick(): Boolean {
@@ -52,6 +54,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
             header(root, d)
         }
         graphs(root)
+        hours(root)
         sites(root)
         if (mac == null) devicesList(root)
         else if (d != null && a.role != "viewer") {
@@ -66,8 +69,24 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         val r = row(d.label, devices.detailLine(d), trailing = label, icon = devices.iconFor(d, vendor))
         (r.getChildAt(r.childCount - 1) as? TextView)?.setTextColor(a.color(color))
         live = (r.getChildAt(r.childCount - 2) as? LinearLayout)?.getChildAt(1) as? TextView
-        note(listOfNotNull(d.mac, vendor, d.vpnName?.let { "VPN: $it" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
+        note(listOfNotNull(d.mac, vendor, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
         if (a.role != "viewer") buttons(*devices.actions(d).filter { it.first in QUICK }.sortedBy { it.first == "Block" }.toTypedArray())
+        if (d.bonusUntil > 0) note("Extra time until ${OutagesPage.hm(d.bonusUntil)}, then the pause returns.")
+        if (a.role != "viewer" && d.blocks != null) {
+            if (d.bonusUntil > 0) buttons("End extra time" to { Family.bonus(a, mac = d.mac, minutes = 0) }, outlined = true)
+            else if (d.pausedNow) buttons("+30 min" to { Family.bonus(a, mac = d.mac, minutes = 30) }, "+1 hour" to { Family.bonus(a, mac = d.mac, minutes = 60) }, outlined = true)
+        }
+    }
+
+    private fun hours(root: LinearLayout) {
+        val days = online?.takeIf { it.isNotEmpty() } ?: return
+        root.sectionTitle("Usage hours")
+        root.card {
+            note("Online today: ${HoursGrid.text(days.last())}").setPadding(a.dp(18), a.dp(14), a.dp(18), a.dp(8))
+            addView(HoursGrid(context, days), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, a.dp(176))
+                .apply { setMargins(a.dp(16), 0, a.dp(16), 0) })
+            note("Darker means online for more of that hour. A phone on the WiFi counts as online while nobody uses it.")
+        }
     }
 
     private companion object {

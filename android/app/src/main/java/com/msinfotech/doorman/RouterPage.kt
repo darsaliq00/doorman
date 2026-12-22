@@ -39,6 +39,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Networks", "Separate networks (IoT, cameras, guests) and what each can reach") { Networks.open(a) }
             row("Internet connection", "Cable from the modem (automatic, PPPoE, fixed), cable to a main router, or WiFi") { Internet.open(a) }
             row("Backup internet", "A second connection that takes over when the main one fails") { Failover.open(a) }
+            row("Dynamic DNS", "A name that always leads to your home, when the line allows it") { Ddns.open(a) }
             row("VPN", "Send chosen devices' internet through a WireGuard VPN") { Vpn.open(a) }
             row("Quick setup", "Internet, WiFi name and password, step by step") { QuickSetup.start(a) }
             if (a.role != "viewer") switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"
@@ -155,7 +156,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                     (if (lost.isNotEmpty()) "\n\nNot kept: ${lost.joinToString(", ")}." else "")
                 if (!f.optBoolean("up_to_date")) buttons("Upgrade now" to {
                     a.confirm("Upgrade firmware?", upMsg, "Upgrade") {
-                        a.act("Upgrade started") { a.api.post("firmware_upgrade") }
+                        AutoBackup.beforeUpgrade(a) { a.act("Upgrade started") { a.api.post("firmware_upgrade") } }
                     }
                 })
                 buttons("Check again" to { checkFirmware() }, "Upgrade log" to { showLog() }, outlined = true)
@@ -165,6 +166,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         // Backup
         root.sectionTitle("Backup")
         root.card {
+            if (a.role != "viewer") AutoBackup.rows(a, this)
             row("Save settings to this phone", "All router settings in one file") { backup() }
             row("Restore settings from a file", "The router restarts afterwards") { restore() }
         }
@@ -177,6 +179,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                     a.act { val r = a.api.post("ping", JSONObject().put("host", h).put("count", 10)); result("Ping $h", r.optString("output")) }
                 }
             }
+            if (a.role != "viewer") row("Open port check", "Risky services on your devices, and ports open to the internet") { Ports.open(a) }
             row("Traceroute", "Where along the way do packets get lost?") {
                 a.formDialog("Traceroute from router", listOf(Triple("Address or name", "8.8.8.8", TEXT)), ok = "Run") { (h) ->
                     a.toast("Running traceroute…")
@@ -201,6 +204,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.card {
             if (a.role == "owner") row("People", "Who can use the app on this router: invite as Admin or Viewer") { Manage.people(a) }
             row("Schedules", "Weekly restart, guest WiFi off at night, lag test…") { Schedules.open(a) }
+            row("Weekly report", "Data, top devices, outages and new devices of the last 7 days") { Weekly.open(a) }
             row("Activity log", "Who changed what and when" + if (a.role != "viewer") ", with undo" else "") { Manage.activity(a) }
             row("Background alerts", if (Prefs(a).alertsOn) "On: instant alerts" else "Off: checks only when you open the app (saves battery)") { a.backgroundAlerts() }
             row("Alerts", "Which router alerts this phone shows") { Manage.alerts(a) }
@@ -209,13 +213,13 @@ class RouterPage(a: MainActivity) : Page(a) {
             if (a.role != "viewer") row("Terminal", "A command line on the router (root). Careful: no undo here") {
                 a.startActivity(Intent(a, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
             }
-            row("Doorman in the browser", "Doorman on any computer at home: open doorman.lan and sign in") { WebApp.open(a) }
+            row("Doorman in the browser", "Install Doorman web on the router, or open it: doorman.lan on any computer at home") { WebApp.open(a) }
             if (a.role != "viewer") row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
             }
             row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On: fingerprint or face to open Doorman"
                 AppLock.ACTIONS -> "On: fingerprint or face before approvals and changes"; else -> "Off: anyone holding this phone can use Doorman" }) { AppLock.settings(a) }
-            row("App settings", "This router's address and token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
+            row("App settings", "This router's address and token, Tailscale, Doorman web") { a.startActivity(Intent(a, SetupActivity::class.java)) }
             row("Support Doorman", "Free and open source. Donate by UPI or card (India) or Buy Me a Coffee") { Support.pick(a) }
             row("Check for updates", "App and router, from GitHub") { Updater.checkNow(a) }
             if (a.role == "owner" && Updater.carriesPackage(a)) switchRow("Update the router with the app",
@@ -239,7 +243,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             text = "Doorman will be removed from this router:\n\n" +
                 "• New devices are no longer held for approval, and blocked or paused devices get internet again.\n" +
                 "• Schedules, data limits, game mode, router alerts and the activity log stop.\n" +
-                "• This app can't reach the router any more; it's taken out of the app.\n\n" +
+                "• This app can't reach the router any more; it's taken out of the app, with the settings backups saved in it.\n\n" +
                 "Your WiFi, network settings, installed packages and Tailscale stay as they are. " +
                 "You can install Doorman again later with \"Set up Doorman on a router\"."
         })
@@ -258,7 +262,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                 a.act {
                     a.api.post("uninstall", JSONObject().put("confirm", "remove doorman").put("purge", purge.isChecked))
                     a.toast("Doorman is being removed from the router")
-                    if (id != null) prefs.removeRouter(id)
+                    if (id != null) { prefs.removeRouter(id); AutoBackup.forget(a, id) }
                     if (prefs.routers.isEmpty()) a.startActivity(Intent(a, SetupActivity::class.java))
                 }
             }
@@ -419,13 +423,13 @@ class RouterPage(a: MainActivity) : Page(a) {
         }
     }
 
-    /** Status mode: one colour while the internet works, one when it doesn't answer, one when WAN is down (those two blink). */
+    /** Status mode: one colour while the internet works, one when it doesn't answer, one when WAN is down (those two blink if one LED makes their colour). */
     private fun statusColors(g: JSONObject, colors: List<String>, dot: Map<String, String>) {
         val cur = g.optJSONObject("status")
         val states = listOf("ok" to "Internet works", "noinet" to "Connected, but no internet", "down" to "No connection to the ISP (WAN or gateway down)")
         val chosen = states.associate { (k, _) -> k to (cur?.optString(k)?.ifEmpty { null } ?: mapOf("ok" to "green", "noinet" to "yellow", "down" to "red")[k]!!) }.toMutableMap()
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        box.note("The two problem states blink, so they stand out.")
+        box.note("The two problem states blink in red, green or blue. The other colours are mixed from two or three LEDs, which don't blink together, so they stay on.")
         states.forEach { (k, label) ->
             val row = box.row(label, "${dot[chosen[k]] ?: ""}  ${chosen[k]!!.replaceFirstChar { it.uppercase() }}")
             val sub = (row.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
@@ -461,8 +465,11 @@ class RouterPage(a: MainActivity) : Page(a) {
         fun apply(blink: Boolean) {
             val c = opts[pick]
             if (c == "status") { statusColors(g, colors, dot); return }
-            val b = blink && c != "off" && c != "auto"
-            a.act(if (c == "auto") "Light back to automatic" else "Light set to $c" + if (b) ", blinking" else "") {
+            // Routers with Doorman 4.0.2 and older don't say which colours can blink.
+            val steady = blink && rgb?.optJSONArray("blinks")?.let { arr -> (0 until arr.length()).none { arr.getString(it) == c } } == true
+            val b = blink && !steady && c != "off" && c != "auto"
+            a.act(if (c == "auto") "Light back to automatic" else "Light set to $c" +
+                if (b) ", blinking" else if (steady && c != "off") ". Only red, green and blue can blink" else "") {
                 a.api.post("rgb_set", JSONObject().put("name", g.optString("name")).put("color", c).put("blink", b))
             }
         }

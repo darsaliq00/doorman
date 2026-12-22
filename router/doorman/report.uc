@@ -15,10 +15,11 @@ let core = require('doorman.core');
 
 const SELFCHECK = core.RUN + '/selfcheck.json';
 
-// Hide secrets in `uci show` style lines and anything key/password/token-like.
-const REDACT = "sed -E " +
-	"-e \"s/((key|password|passwd|pass|token|secret|auth_?key|sae_password|psk|private_key|preshared_key)[a-z_0-9]*=)'?[^' ]*'?/\\1'***'/I\" " +
-	"-e 's/(\"(password|token|key|secret)\" *: *\")[^\"]*/\\1***/I'";
+// Hide every key, password and token, also several on one line, in lines like
+// `uci show` prints (name='value', 'more values', 'it'\''s') and in JSON.
+const REDACT = 'sed -E' +
+	' -e ' + core.shq("s/((key|pass|token|secret|psk)[a-z_0-9]*=)('[^']*'((\\\\'| )'[^']*')*|[^' ]*)/\\1'***'/Ig") +
+	' -e ' + core.shq('s/("[a-z_0-9]*(key|pass|token|secret|psk)[a-z_0-9]*" *: *")([^"\\\\]|\\\\.)*/\\1***/Ig');
 
 function run(cmd) { return core.sh('(' + cmd + ') 2>&1 | ' + REDACT); }
 
@@ -53,7 +54,8 @@ function bundle() {
 		section('Firewall config', 'uci show firewall'),
 		section('nft tables', 'nft list tables'),
 		section('Doorman nft rules', 'nft list table inet doorman 2>&1 | head -n 120; nft list table bridge doorman 2>&1 | head -n 60'),
-		section('Internet', 'ping -c 2 -W 2 1.1.1.1 2>&1 | tail -n 2; ping -c 2 -W 2 openwrt.org 2>&1 | tail -n 2'),
+		section('Internet', 'for h in ' + join(' ', core.PING_TARGETS) + ' openwrt.org; do ping -c 2 -W 2 $h 2>&1 | tail -n 3; done; ' +
+			'echo "--- connection check, last 15 minutes:"; tail -n 15 ' + core.RUN + '/health.jsonl; cat ' + core.RUN + '/health.state'),
 		section('WiFi config', 'uci show wireless'),
 		section('WiFi status', 'ubus call network.wireless status | head -c 8000'),
 		section('Installed packages', '[ -x /usr/bin/apk ] && apk info 2>/dev/null | sort | tr "\\n" " " || opkg list-installed 2>/dev/null | cut -d" " -f1 | tr "\\n" " "'),

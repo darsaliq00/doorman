@@ -60,7 +60,7 @@ class Prefs(context: Context) {
 
     fun removeRouter(id: String) {
         routers = routers.filter { it.id != id }
-        p.edit().remove("notified_$id").remove("last_event_$id").apply()
+        p.edit().remove("notified_$id").remove("last_event_$id").remove("auto_backup_$id").remove("backup_tried_$id").apply()
         if (currentId == id) currentId = routers.firstOrNull()?.id ?: ""
     }
 
@@ -95,10 +95,10 @@ class Prefs(context: Context) {
         get() = p.getBoolean("quick_setup_pending", false)
         set(v) = p.edit().putBoolean("quick_setup_pending", v).apply()
 
-    /** The "Help bring Doorman to Google Play" message was shown: never again. */
-    var playAsked: Boolean
-        get() = p.getBoolean("play_asked", false)
-        set(v) = p.edit().putBoolean("play_asked", v).apply()
+    /** The "Help bring Doorman to Google Play" message was shown in this app version (its versionCode). */
+    var playAskedVersion: Int
+        get() = p.getInt("play_asked_version", 0)
+        set(v) = p.edit().putInt("play_asked_version", v).apply()
 
     /** The "Enjoying Doorman?" card on Home was answered or closed: never again. */
     var supportCardDone: Boolean
@@ -133,6 +133,12 @@ class Prefs(context: Context) {
     /** Pending devices already alerted about, per router, so each alerts once. */
     fun notified(routerId: String): Set<String> = p.getStringSet("notified_$routerId", emptySet()) ?: emptySet()
     fun setNotified(routerId: String, v: Set<String>) = p.edit().putStringSet("notified_$routerId", v).apply()
+
+    /** Save this router's settings on the phone every week (AutoBackup). */
+    fun autoBackup(routerId: String): Boolean = p.getBoolean("auto_backup_$routerId", false)
+    fun setAutoBackup(routerId: String, on: Boolean) = p.edit().putBoolean("auto_backup_$routerId", on).apply()
+    fun backupTried(routerId: String): Long = p.getLong("backup_tried_$routerId", 0)
+    fun setBackupTried(routerId: String, t: Long) = p.edit().putLong("backup_tried_$routerId", t).apply()
 
     /** Last router event already shown as an alert, per router. */
     fun lastEvent(routerId: String): Long = p.getLong("last_event_$routerId", 0)

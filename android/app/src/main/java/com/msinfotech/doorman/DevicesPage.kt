@@ -11,10 +11,7 @@ import android.widget.TextView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.timepicker.MaterialTimePicker
-import com.google.android.material.timepicker.TimeFormat
 import org.json.JSONObject
 
 /** Every device: approve/block, pause and schedules, live speed, data use, wake, fixed address. */
@@ -48,7 +45,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     /** What the list shows apart from speeds: when it changes, the list is drawn again. */
     private fun shape(s: Snapshot?) = s?.devices.orEmpty().map {
-        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName)
+        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil)
     }.toString() + s?.enforce
 
     override suspend fun tick(): Boolean {
@@ -95,6 +92,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         val all = snap?.devices.orEmpty()
         root.addView(inf.inflate(R.layout.item_header, root, false).also { bindHeader(it, all) })
         if (filter != R.id.chipVpn) root.card {
+            row("Family", "A child's devices together: pause, schedule, blocked sites, extra time") { a.openSub(FamilyPage(a)) }
             row("MAC filter", "Allowed ${all.count { it.state == "approved" }} · blocked ${all.count { it.state == "blocked" }} · add devices by MAC",
                 icon = R.drawable.ic_shield) { MacFilter.open(a) }
             row("Data use", if (a.role == "owner") "Graphs, and the top sites and apps at home" else "Graphs for the whole home") {
@@ -226,7 +224,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<TextView>(R.id.mac).text = listOfNotNull(d.mac, vendor,
             if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB this month"
             else usage[d.mac]?.let { "${formatBytes(it.down + it.up)} used" },
-            d.vpnName?.let { "VPN: $it" },
+            d.profileName, d.vpnName?.let { "VPN: $it" },
             d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · ")
         v.findViewById<TextView>(R.id.state).apply {
             text = label
@@ -270,6 +268,10 @@ class DevicesPage(a: MainActivity) : Page(a) {
             add((if (d.dayMb > 0) "Daily limit: ${DataLimit.mbText(d.dayMb)} a day" else "Daily data limit…") to {
                 DataLimit.editDaily(a, d)
             })
+            if (d.blocks != null) {
+                add((if (d.profileName != null) "Profile: ${d.profileName}" else "Family profile…") to { Family.pickProfile(a, d) })
+                add((Family.blockText(d.blocks, null).let { if (it == "Nothing blocked") "Blocked sites…" else "Blocked sites: $it" }) to { Family.editDeviceBlocks(a, d) })
+            }
             add("Internet through: ${d.vpnName ?: "normal"}…" to { Vpn.pickFor(a, d) })
         }
         add("Wake up (Wake-on-LAN)" to { a.act("Wake signal sent") { a.api.wake(d.mac) } })
@@ -280,41 +282,9 @@ class DevicesPage(a: MainActivity) : Page(a) {
         add("Forget" to { a.closeSub(); a.act("Forgotten") { a.api.forget(d.mac) } })
     }
 
-    /** Pick "off from" / "off until" times; applies every day (change days in the next dialog). */
-    private fun schedule(d: Device) {
-        fun pick(title: String, hm: String, then: (String) -> Unit) {
-            val (h, m) = hm.split(":").map { it.toInt() }
-            MaterialTimePicker.Builder().setTimeFormat(TimeFormat.CLOCK_24H).setHour(h).setMinute(m).setTitleText(title)
-                .build().apply {
-                    addOnPositiveButtonClickListener { then("%02d:%02d".format(hour, minute)) }
-                    show(a.supportFragmentManager, title)
-                }
-        }
-        val cur = d.schedule ?: Schedule("23:00", "07:00", "1234567")
-        MaterialAlertDialogBuilder(a)
-            .setTitle("Bedtime for ${d.label}")
-            .setMessage(if (d.schedule != null) "No internet ${cur.from}–${cur.to} (${days(cur.days)})." else "Turn this device's internet off every night.")
-            .setPositiveButton("Set times") { _, _ ->
-                pick("Internet off from", cur.from) { from ->
-                    pick("Internet back at", cur.to) { to ->
-                        val names = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-                        val checked = BooleanArray(7) { cur.days.contains("${it + 1}") }
-                        MaterialAlertDialogBuilder(a).setTitle("On these days")
-                            .setMultiChoiceItems(names, checked) { _, i, on -> checked[i] = on }
-                            .setPositiveButton("Save") { _, _ ->
-                                val ds = (1..7).filter { checked[it - 1] }.joinToString("")
-                                a.act("Schedule saved") { a.api.setSchedule(d.mac, Schedule(from, to, ds.ifEmpty { "1234567" })) }
-                            }.setNegativeButton("Cancel", null).show()
-                    }
-                }
-            }
-            .apply { if (d.schedule != null) setNeutralButton("Remove") { _, _ -> a.act("Schedule removed") { a.api.setSchedule(d.mac, null) } } }
-            .setNegativeButton("Cancel", null)
-            .show()
+    private fun schedule(d: Device) = Family.pickSchedule(a, d.label, d.schedule) { s ->
+        a.act(if (s == null) "Schedule removed" else "Schedule saved") { a.api.setSchedule(d.mac, s) }
     }
-
-    private fun days(s: String): String = if (s.length == 7) "every day" else
-        s.map { arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - '1'] }.joinToString(", ")
 
     fun iconFor(d: Device, vendor: String?): Int {
         val n = (d.name + " " + d.hostname + " " + vendor.orEmpty()).lowercase()

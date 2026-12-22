@@ -38,8 +38,10 @@ function boot_check() {
 	if (fs.stat(flag) || uptime() > 900) return;   // a service restart, not a boot
 	core.ensure_dir(core.RUN);
 	fs.writefile(flag, '1');
-	if (fs.stat(PLANNED)) { fs.unlink(PLANNED); return; }
-	core.event('unexpected_reboot', { uptime: int(uptime()) });
+	let planned = !!fs.stat(PLANNED);
+	if (planned) fs.unlink(PLANNED);
+	// Raises unexpected_reboot once the clock is right, with how long it was off.
+	require('doorman.outages').started(planned);
 }
 
 function free_flash_kb() {
