@@ -39,6 +39,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Networks", "Separate networks (IoT, cameras, guests) and what each can reach") { Networks.open(a) }
             row("Internet connection", "Cable from the modem (automatic, PPPoE, fixed), cable to a main router, or WiFi") { Internet.open(a) }
             row("Backup internet", "A second connection that takes over when the main one fails") { Failover.open(a) }
+            row("Dynamic DNS", "A name that always leads to your home, when the line allows it") { Ddns.open(a) }
             row("VPN", "Send chosen devices' internet through a WireGuard VPN") { Vpn.open(a) }
             row("Quick setup", "Internet, WiFi name and password, step by step") { QuickSetup.start(a) }
             if (a.role != "viewer") switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"
@@ -155,7 +156,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                     (if (lost.isNotEmpty()) "\n\nNot kept: ${lost.joinToString(", ")}." else "")
                 if (!f.optBoolean("up_to_date")) buttons("Upgrade now" to {
                     a.confirm("Upgrade firmware?", upMsg, "Upgrade") {
-                        a.act("Upgrade started") { a.api.post("firmware_upgrade") }
+                        AutoBackup.beforeUpgrade(a) { a.act("Upgrade started") { a.api.post("firmware_upgrade") } }
                     }
                 })
                 buttons("Check again" to { checkFirmware() }, "Upgrade log" to { showLog() }, outlined = true)
@@ -165,6 +166,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         // Backup
         root.sectionTitle("Backup")
         root.card {
+            if (a.role != "viewer") AutoBackup.rows(a, this)
             row("Save settings to this phone", "All router settings in one file") { backup() }
             row("Restore settings from a file", "The router restarts afterwards") { restore() }
         }
@@ -177,6 +179,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                     a.act { val r = a.api.post("ping", JSONObject().put("host", h).put("count", 10)); result("Ping $h", r.optString("output")) }
                 }
             }
+            if (a.role != "viewer") row("Open port check", "Risky services on your devices, and ports open to the internet") { Ports.open(a) }
             row("Traceroute", "Where along the way do packets get lost?") {
                 a.formDialog("Traceroute from router", listOf(Triple("Address or name", "8.8.8.8", TEXT)), ok = "Run") { (h) ->
                     a.toast("Running traceroute…")
@@ -201,6 +204,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.card {
             if (a.role == "owner") row("People", "Who can use the app on this router: invite as Admin or Viewer") { Manage.people(a) }
             row("Schedules", "Weekly restart, guest WiFi off at night, lag test…") { Schedules.open(a) }
+            row("Weekly report", "Data, top devices, outages and new devices of the last 7 days") { Weekly.open(a) }
             row("Activity log", "Who changed what and when" + if (a.role != "viewer") ", with undo" else "") { Manage.activity(a) }
             row("Background alerts", if (Prefs(a).alertsOn) "On: instant alerts" else "Off: checks only when you open the app (saves battery)") { a.backgroundAlerts() }
             row("Alerts", "Which router alerts this phone shows") { Manage.alerts(a) }
@@ -239,7 +243,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             text = "Doorman will be removed from this router:\n\n" +
                 "• New devices are no longer held for approval, and blocked or paused devices get internet again.\n" +
                 "• Schedules, data limits, game mode, router alerts and the activity log stop.\n" +
-                "• This app can't reach the router any more; it's taken out of the app.\n\n" +
+                "• This app can't reach the router any more; it's taken out of the app, with the settings backups saved in it.\n\n" +
                 "Your WiFi, network settings, installed packages and Tailscale stay as they are. " +
                 "You can install Doorman again later with \"Set up Doorman on a router\"."
         })
@@ -258,7 +262,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                 a.act {
                     a.api.post("uninstall", JSONObject().put("confirm", "remove doorman").put("purge", purge.isChecked))
                     a.toast("Doorman is being removed from the router")
-                    if (id != null) prefs.removeRouter(id)
+                    if (id != null) { prefs.removeRouter(id); AutoBackup.forget(a, id) }
                     if (prefs.routers.isEmpty()) a.startActivity(Intent(a, SetupActivity::class.java))
                 }
             }

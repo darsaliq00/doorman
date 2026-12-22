@@ -10,6 +10,9 @@ import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.appbar.MaterialToolbar
@@ -61,6 +64,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, subBack)
         pages = makePages()
         val nav = findViewById<BottomNavigationView>(R.id.nav)
+        makeShortcuts()
         nav.setOnItemSelectedListener { show(it.itemId); true }
         show(savedInstanceState?.getInt("tab") ?: R.id.tab_home)
         nav.selectedItemId = savedInstanceState?.getInt("tab") ?: R.id.tab_home
@@ -353,7 +357,52 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
     }
 
-    /** Approve / Block from an alert while the app lock is on (Notify). */
+    // --- Long press on the app's icon ---
+
+    /** Terminal, Restart WiFi and Pause a device. Set here, not in a file, so the two editions of the app share them. */
+    private fun makeShortcuts() {
+        fun one(id: String, label: String, icon: Int) = ShortcutInfoCompat.Builder(this, id).setShortLabel(label)
+            .setIcon(IconCompat.createWithResource(this, icon))
+            .setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("shortcut", id)).build()
+        try {
+            ShortcutManagerCompat.setDynamicShortcuts(this, listOf(
+                one("terminal", "Terminal", R.drawable.ic_sc_terminal),
+                one("wifi", "Restart WiFi", R.drawable.ic_sc_wifi),
+                one("pause", "Pause a device", R.drawable.ic_sc_pause)))
+        } catch (e: Exception) { }          // a launcher without shortcuts
+    }
+
+    /** Any app can start this screen, so nothing happens here without a tap by the user. */
+    private fun shortcut() {
+        val id = intent.getStringExtra("shortcut") ?: return
+        intent.removeExtra("shortcut")
+        if (!Prefs(this).configured) return
+        lifecycleScope.launch {
+            role = try { api.get("whoami").optString("role", "owner").ifEmpty { "owner" } } catch (e: Exception) { toast("Can't reach router"); return@launch }
+            if (role == "viewer") { toast("View only: ask the owner to make this change"); return@launch }
+            when (id) {
+                "terminal" -> confirm("Open the terminal?", "A command line on the router (root).", "Open") {
+                    startActivity(Intent(this@MainActivity, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
+                }
+                "wifi" -> confirm("Restart WiFi?", "WiFi drops for a few seconds.", "Restart") { act("WiFi restarting") { api.post("wifi_restart") } }
+                "pause" -> pauseOne()
+            }
+        }
+    }
+
+    private suspend fun pauseOne() {
+        val list = try { api.list().devices.filter { it.state == "approved" } } catch (e: Exception) { toast("Can't reach router"); return }
+            .sortedWith(compareBy({ !it.paused }, { !it.online }, { it.label.lowercase() }))
+        if (list.isEmpty()) { toast("No devices yet"); return }
+        MaterialAlertDialogBuilder(this).setTitle("Pause a device")
+            .setTiles(list.map { d -> d.label + "\n" + if (d.paused) "Paused, tap to resume" else if (d.online) "Online, tap to pause" else "Offline, tap to pause" }.toTypedArray()) { _, i ->
+                val d = list[i]
+                act(if (d.paused) "${d.label} resumed" else "${d.label} paused") { api.setPaused(d.mac, !d.paused) }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    /** The buttons of an alert while the app lock is on (Notify). */
     private fun notificationAction() {
         val act = intent.getStringExtra("act") ?: return
         val mac = intent.getStringExtra("mac") ?: return
@@ -361,10 +410,7 @@ class MainActivity : AppCompatActivity() {
         intent.removeExtra("act")
         lifecycleScope.launch {
             try {
-                val api = Api(this@MainActivity, rid)
-                if (act == "approve") api.approve(mac) else api.block(mac)
-                Notify.cancel(this@MainActivity, rid, mac)
-                toast(if (act == "approve") "Device approved" else "Device blocked")
+                toast(Notify.run(this@MainActivity, rid, act, mac))
             } catch (e: Exception) { toast("Failed: ${e.message?.take(120)}") }
             refresh()
         }
@@ -373,6 +419,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         notificationAction()
+        shortcut()
         val p = Prefs(this)
         if (p.configured) {
             GuardService.start(this)
@@ -381,6 +428,7 @@ class MainActivity : AppCompatActivity() {
             else refresh()
             restartTicker()
             askAboutWaiting()
+            p.current?.id?.let { id -> lifecycleScope.launch { AutoBackup.ifDue(this@MainActivity, id) } }
             Support.askForPlay(this)
         }
         showRouterName()

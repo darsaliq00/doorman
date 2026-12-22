@@ -138,6 +138,7 @@ class HomePage(a: MainActivity) : Page(a) {
         root.card {
             if (hs == null || hs.optInt("minutes") == 0) {
                 row("Measuring…", "Doorman checks your connection every minute.")
+                buttons("Outages" to { a.openSub(OutagesPage(a)) }, outlined = true)
             } else {
                 val worst = mins.maxOfOrNull { it.optJSONObject("net")?.optDouble("max") ?: 0.0 } ?: 0.0
                 // What answers no pings (some gateways, some whole lines) can't be measured.
@@ -154,7 +155,7 @@ class HomePage(a: MainActivity) : Page(a) {
                         LinearLayout.LayoutParams.MATCH_PARENT, a.dp(110)).apply { setMargins(a.dp(14), 0, a.dp(14), a.dp(2)) })
                     pingLegend()
                 }
-                buttons("Report for ISP" to { shareReport(hs) }, "Speed test" to { runSpeedTest() }, outlined = true)
+                buttons("Outages" to { a.openSub(OutagesPage(a)) }, "Report for ISP" to { shareReport(hs) }, "Speed test" to { runSpeedTest() }, outlined = true)
             }
         }
         GameMode.card(a, root, game, GameMode.lastPing)

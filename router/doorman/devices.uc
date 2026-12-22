@@ -56,7 +56,8 @@ function all() {
 			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
 			limit: +(s.limit_mb ?? 0) > 0 ? { mb: +s.limit_mb, action: s.limit_action ?? 'alert' } : null,
 			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
-			vpn: s.vpn ?? null,
+			vpn: s.vpn ?? null, profile: s.profile ?? null, bonus_until: +(s.bonus_until ?? 0),
+			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] },
 		});
 	});
 	return out;
@@ -78,8 +79,29 @@ function in_window(sch) {
 	return (index(days, '' + wday) >= 0 && mins >= a) || (index(days, '' + yday) >= 0 && mins < b);
 }
 
+// Paused by itself or with its family profile; bonus time lifts either.
 function paused_now() {
-	return map(filter(all(), (d) => d.paused || in_window(d.schedule)), (d) => d.mac);
+	let profs = require('doorman.family').profiles(core.cursor()), now = core.now();
+	return map(filter(all(), (d) => {
+		let p = d.profile ? profs[d.profile] : null;
+		if (d.bonus_until > now || p?.bonus_until > now) return false;
+		return d.paused || in_window(d.schedule) || p?.paused || in_window(p?.schedule);
+	}), (d) => d.mac);
+}
+
+// Write a "no internet from-to" window into a device's or profile's section;
+// null removes it. Returns an error, or null.
+function set_schedule(c, sec, s) {
+	let ok = (x) => match('' + x, /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+	if (!s) {
+		for (let o in ['sched_from', 'sched_to', 'sched_days']) c.delete('doorman', sec, o);
+		return null;
+	}
+	if (!ok(s.from) || !ok(s.to)) return 'times must be HH:MM';
+	c.set('doorman', sec, 'sched_from', s.from);
+	c.set('doorman', sec, 'sched_to', s.to);
+	c.set('doorman', sec, 'sched_days', replace('' + (s.days ?? '1234567'), /[^1-7]/g, '') || '1234567');
+	return null;
 }
 
 // Devices that use a VPN profile (vpn.uc): their packets get the profile's
@@ -143,7 +165,7 @@ table inet doorman {
 		iifname "${lan}" update @up4 { ip saddr }
 		oifname "${lan}" update @down4 { ip daddr }
 	}
-${vpn_rules(devs, uniq)}}
+${vpn_rules(devs, uniq)}${require('doorman.block').rules(devs, uniq, lan)}${require('doorman.family').ask_rules(lan)}}
 `;
 	let br = `
 table bridge doorman {
@@ -275,7 +297,7 @@ function scan() {
 
 function list() {
 	let s = load_seen(), t = core.now(), out = [];
-	let pz = paused_now(), vpns = require('doorman.vpn').names(core.cursor());
+	let pz = paused_now(), vpns = require('doorman.vpn').names(core.cursor()), profs = require('doorman.family').profiles(core.cursor());
 	for (let d in all()) {
 		let v = s[d.mac] ?? {};
 		d.ip = v.ip ?? '';
@@ -283,6 +305,9 @@ function list() {
 		d.online = v.last ? (t - v.last) < 90 : false;
 		d.paused_now = d.mac in pz;
 		d.vpn_name = d.vpn ? (vpns[d.vpn] ?? null) : null;
+		d.profile_name = d.profile ? (profs[d.profile]?.name ?? null) : null;
+		d.bonus_until = max(d.bonus_until, profs[d.profile ?? '']?.bonus_until ?? 0);
+		if (d.bonus_until <= t) d.bonus_until = 0;
 		if (!d.hostname && v.host) d.hostname = v.host;
 		push(out, d);
 	}
@@ -380,6 +405,12 @@ function set_state(mac, state) {
 	return ok ? { ok: true } : { error: 'firewall update failed: ' + (rules_error() ?? 'unknown error') };
 }
 
+// Close the open connections of these devices.
+function cut(macs) {
+	let s = load_seen();
+	for (let m in macs) if (match(s[m]?.ip ?? '', /^[0-9.]+$/)) system('conntrack -D -s ' + s[m].ip + ' >/dev/null 2>&1');
+}
+
 function set_fields(mac, f) {
 	mac = norm_mac(mac);
 	if (!mac) return { error: 'bad mac' };
@@ -390,17 +421,23 @@ function set_fields(mac, f) {
 		if (length(n)) c.set('doorman', sid(mac), 'name', n);
 		else c.delete('doorman', sid(mac), 'name');
 	}
-	if ('paused' in f) c.set('doorman', sid(mac), 'paused', f.paused ? '1' : '0');
+	if ('paused' in f) {
+		c.set('doorman', sid(mac), 'paused', f.paused ? '1' : '0');
+		c.delete('doorman', sid(mac), 'bonus_until');      // a pause counts from now on
+	}
+	// A family profile's id, or null for none; blocked sites: { apps, sites }.
+	if ('profile' in f) {
+		if (f.profile && !require('doorman.family').exists(c, f.profile)) return { error: 'no such profile' };
+		if (f.profile) c.set('doorman', sid(mac), 'profile', f.profile);
+		else c.delete('doorman', sid(mac), 'profile');
+	}
+	if ('blocks' in f) {
+		let e = require('doorman.block').save(c, sid(mac), f.blocks);
+		if (e) return { error: e };
+	}
 	if ('schedule' in f) {
-		let s = f.schedule;
-		let ok = (x) => match('' + x, /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
-		if (s && ok(s.from) && ok(s.to)) {
-			c.set('doorman', sid(mac), 'sched_from', s.from);
-			c.set('doorman', sid(mac), 'sched_to', s.to);
-			c.set('doorman', sid(mac), 'sched_days', replace('' + (s.days ?? '1234567'), /[^1-7]/g, '') || '1234567');
-		} else {
-			for (let o in ['sched_from', 'sched_to', 'sched_days']) c.delete('doorman', sid(mac), o);
-		}
+		let e = set_schedule(c, sid(mac), f.schedule);
+		if (e) return { error: e };
 	}
 	// Monthly data limit: { mb, action: "alert" | "pause" }, or null to remove.
 	// Daily data limit: { mb, action }, or null to remove. Resets at midnight.
@@ -434,13 +471,11 @@ function set_fields(mac, f) {
 	}
 	c.commit('doorman');
 	core.bump();
-	if (!apply_rules() && 'vpn' in f) return { error: 'the firewall didn\'t take the change: ' + (rules_error() ?? 'unknown error') };
+	if ('blocks' in f || 'profile' in f) require('doorman.block').apply();
+	if (!apply_rules() && ('vpn' in f || 'blocks' in f)) return { error: 'the firewall didn\'t take the change: ' + (rules_error() ?? 'unknown error') };
 	// Open connections keep their old way out: close them, so the device
-	// opens new ones through the VPN (or without it).
-	if ('vpn' in f) {
-		let ip = load_seen()[mac]?.ip ?? '';
-		if (match(ip, /^[0-9.]+$/)) system('conntrack -D -s ' + ip + ' >/dev/null 2>&1');
-	}
+	// opens new ones through the VPN (or without it), and not to a blocked site.
+	if ('vpn' in f || 'blocks' in f || 'profile' in f) cut([mac]);
 	return { ok: true };
 }
 
@@ -565,6 +600,6 @@ function wake(mac) {
 
 return {
 	add, add_bulk, wifi_bans, set_wifi_block, wifi_block_on, rules_error,
-	norm_mac, all, list, scan, seen, set_state, set_fields, forget, set_enforce,
+	norm_mac, cut, in_window, set_schedule, all, list, scan, seen, set_state, set_fields, forget, set_enforce,
 	apply_rules, remove_rules, refresh_pauses, speed, usage, wake,
 };

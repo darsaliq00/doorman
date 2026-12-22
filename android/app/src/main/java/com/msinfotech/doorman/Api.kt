@@ -30,6 +30,12 @@ data class Device(
     /** The VPN profile its internet goes through, or null for the normal internet. */
     val vpn: String? = null,
     val vpnName: String? = null,
+    val profile: String? = null,
+    val profileName: String? = null,
+    /** Until when it has internet although paused, or 0. */
+    val bonusUntil: Long = 0,
+    /** Its own blocked sites; null when the router's Doorman is older than 4.1.0. */
+    val blocks: JSONObject? = null,
 ) {
     val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
 }
@@ -59,8 +65,9 @@ class Api(private val context: Context, private val routerId: String? = null) {
         return parse(body)
     }
 
-    suspend fun post(action: String, body: JSONObject = JSONObject()): JSONObject {
-        AppLock.check(context, action)
+    /** [quiet]: from the background, for what shows and changes nothing (AutoBackup), so the app lock isn't asked. */
+    suspend fun post(action: String, body: JSONObject = JSONObject(), quiet: Boolean = false): JSONObject {
+        if (!quiet) AppLock.check(context, action)
         val out = send("POST", url(action, ""), body.toString())
         val o = parse(out)
         if (o.has("error")) throw IllegalStateException(o.getString("error"))
@@ -109,6 +116,8 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 } catch (e: Exception) {
                     // What the router refuses comes as 400 {"error": "why"}: keep only the why.
                     val why = try { JSONObject(e.message.orEmpty().substringAfter(' ')).optString("error") } catch (x: org.json.JSONException) { "" }
+                    // A router older than the app: the pages look for this answer and say "update the router".
+                    if (body == null && why == "unknown action") return@withContext JSONObject().put("error", why).toString()
                     throw if (why.isEmpty()) e else IllegalStateException(why)
                 }
             }
@@ -170,6 +179,10 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 dayAction = d.optJSONObject("day_limit")?.optString("action", "alert") ?: "alert",
                 vpn = if (d.isNull("vpn")) null else d.optString("vpn"),
                 vpnName = if (d.isNull("vpn_name")) null else d.optString("vpn_name"),
+                profile = if (d.isNull("profile")) null else d.optString("profile"),
+                profileName = if (d.isNull("profile_name")) null else d.optString("profile_name"),
+                bonusUntil = d.optLong("bonus_until"),
+                blocks = d.optJSONObject("blocks"),
             )
         }
         return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices)

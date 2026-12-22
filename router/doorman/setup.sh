@@ -56,7 +56,7 @@ sh /usr/share/doorman/ts-zone.sh >/dev/null
 # its config file by itself and is reinstalled with the firmware) ---------
 if [ $PKG = 0 ]; then
 	for f in /usr/share/ucode/doorman/ /usr/bin/doorman /etc/init.d/doorman \
-		/www-doorman/ /etc/hotplug.d/iface/90-doorman /usr/share/doorman/ /etc/config/doorman \
+		/www-doorman/ /www-doorman-portal/ /www-doorman-ask/ /etc/hotplug.d/iface/90-doorman /usr/share/doorman/ /etc/config/doorman \
 		/www/doorman/ /www/doorman.html /www/cgi-bin/doorman; do
 		grep -qx "$f" /etc/sysupgrade.conf || echo "$f" >> /etc/sysupgrade.conf
 	done

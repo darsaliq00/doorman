@@ -132,7 +132,7 @@ object WifiDoctor {
             .setNegativeButton("Close", null).show()
     }
 
-    private fun scan(a: MainActivity) {
+    fun scan(a: MainActivity) {
         a.confirm("Scan nearby WiFi?", "The router listens to the networks around it for a few seconds. " +
             "WiFi can pause briefly while it scans.", "Scan") {
             a.toast("Scanning…")

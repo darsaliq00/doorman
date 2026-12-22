@@ -69,6 +69,9 @@ wait`);
 		if (isp.lost == isp.sent) isp = null;
 		else if (net) isp.lost = min(isp.lost, net.lost);
 	}
+	// For the outage log: did anything answer in this minute?
+	try { require('doorman.outages').measured(!!works, net?.lost ?? 0); } catch (e) {}
+	if (net?.avg) try { require('doorman.weekly').ping(net.avg); } catch (e) {}
 	return { time: core.now(), isp, net, every: core.small() ? SMALL_EVERY : 1 };
 }
 

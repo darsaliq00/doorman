@@ -130,6 +130,7 @@ function guest_status(reveal) {
 		subnet: c.get('network', GUEST_NET, 'ipaddr') ?? '',
 		networks: ifaces,
 		off_at: +(c.get('doorman', 'guest', 'off_at') ?? 0),
+		rotate: c.get('doorman', 'guest', 'rotate') ?? '', rotate_at: +(c.get('doorman', 'guest', 'rotate_at') ?? 0),
 	};
 }
 
@@ -234,6 +235,69 @@ function guest_timer() {
 		c.commit('doorman');
 		system('wifi reload >/dev/null 2>&1');
 		core.event('guest_off', { reason: 'timer' });
+	}
+}
+
+// --- A new guest password by itself, every week or month ---
+
+// Easy to read out and type: no 0/o, 1/l/i.
+function new_key() {
+	const CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+	let out = '';
+	for (let line in split(trim(core.sh("head -c 40 /dev/urandom | hexdump -v -e '1/1 \"%u\\n\"'")), '\n'))
+		if (length(out) < 10 && +line < 248) out += substr(CHARS, +line % 31, 1);     // 248 = 8 * 31: every letter as likely
+	return length(out) == 10 ? out : null;
+}
+
+// The next change: at 4 in the morning, in 7 days, or on the 1st of the month.
+function next_rotate(every, now) {
+	let l = localtime(now);
+	if (every == 'month') return timelocal({ year: l.mon == 12 ? l.year + 1 : l.year, mon: l.mon == 12 ? 1 : l.mon + 1, mday: 1, hour: 4, min: 0, sec: 0 });
+	let t = localtime(now + 7 * 86400);
+	return timelocal({ year: t.year, mon: t.mon, mday: t.mday, hour: 4, min: 0, sec: 0 });
+}
+
+function guest_rotate_now() {
+	let c = core.cursor(), key = new_key(), n = 0;
+	if (!key) return { error: 'could not make a password' };
+	c.foreach('wireless', 'wifi-iface', (s) => {
+		if (s.network != GUEST_NET || (s.encryption ?? 'none') == 'none') return;
+		c.set('wireless', s['.name'], 'key', key); n++;
+	});
+	if (!n) return { error: 'guest network not set up, or it has no password' };
+	c.commit('wireless');
+	if (c.get('doorman', 'guest')) c.set('doorman', 'guest', 'key', key);
+	let every = c.get('doorman', 'guest', 'rotate');
+	if (every) c.set('doorman', 'guest', 'rotate_at', '' + next_rotate(every, core.now()));
+	c.commit('doorman');
+	system('(sleep 1; wifi reload) >/dev/null 2>&1 </dev/null &');
+	return { ok: true };
+}
+
+// every: "week", "month" or "" for never.
+function guest_rotate(every) {
+	if (!(every in ['week', 'month', ''])) return { error: 'every must be week, month or empty' };
+	let c = core.cursor();
+	if (!c.get('network', GUEST_NET)) return { error: 'set up guest WiFi first' };
+	c.set('doorman', 'guest', 'guest');
+	if (every) {
+		c.set('doorman', 'guest', 'rotate', every);
+		c.set('doorman', 'guest', 'rotate_at', '' + next_rotate(every, core.now()));
+	} else { c.delete('doorman', 'guest', 'rotate'); c.delete('doorman', 'guest', 'rotate_at'); }
+	c.commit('doorman');
+	return { ok: true };
+}
+
+// Called by the watcher every loop. The event says that it changed, never
+// the password: viewers can read events.
+function rotate_timer() {
+	let c = core.cursor(), at = +(c.get('doorman', 'guest', 'rotate_at') ?? 0);
+	if (!at || core.now() < at || !c.get('doorman', 'guest', 'rotate')) return;
+	let r = guest_rotate_now();
+	if (r.ok) core.event('guest_password', {});
+	else {
+		c.set('doorman', 'guest', 'rotate_at', '' + next_rotate(c.get('doorman', 'guest', 'rotate'), core.now()));
+		c.commit('doorman');
 	}
 }
 
@@ -416,5 +480,5 @@ function steer_disable() {
 	});
 }
 
-return { ifnames, radios_up, have_wnm, radios, networks, set_network, set_radio, restart, guest_zone, guest_status, guest_setup, guest_enable, guest_timer,
+return { ifnames, radios_up, have_wnm, radios, networks, set_network, set_radio, restart, guest_zone, guest_status, guest_setup, guest_enable, guest_timer, guest_rotate, guest_rotate_now, rotate_timer,
 	steer_status, steer_enable, steer_disable, steer_check };

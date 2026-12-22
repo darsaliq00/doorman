@@ -32,14 +32,15 @@ fi
 /etc/init.d/doorman disable 2>/dev/null
 nft delete table inet doorman 2>/dev/null
 nft delete table bridge doorman 2>/dev/null
+for p in $(ps w | grep "[/]tmp/doorman/block-" | awk '{print $1}'); do kill $p 2>/dev/null; done
 rm -rf /tmp/doorman
 
-uci -q delete uhttpd.doorman; uci -q delete uhttpd.doorman_portal; uci commit uhttpd
+uci -q delete uhttpd.doorman; uci -q delete uhttpd.doorman_portal; uci -q delete uhttpd.doorman_ask; uci commit uhttpd
 uci -q delete firewall.doorman_api; uci -q delete firewall.doorman_term; uci -q delete firewall.doorman_agh; uci -q delete firewall.doorman_portal; uci commit firewall
 sed -i '/doorman/d' /etc/sysupgrade.conf
 
 if [ $PKG = 0 ]; then
-	rm -rf /usr/share/ucode/doorman /usr/bin/doorman /etc/init.d/doorman /www-doorman /www-doorman-portal \
+	rm -rf /usr/share/ucode/doorman /usr/bin/doorman /etc/init.d/doorman /www-doorman /www-doorman-portal /www-doorman-ask \
 		/etc/hotplug.d/iface/90-doorman /usr/share/doorman /www/doorman
 fi
 [ $PURGE = 1 ] && rm -f /etc/config/doorman

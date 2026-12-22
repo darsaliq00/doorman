@@ -25,6 +25,7 @@ const UNDOABLE = {
 	approve: DOORMAN, block: DOORMAN, forget: DOORMAN, rename: DOORMAN,
 	mac_add: DOORMAN, mac_bulk: DOORMAN, wifi_block: DOORMAN,
 	device_set: DOORMAN, enforce: DOORMAN,
+	family_add: DOORMAN, family_set: DOORMAN, family_del: DOORMAN, bonus: DOORMAN, ask_answer: DOORMAN,
 	wifi_set: WIFI, radio_set: WIFI,
 	guest_setup: GUEST, guest_enable: GUEST,
 	lan_set: [['network', 'dhcp'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload']],
@@ -59,6 +60,7 @@ const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
+	'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
 	'sites_set', 'portal_set', 'portal_kick',
 	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
@@ -106,6 +108,8 @@ function describe(a, b, q, res) {
 		if (b.paused === false) return 'resumed ' + device_name(mac);
 		if ('schedule' in b) return (b.schedule ? 'set a schedule for ' : 'removed the schedule of ') + device_name(mac);
 		if ('name' in b) return sprintf('renamed %s to "%s"', device_name(mac, true), b.name);
+		if ('blocks' in b) return 'changed the blocked sites of ' + device_name(mac);
+		if ('profile' in b) return sprintf('changed the family profile of %s', device_name(mac));
 		if ('vpn' in b) return sprintf(b.vpn ? 'sent %s through a VPN' : 'took %s off the VPN', device_name(mac));
 		return 'changed ' + device_name(mac);
 	case 'enforce':     return 'turned protection ' + on_off((q.on ?? ('' + b.on)) in ['1', 'true']);
@@ -165,6 +169,27 @@ function describe(a, b, q, res) {
 	case 'mesh_profile': return 'copied the WiFi settings to a mesh router';
 	case 'mesh_node_add': return sprintf('added mesh router %s', b.name ?? '');
 	case 'mesh_node_del': return 'removed a mesh router from the list';
+	case 'family_add':  return sprintf('added the family profile "%s"', b.name ?? '');
+	case 'family_del':  return sprintf('removed the family profile "%s"', res?.name ?? '');
+	case 'family_set': {
+		let n = b.set?.name ?? core.cursor().get('doorman', b.id ?? '', 'name') ?? '', f = b.set ?? {};
+		if ('paused' in f) return (f.paused ? 'paused ' : 'resumed ') + 'family profile ' + n;
+		if ('schedule' in f) return (f.schedule ? 'set a schedule for ' : 'removed the schedule of ') + 'family profile ' + n;
+		if ('blocks' in f) return 'changed the blocked sites of family profile ' + n;
+		return 'changed family profile ' + n;
+	}
+	case 'bonus': {
+		let n = b.id ? (core.cursor().get('doorman', b.id, 'name') ?? '') : device_name(mac);
+		return +(b.minutes ?? 0) > 0 ? sprintf('gave %s %d more minutes', n, +b.minutes) : 'ended the extra time of ' + n;
+	}
+	case 'ask_answer':  return sprintf(b.ok ? 'allowed %s more time' : 'refused %s more time', device_name(mac));
+	case 'ask_set':     return 'turned asking for more time ' + on_off(!!b.on);
+	case 'outages_set': return 'turned the outage log ' + on_off(!!b.on);
+	case 'outages_clear': return 'cleared the outage log';
+	case 'ports_scan':  return 'checked the devices for open ports';
+	case 'ddns_set':    return b.set?.on ? sprintf('set up dynamic DNS for %s', b.set?.host ?? '') : 'turned dynamic DNS off';
+	case 'guest_rotate': return b.now ? 'gave guest WiFi a new password'
+		: b.every ? sprintf('set a new guest password every %s', b.every) : 'turned the automatic guest password off';
 	case 'sites_set':   return 'turned top sites ' + on_off(!!b.on);
 	case 'failover_set': return 'turned backup internet ' + on_off(!!b.set?.on);
 	case 'portal_set':  return 'turned the guest login page ' + on_off(!!b.set?.on);

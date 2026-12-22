@@ -26,14 +26,15 @@ rm -rf $lib
 # --- Copy the files ------------------------------------------------------------
 put() { cp "$1" "$3" && chmod "$2" "$3"; }
 
-mkdir -p /usr/share/ucode/doorman /www-doorman/cgi-bin /www-doorman-portal/cgi-bin /usr/share/doorman
-for m in core devices wifi lan system diag health doctor bloat users audit alerts terminal adguard rgb pkgs limits game wifidoc sched ifaces mode networks uplink report usb internet vpn history sites failover portal mesh netmap web traffic remote; do
+mkdir -p /usr/share/ucode/doorman /www-doorman/cgi-bin /www-doorman-portal/cgi-bin /www-doorman-ask/cgi-bin /usr/share/doorman
+for m in core devices wifi lan system diag health doctor bloat users audit alerts terminal adguard rgb pkgs limits game wifidoc sched ifaces mode networks uplink report usb internet vpn history sites failover portal mesh netmap web traffic remote outages online family block weekly ddns ports; do
 	put "$m.uc" 0644 "/usr/share/ucode/doorman/$m.uc"
 done
 put doorman 0755 /usr/bin/doorman
 put doorman.init 0755 /etc/init.d/doorman
 put api 0755 /www-doorman/cgi-bin/api
 put portal.cgi 0755 /www-doorman-portal/cgi-bin/portal
+put ask.cgi 0755 /www-doorman-ask/cgi-bin/ask
 put 90-doorman.hotplug 0644 /etc/hotplug.d/iface/90-doorman
 put setup.sh 0755 /usr/share/doorman/setup.sh
 put extras.sh 0755 /usr/share/doorman/extras.sh

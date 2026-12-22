@@ -37,8 +37,10 @@ object Routers {
         val p = Prefs(a)
         val r = p.current ?: return
         a.confirm("Remove ${r.name}?", "The app forgets this router and its token. Doorman keeps running on the router; " +
-            "you can add it again later with its QR code.", "Remove") {
+            "you can add it again later with its QR code." +
+            (if (AutoBackup.files(a, r.id).isEmpty()) "" else " Its settings backups saved in this app are deleted."), "Remove") {
             p.removeRouter(r.id)
+            AutoBackup.forget(a, r.id)
             GuardService.start(a)
             if (p.routers.isEmpty()) a.startActivity(Intent(a, SetupActivity::class.java).putExtra(SetupActivity.ADD, true))
             else a.switchRouter()
