@@ -209,13 +209,13 @@ class RouterPage(a: MainActivity) : Page(a) {
             if (a.role != "viewer") row("Terminal", "A command line on the router (root). Careful: no undo here") {
                 a.startActivity(Intent(a, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
             }
-            row("Doorman in the browser", "Doorman on any computer at home: open doorman.lan and sign in") { WebApp.open(a) }
+            row("Doorman in the browser", "Install Doorman web on the router, or open it: doorman.lan on any computer at home") { WebApp.open(a) }
             if (a.role != "viewer") row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
             }
             row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On: fingerprint or face to open Doorman"
                 AppLock.ACTIONS -> "On: fingerprint or face before approvals and changes"; else -> "Off: anyone holding this phone can use Doorman" }) { AppLock.settings(a) }
-            row("App settings", "This router's address and token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
+            row("App settings", "This router's address and token, Tailscale, Doorman web") { a.startActivity(Intent(a, SetupActivity::class.java)) }
             row("Support Doorman", "Free and open source. Donate by UPI or card (India) or Buy Me a Coffee") { Support.pick(a) }
             row("Check for updates", "App and router, from GitHub") { Updater.checkNow(a) }
             if (a.role == "owner" && Updater.carriesPackage(a)) switchRow("Update the router with the app",
@@ -419,13 +419,13 @@ class RouterPage(a: MainActivity) : Page(a) {
         }
     }
 
-    /** Status mode: one colour while the internet works, one when it doesn't answer, one when WAN is down (those two blink). */
+    /** Status mode: one colour while the internet works, one when it doesn't answer, one when WAN is down (those two blink if one LED makes their colour). */
     private fun statusColors(g: JSONObject, colors: List<String>, dot: Map<String, String>) {
         val cur = g.optJSONObject("status")
         val states = listOf("ok" to "Internet works", "noinet" to "Connected, but no internet", "down" to "No connection to the ISP (WAN or gateway down)")
         val chosen = states.associate { (k, _) -> k to (cur?.optString(k)?.ifEmpty { null } ?: mapOf("ok" to "green", "noinet" to "yellow", "down" to "red")[k]!!) }.toMutableMap()
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        box.note("The two problem states blink, so they stand out.")
+        box.note("The two problem states blink in red, green or blue. The other colours are mixed from two or three LEDs, which don't blink together, so they stay on.")
         states.forEach { (k, label) ->
             val row = box.row(label, "${dot[chosen[k]] ?: ""}  ${chosen[k]!!.replaceFirstChar { it.uppercase() }}")
             val sub = (row.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
@@ -461,8 +461,11 @@ class RouterPage(a: MainActivity) : Page(a) {
         fun apply(blink: Boolean) {
             val c = opts[pick]
             if (c == "status") { statusColors(g, colors, dot); return }
-            val b = blink && c != "off" && c != "auto"
-            a.act(if (c == "auto") "Light back to automatic" else "Light set to $c" + if (b) ", blinking" else "") {
+            // Routers with Doorman 4.0.2 and older don't say which colours can blink.
+            val steady = blink && rgb?.optJSONArray("blinks")?.let { arr -> (0 until arr.length()).none { arr.getString(it) == c } } == true
+            val b = blink && !steady && c != "off" && c != "auto"
+            a.act(if (c == "auto") "Light back to automatic" else "Light set to $c" +
+                if (b) ", blinking" else if (steady && c != "off") ". Only red, green and blue can blink" else "") {
                 a.api.post("rgb_set", JSONObject().put("name", g.optString("name")).put("color", c).put("blink", b))
             }
         }

@@ -155,7 +155,7 @@ class GuardService : Service() {
             "failover" -> "Using the backup internet" to "The main connection has no internet, so the router switched over."
             "failback" -> "Back on the main internet" to "The main connection works again."
             "isp_loss" -> "Your ISP is dropping packets" to
-                "${d.optInt("isp_lost")} of 60 pings to your ISP lost in the last minute. Games and calls may stutter."
+                "${maxOf(d.optInt("isp_lost"), d.optInt("net_lost"))} of 60 pings lost in the last minute. Games and calls may stutter."
             "isp_ok" -> "Connection back to normal" to "No more packet loss to your ISP."
             "selfcheck" -> {
                 val fixed = d.optJSONArray("fixed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()

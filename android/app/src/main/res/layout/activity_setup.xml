@@ -48,6 +48,29 @@
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:text="Installs Doorman on your OpenWrt router and connects the app. Or, if Doorman is already on the router, use the steps below." />
 
+        <LinearLayout
+            android:id="@+id/webApp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/webAppButton"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Install Doorman web" />
+
+            <TextView
+                android:id="@+id/webAppStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textAppearance="?attr/textAppearanceBodySmall" />
+        </LinearLayout>
+
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/direct"
             android:layout_width="match_parent"

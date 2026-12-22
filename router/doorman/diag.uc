@@ -63,7 +63,8 @@ function speedtest(force) {
 	}
 	fs.unlink(f);
 
-	let p = ping('1.1.1.1', 10);
+	let p;
+	for (let t in core.PING_TARGETS) { p = ping(t, 10); if (p.loss < 100) break; }
 	let res = { down_bps: down, up_bps: up, upload_needs: needs, ping_ms: p.avg, loss: p.loss, time: core.now() };
 	fs.writefile(core.RUN + '/speedtest.json', sprintf('%J', res));
 	core.event('speedtest', res);

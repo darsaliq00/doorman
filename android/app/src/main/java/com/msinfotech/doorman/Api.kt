@@ -103,8 +103,14 @@ class Api(private val context: Context, private val routerId: String? = null) {
         if (!direct) {
             Tailnet.ensureUp(context)
             return withContext(Dispatchers.IO) {
-                if (body == null) Tsbridge.request(method, url, token())
-                else Tsbridge.requestBody(method, url, token(), body)
+                try {
+                    if (body == null) Tsbridge.request(method, url, token())
+                    else Tsbridge.requestBody(method, url, token(), body)
+                } catch (e: Exception) {
+                    // What the router refuses comes as 400 {"error": "why"}: keep only the why.
+                    val why = try { JSONObject(e.message.orEmpty().substringAfter(' ')).optString("error") } catch (x: org.json.JSONException) { "" }
+                    throw if (why.isEmpty()) e else IllegalStateException(why)
+                }
             }
         }
         // Direct: plain HTTP over whatever network the phone has (its own

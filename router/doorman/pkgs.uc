@@ -303,36 +303,74 @@ const WEB = { name: 'doorman-web', repo: 'darsaliq00/doorman', title: 'Doorman i
 const ALL_TP = [...THIRD_PARTY, SELF, WEB];
 const TP_CACHE = core.RUN + '/pkg_thirdparty.json';
 
-function third_party_info() {
-	let cache = core.read_json(TP_CACHE, null);
-	if (cache && cache.v == 2 && core.now() - (cache.time ?? 0) < 6 * 3600) return cache.items;
-	let ext = apk() ? '.apk' : '_all.ipk';
-	// Ask GitHub about all of them at once (each answer to its own file).
-	core.ensure_dir(core.RUN + '/tp');
+const TP_AGE = 6 * 3600;     // ask GitHub again when an answer is this old,
+const TP_RETRY = 600;        // or this long after it didn't answer
+
+// The installed version of Doorman ('' when it can't be told).
+function own_version() {
+	let v = trim(fs.readfile('/usr/share/doorman/version') ?? '');
+	return length(v) ? v : replace(trim(core.sh(apk()
+		? "apk query --fields version doorman 2>/dev/null | sed -n 's/^Version: //p'"
+		: "opkg status doorman 2>/dev/null | sed -n 's/^Version: //p'")), /-r?[0-9]+$/, '');
+}
+
+// The files in the newest release of each repository above, from GitHub:
+// repo -> { time (of the answer), tried, files: [{ name, size, url }] }.
+// GitHub answers 60 questions an hour for one internet address, which some
+// providers share between many homes. So a repository is asked about only when
+// its answer is old, or now for the one named in again, and when GitHub
+// doesn't answer, what it said before is kept.
+function releases(again) {
+	let load = () => { let c = core.read_json(TP_CACHE, null); return c?.v == 3 ? c.repos : {}; };
+	let known = load(), now = core.now(), due = {};
+	for (let t in ALL_TP) {
+		let k = known[t.repo], tried = now - (k?.tried ?? 0);
+		if (t.repo == again ? tried >= 60 : (now - (k?.time ?? 0) >= TP_AGE && tried >= TP_RETRY)) due[t.repo] = true;
+	}
+	if (!length(due)) return known;
+	// All at once, each answer to its own file. The folder is this process's
+	// own: the app's Home and Store may be asking at the same moment.
+	let dir = core.RUN + '/tp.' + fs.readlink('/proc/self');
+	core.ensure_dir(dir);
 	let jobs = '';
-	for (let i, t in ALL_TP)
-		jobs += sprintf('uclient-fetch -q -T 15 -O %s/tp/%d.json %s >/dev/null 2>&1 &\n', core.RUN, i,
-			core.shq('https://api.github.com/repos/' + t.repo + '/releases/latest'));
+	for (let i, repo in keys(due))
+		jobs += sprintf('uclient-fetch -q -T 15 -O %s/%d.json %s >/dev/null 2>&1 &\n', dir, i,
+			core.shq('https://api.github.com/repos/' + repo + '/releases/latest'));
 	system(jobs + 'wait');
-	let items = [];
-	for (let i, t in ALL_TP) {
-		let rel = core.read_json(sprintf('%s/tp/%d.json', core.RUN, i), null);
-		let asset = null;
-		for (let a in rel?.assets ?? []) {
-			let rest = substr(a.name, length(t.name));
-			if (!asset && index(a.name, t.name) == 0 && match(rest, /^[-_][0-9]/) &&
-			    substr(a.name, -length(ext)) == ext) asset = a;
+	known = load();
+	for (let i, repo in keys(due)) {
+		let rel = core.read_json(sprintf('%s/%d.json', dir, i), null);
+		known[repo] = rel?.assets
+			? { time: now, tried: now, files: map(rel.assets, (a) => ({ name: a.name, size: a.size, url: a.browser_download_url })) }
+			: { ...(known[repo] ?? {}), tried: now };
+	}
+	system('rm -rf ' + dir);
+	core.write_json(TP_CACHE, { v: 3, repos: known });
+	return known;
+}
+
+function third_party_info(again) {
+	let known = releases(again), ext = apk() ? '.apk' : '_all.ipk', items = [];
+	for (let t in ALL_TP) {
+		let files = known[t.repo]?.files, file = null;
+		for (let f in files ?? []) {
+			let rest = substr(f.name, length(t.name));
+			if (!file && index(f.name, t.name) == 0 && match(rest, /^[-_][0-9]/) &&
+			    substr(f.name, -length(ext)) == ext) file = f;
+		}
+		// Every release of Doorman has the web app that goes with it, under a
+		// known name: it can be installed without GitHub's list too.
+		let v = !files && t.name == WEB.name ? own_version() : '';
+		if (length(v)) {
+			let n = t.name + (apk() ? '-' : '_') + v + '-r1' + ext;
+			file = { name: n, size: 0, url: sprintf('https://github.com/%s/releases/download/v%s/%s', t.repo, v, n) };
 		}
 		// Version from the file name: name-1.2.0-r1.apk / name_1.2.0-1_all.ipk
-		let ver = asset ? substr(asset.name, length(t.name) + 1, length(asset.name) - length(t.name) - 1 - length(ext)) : null;
+		let ver = file ? substr(file.name, length(t.name) + 1, length(file.name) - length(t.name) - 1 - length(ext)) : null;
 		push(items, { name: t.name, title: t.title, repo: t.repo, description: t.description, version: ver,
-			category: t.category ?? 'themes', own: !!t.own,
-			size: asset?.size ?? 0, url: asset?.browser_download_url ?? null, file: asset?.name ?? null });
+			category: t.category ?? 'themes', own: !!t.own, answered: !!files,
+			size: file?.size ?? 0, url: file?.url ?? null, file: file?.name ?? null });
 	}
-	system('rm -rf ' + core.RUN + '/tp');
-	// Don't cache a failed lookup (no internet, GitHub rate limit) for long.
-	let got = length(filter(items, (x) => x.url));
-	core.write_json(TP_CACHE, { v: 2, time: got ? core.now() : core.now() - 6 * 3600 + 600, items });
 	return items;
 }
 
@@ -402,7 +440,8 @@ function details(name) {
 	let tp = third_party(name);
 	if (tp) {
 		let inst = installed_map();
-		if (!tp.url && !(name in inst)) return { error: 'no package for this router on ' + tp.repo };
+		if (!tp.url && !(name in inst)) return { error: tp.answered ? 'no package for this router on ' + tp.repo
+			: 'GitHub did not answer, so there is nothing to download yet. Check that the router is online and try again in 10 minutes' };
 		let p = { name, version: tp.version ?? '', size: tp.size, license: tp.own ? 'GPL-3.0-or-later' : '', depends: tp.own ? ['doorman'] : [],
 			url: 'https://github.com/' + tp.repo, description: tp.description };
 		if (tp.own) p.title = tp.title; else p.third_party = { repo: tp.repo, title: tp.title };
@@ -772,13 +811,9 @@ function category(id, limit) {
 
 // The installed router package and the newest one on GitHub.
 function self_version(fresh) {
-	if (fresh) fs.unlink(TP_CACHE);
-	let have = trim(fs.readfile('/usr/share/doorman/version') ?? '');
-	if (!length(have)) have = replace(trim(core.sh(apk()
-		? "apk query --fields version doorman 2>/dev/null | sed -n 's/^Version: //p'"
-		: "opkg status doorman 2>/dev/null | sed -n 's/^Version: //p'")), /-r?[0-9]+$/, '');
+	let have = own_version();
 	let latest = null;
-	for (let i in third_party_info()) if (i.name == SELF.name) latest = i;
+	for (let i in third_party_info(fresh ? SELF.repo : null)) if (i.name == SELF.name) latest = i;
 	let to = latest?.version ? replace(latest.version, /[-_]r?[0-9]+$/, '') : null;
 	// Newer only: a router running a build ahead of the release isn't offered a downgrade.
 	let newer = (x, y) => {

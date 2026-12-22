@@ -8,12 +8,13 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,9 +109,15 @@ class RouterActivity : AppCompatActivity() {
                 }
                 val (port, secret) = proxy.split("|")
                 web.loadUrl("http://127.0.0.1:$port/__dg_auth?k=$secret")
+            } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
-                Toast.makeText(this@RouterActivity, "Can't open it: ${e.message}", Toast.LENGTH_LONG).show()
-                finish()
+                if (isFinishing) return@launch
+                // Not a toast: Android cuts those after two lines, and the reason can be longer.
+                MaterialAlertDialogBuilder(this@RouterActivity)
+                    .setTitle(toolbar.title).setMessage("Can't open it: ${e.message}")
+                    .setPositiveButton("OK", null)
+                    .setOnDismissListener { finish() }
+                    .show()
             }
         }
     }

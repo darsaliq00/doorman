@@ -219,8 +219,12 @@ function set_gamers(macs) {
 
 // Live ping and jitter to the internet, for the game mode card.
 function ping() {
-	let out = core.sh('ping -c 5 -W 1 1.1.1.1 2>/dev/null');
-	let t = map(match(out, /time=([0-9.]+)/g) ?? [], (m) => +m[1]);
+	let t = [];
+	for (let target in core.PING_TARGETS) {
+		let out = core.sh('ping -c 5 -W 1 ' + target + ' 2>/dev/null');
+		t = map(match(out, /time=([0-9.]+)/g) ?? [], (m) => +m[1]);
+		if (length(t)) break;
+	}
 	if (!length(t)) return { ok: false };
 	let sum = 0, jit = 0;
 	for (let i = 0; i < length(t); i++) {

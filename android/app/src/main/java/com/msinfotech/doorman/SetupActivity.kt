@@ -59,6 +59,8 @@ class SetupActivity : AppCompatActivity() {
             name.setText(prefs.current?.name ?: "Home")
             url.setText(prefs.routerUrl)
             token.setText(prefs.token)
+            findViewById<android.view.View>(R.id.webApp).visibility = android.view.View.VISIBLE
+            WebApp.Settings(this, findViewById(R.id.webAppButton), findViewById(R.id.webAppStatus))
         }
 
         // Sign in with Tailscale: the login page opens in the browser; when the

@@ -10,6 +10,9 @@ const EVENTS = RUN + '/events.json';
 const SEQ = RUN + '/seq';
 const RB = RUN + '/rollback';
 const MAX_EVENTS = 300;
+// Pinged to measure the internet. One alone isn't enough: some lines work
+// fine but never get an answer from one of these.
+const PING_TARGETS = ['1.1.1.1', '8.8.8.8'];
 
 function cursor() { return uci.cursor(); }
 
@@ -210,6 +213,6 @@ function pkg_install(name) {
 }
 
 return {
-	RUN, cursor, ensure_dir, now, mono, sh, shq, parse_json, read_json, write_json, settings, small, seq, bump, event,
+	RUN, PING_TARGETS, cursor, ensure_dir, now, mono, sh, shq, parse_json, read_json, write_json, settings, small, seq, bump, event,
 	events, apply, apply_files, confirm, revert, pending_change, pkg_installed, pkg_install,
 };
