@@ -16,6 +16,10 @@ over your own tailnet; nothing is opened to the internet.
 | <img src="docs/screenshots/09-adguard.jpeg" width="200"> | <img src="docs/screenshots/10-more.jpeg" width="200"> | <img src="docs/screenshots/11-luci.jpeg" width="200"> | <img src="docs/screenshots/12-terminal.jpeg" width="200"> |
 | **Store** | **Package updates** | **Package details** | **Dark mode** |
 | <img src="docs/screenshots/13-packages.jpeg" width="200"> | <img src="docs/screenshots/14-package-updates.jpeg" width="200"> | <img src="docs/screenshots/15-package-details.jpeg" width="200"> | <img src="docs/screenshots/16-dark.jpeg" width="200"> |
+| **Family** | **Blocked sites** | **Power cut and "more time" alerts** | **Usage hours** |
+| <img src="docs/screenshots/17-family.jpeg" width="200"> | <img src="docs/screenshots/18-blocked-sites.jpeg" width="200"> | <img src="docs/screenshots/19-alerts.jpeg" width="200"> | <img src="docs/screenshots/20-usage-hours.jpeg" width="200"> |
+| **Outages** | **Weekly report** | **Open port check** | **Best channel** |
+| <img src="docs/screenshots/21-outages.jpeg" width="200"> | <img src="docs/screenshots/22-weekly-report.jpeg" width="200"> | <img src="docs/screenshots/23-open-ports.jpeg" width="200"> | <img src="docs/screenshots/24-best-channel.jpeg" width="200"> |
 
 The devices and numbers shown are examples.
 
@@ -76,6 +80,12 @@ The devices and numbers shown are examples.
   check** of the devices at home.
 - Full **LuCI** inside the app, **already logged in** (no password stored on
   the phone).
+- **Terminal** inside the app, with a button on Home.
+- **Doorman in the browser** (`http://doorman.lan`): one button in App settings
+  installs the web app on the router.
+
+**On the phone**
+- **Long press the app's icon** for Terminal, Restart WiFi and Pause a device.
 
 **Several routers and people**
 - Manage **several routers** from one app (home, parents, office): tap the
@@ -177,9 +187,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-2.9.3-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-2.9.3-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_2.9.3-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.1.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.1.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.1.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
