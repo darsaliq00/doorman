@@ -95,6 +95,8 @@ class HomePage(a: MainActivity) : Page(a) {
             buttons("Keep change" to { a.act("Change kept") { a.api.post("confirm") } })
         }
 
+        if (a.role != "viewer") root.card { row("Terminal", "Command line on the router") { TerminalActivity.open(a) } }
+
         // Tiles: the numbers at a glance; tap for details.
         val devs = snap?.devices.orEmpty()
         val waiting = devs.count { it.state == "pending" }
@@ -117,6 +119,7 @@ class HomePage(a: MainActivity) : Page(a) {
                 if (!i.isNull("temperature")) "router, up ${formatDuration(i.optLong("uptime"))}" else "router uptime"),
             Tile(mem?.let { formatBytes(it.optLong("available")) } ?: "–", "memory free"),
         ))
+        Favourites.row(a, root)
 
         // The network as a picture, moving with the live traffic; tap for the full map.
         if (devs.isNotEmpty()) {
@@ -167,14 +170,8 @@ class HomePage(a: MainActivity) : Page(a) {
         if (a.role != "viewer") {
             val lightsOn = info?.optBoolean("lights_on", this@HomePage.lightsOn) ?: this@HomePage.lightsOn
             root.buttons(
-                "Restart WiFi" to {
-                    a.confirm("Restart WiFi?", "WiFi drops for a few seconds.", "Restart") { a.act("WiFi restarting") { a.api.post("wifi_restart") } }
-                },
-                "Reboot" to {
-                    a.confirm("Reboot router?", "Everything goes offline for about a minute. The app reconnects by itself.", "Reboot") {
-                        a.act("Router rebooting") { a.api.post("reboot") }
-                    }
-                },
+                "Restart WiFi" to { a.restartWifi() },
+                "Reboot" to { a.reboot() },
                 (if (lightsOn) "Lights off" else "Lights on") to {
                     val on = !lightsOn
                     this@HomePage.lightsOn = on
@@ -182,9 +179,6 @@ class HomePage(a: MainActivity) : Page(a) {
                 },
                 outlined = true,
             )
-            root.buttons("Terminal" to {
-                a.startActivity(android.content.Intent(a, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
-            }, outlined = true)
         }
         // Recent events: the last few; the activity log has the rest.
         if (events.isNotEmpty()) {

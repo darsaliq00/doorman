@@ -45,7 +45,7 @@ object Search {
             Item("Outages", home, "internet down log power cut history provider isp downtime", popular = true) { it.openSub(OutagesPage(it)) },
             Item("Report for ISP", home, "packet loss complaint provider"),
             Item("Game mode", home, "gaming lag ping console priority"),
-            Item("Reboot", home, "restart router", CHANGE),
+            Item("Reboot", home, "restart router", CHANGE) { it.reboot() },
 
             Item("Protect network", devices, "approve new devices unknown security enforce block"),
             Item("Family", devices, "child kids profile parental control pause bedtime schedule block youtube tiktok games sites extra bonus more time", popular = true) { it.openSub(FamilyPage(it)) },
@@ -68,7 +68,7 @@ object Search {
             Item("New guest password", wifi, "automatic change rotate weekly monthly", CHANGE),
             Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", CHANGE, at = "Channel"),
             Item("One WiFi name for 2.4 and 5 GHz", wifi, "band steering roaming merge same ssid"),
-            Item("Restart WiFi", wifi, "reset radio", CHANGE),
+            Item("Restart WiFi", wifi, "reset radio", CHANGE) { it.restartWifi() },
 
             Item("Interfaces", router, "wan lan bridge port network restart", at = "Interfaces") { Interfaces.open(it) },
             Item("Networks", router, "vlan iot cameras separate subnet") { Networks.open(it) },
@@ -102,7 +102,7 @@ object Search {
             Item("Alerts", router, "notifications sound mute") { Manage.alerts(it) },
             Item("Routers", router, "switch add another") { Routers.pick(it) },
             Item("Router check", router, "doctor missing support problems fix"),
-            Item("Terminal", router, "ssh shell command line root console", CHANGE),
+            Item("Terminal", router, "ssh shell command line root console", CHANGE) { TerminalActivity.open(it) },
             Item("Doorman in the browser", router, "web app computer pc laptop doorman.lan console install") { WebApp.open(it) },
             Item("Router settings (LuCI)", router, "openwrt web advanced", CHANGE),
             Item("App lock", router, "fingerprint face pin security"),
@@ -120,9 +120,34 @@ object Search {
     /** Lower-case words; "Wi-Fi" and "WiFi" are the same. Words match from their start ("port" isn't in "report"). */
     private fun words(s: String) = s.lowercase().replace("wi-fi", "wifi").split(Regex("[^\\p{L}\\p{N}.]+")).filter { it.isNotEmpty() }
 
+    private fun allowed(role: String) = ITEMS.filter { it.who == 0 || role == "owner" || (it.who == CHANGE && role != "viewer") }
+
+    // --- For the favourites on Home ---
+
+    fun titles(role: String): List<String> = allowed(role).map { it.title }
+
+    fun icon(title: String): Int = ITEMS.firstOrNull { it.title == title }?.let(::iconOf) ?: R.drawable.ic_router
+
+    fun run(a: MainActivity, title: String) {
+        allowed(a.role).firstOrNull { it.title == title }?.let { it.open?.invoke(a) ?: a.goTo(it.tab, it.at) }
+    }
+
+    /** For items that no settings row with an icon stands for. */
+    private val ICONS = mapOf(
+        "Connection health" to R.drawable.ic_m_health_and_safety, "Outages" to R.drawable.ic_m_history,
+        "Report for ISP" to R.drawable.ic_m_description, "Game mode" to R.drawable.ic_m_speed,
+        "Reboot" to R.drawable.ic_m_power_settings_new, "Protect network" to R.drawable.ic_m_lock,
+        "WiFi doctor" to R.drawable.ic_m_health_and_safety, "Guest WiFi" to R.drawable.ic_m_group,
+        "Restart WiFi" to R.drawable.ic_m_update, "Firmware" to R.drawable.ic_m_system_update,
+        "Fixed addresses" to R.drawable.ic_m_push_pin, "Port forwarding" to R.drawable.ic_m_swap_horiz,
+        "Lights" to R.drawable.ic_m_lightbulb, "Speed test" to R.drawable.ic_m_speed,
+        "Lag under load" to R.drawable.ic_m_timer, "Ad blocking" to R.drawable.ic_m_block)
+
+    private fun iconOf(i: Item): Int = RowIcon.of(i.title)?.drawable ?: ICONS[i.title] ?: RowIcon.of(i.at)?.drawable ?: tabIcon(i.tab)
+
     /** Items with every word of [q], the best matches first. */
     private fun find(q: String, role: String): List<Item> {
-        val mine = ITEMS.filter { it.who == 0 || role == "owner" || (it.who == CHANGE && role != "viewer") }
+        val mine = allowed(role)
         val words = words(q)
         if (words.isEmpty()) return mine.filter { it.popular }
         return mine.filter { i -> val hay = " " + words("${i.title} ${i.words} ${tabName(i.tab)}").joinToString(" "); words.all { " $it" in hay } }
@@ -169,7 +194,7 @@ object Search {
                 results.sectionTitle(if (q.isEmpty()) "Often used" else "Settings")
                 results.card {
                     items.take(12).forEach { i ->
-                        row(i.title, tabName(i.tab), icon = RowIcon.of(i.title)?.drawable ?: RowIcon.of(i.at)?.drawable ?: tabIcon(i.tab),
+                        row(i.title, tabName(i.tab), icon = iconOf(i),
                             onClick = go { i.open?.invoke(a) ?: a.goTo(i.tab, i.at) })
                     }
                 }

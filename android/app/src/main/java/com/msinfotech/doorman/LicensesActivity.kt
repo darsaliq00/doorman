@@ -18,6 +18,7 @@ class LicensesActivity : AppCompatActivity() {
         Lib("AndroidX & Material Components", "Apache-2.0", "https://github.com/material-components/material-components-android/blob/master/LICENSE"),
         Lib("Material Icons", "Apache-2.0", "https://github.com/google/material-design-icons/blob/master/LICENSE"),
         Lib("Kotlin & kotlinx.coroutines", "Apache-2.0", "https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt"),
+        Lib("Termux terminal-view & terminal-emulator", "Apache-2.0", "https://github.com/termux/termux-app/blob/v0.118.3/LICENSE.md"),
         Lib("Device maker names (MAC prefixes)", "Wireshark manuf list (GPL-2.0)", "https://www.wireshark.org/"),
     )
 

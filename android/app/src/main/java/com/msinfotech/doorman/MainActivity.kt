@@ -210,7 +210,7 @@ class MainActivity : AppCompatActivity() {
         val all = mutableListOf<android.widget.TextView>()
         fun walk(v: android.view.View) {
             if (v is android.widget.TextView) { if (v.isShown) all += v }
-            else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            else if (v is android.view.ViewGroup && v.tag != Favourites.TAG) for (i in 0 until v.childCount) walk(v.getChildAt(i))
         }
         walk(content)
         val hit = all.firstOrNull { it.text.toString() == text } ?: all.firstOrNull { it.text.startsWith(text) } ?: return false
@@ -383,12 +383,20 @@ class MainActivity : AppCompatActivity() {
             if (role == "viewer") { toast("View only: ask the owner to make this change"); return@launch }
             when (id) {
                 "terminal" -> confirm("Open the terminal?", "A command line on the router (root).", "Open") {
-                    startActivity(Intent(this@MainActivity, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
+                    TerminalActivity.open(this@MainActivity)
                 }
-                "wifi" -> confirm("Restart WiFi?", "WiFi drops for a few seconds.", "Restart") { act("WiFi restarting") { api.post("wifi_restart") } }
+                "wifi" -> restartWifi()
                 "pause" -> pauseOne()
             }
         }
+    }
+
+    fun restartWifi() = confirm("Restart WiFi?", "WiFi drops for a few seconds.", "Restart") {
+        act("WiFi restarting") { api.post("wifi_restart") }
+    }
+
+    fun reboot() = confirm("Reboot router?", "Everything goes offline for about a minute. The app reconnects by itself.", "Reboot") {
+        act("Router rebooting") { api.post("reboot") }
     }
 
     private suspend fun pauseOne() {
