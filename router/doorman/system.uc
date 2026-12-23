@@ -222,7 +222,8 @@ const UPGRADE_RC = core.RUN + '/upgrade.rc';     // owut's exit code, once it ha
 
 // The upgrade started since the last boot. state: null (none), "running",
 // "installing" (the image is being written, the router restarts by itself),
-// "unchanged" (nothing newer) or "failed", with owut's own words in error.
+// "unchanged" (nothing newer) or "failed", with owut's own words in reason (an
+// answer with "error" would count as a failed request).
 function upgrade_state() {
 	if (!fs.stat(UPGRADE_LOG)) return { state: null };
 	// Look for the process first: once it's gone, the files no longer change.
@@ -232,12 +233,12 @@ function upgrade_state() {
 		// Still here 10 minutes later: the router never restarted.
 		let ended = fs.stat(UPGRADE_RC)?.mtime;
 		if (running || ended == null || time() - ended < 600) return { state: 'installing' };
-		return { state: 'failed', error: 'the new firmware was built, but the router did not install it' };
+		return { state: 'failed', reason: 'the new firmware was built, but the router did not install it' };
 	}
 	if (running) return { state: 'running' };
 	if (rc != null && trim(rc) == '0' && index(log, 'There are no changes to') >= 0) return { state: 'unchanged' };
 	let errs = map(filter(split(log, '\n'), (l) => match(l, /^ERROR: /)), (l) => trim(substr(l, 7)));
-	return { state: 'failed', error: length(errs) ? substr(join('\n', errs), 0, 500) : 'the upgrade tool stopped without saying why' };
+	return { state: 'failed', reason: length(errs) ? substr(join('\n', errs), 0, 500) : 'the upgrade tool stopped without saying why' };
 }
 
 // Where packages outside OpenWrt's repositories come from.

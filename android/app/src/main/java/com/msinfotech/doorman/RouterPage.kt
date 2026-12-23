@@ -155,7 +155,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                     row("After the last upgrade", log.lines().filter { it.contains(": ") || it.startsWith("==") }.takeLast(8).joinToString("\n"))
                 }
                 f.optJSONObject("last_upgrade")?.takeIf { it.optString("state") == "failed" }?.let {
-                    row("The last upgrade failed", "The router still runs its old firmware.\n${it.optString("error")}")
+                    row("The last upgrade failed", "The router still runs its old firmware.\n${it.optString("reason")}")
                 }
                 val upMsg = "The router builds and installs the new version, keeping settings and packages, then reboots. This takes several minutes. Don't unplug it." +
                     (if (back.isNotEmpty()) "\n\nPut back automatically after the restart: ${back.joinToString(", ")}." else "") +
@@ -497,6 +497,7 @@ class RouterPage(a: MainActivity) : Page(a) {
     private fun startUpgrade() {
         a.act {
             a.api.post("firmware_upgrade")
+            firmware?.remove("last_upgrade")   // an earlier failure says nothing about this one
             a.toast("Upgrade started. The new firmware is being built, this takes several minutes.")
             a.lifecycleScope.launch { watchUpgrade() }
         }
@@ -509,7 +510,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             val j = try { a.api.get("firmware_log") } catch (e: Exception) { continue }
             when (j.optString("state")) {
                 "running" -> continue
-                "failed" -> result("The upgrade failed", "The router still runs its old firmware.\n\n${j.optString("error")}")
+                "failed" -> result("The upgrade failed", "The router still runs its old firmware.\n\n${j.optString("reason")}")
                 "unchanged" -> a.toast("No newer firmware was found, nothing was changed.")
                 "installing" -> a.toast("Installing the new firmware. The router restarts by itself, don't unplug it.")
             }
