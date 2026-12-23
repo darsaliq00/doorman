@@ -102,9 +102,16 @@ class Api(private val context: Context, private val routerId: String? = null) {
         if (t.contains("Bad Gateway") || t.contains("Gateway Timeout") || t.contains("timed out"))
             throw IllegalStateException("The router gave no answer: it either took longer than 60 s or Doorman hit an error there. " +
                 "Check again in a minute; if it keeps happening, use Router → Send diagnostics.")
+        notDoorman(t)?.let { throw IllegalStateException(it) }
         val plain = t.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
         throw IllegalStateException("The router sent an unexpected answer: " + plain.take(100))
     }
+
+    /** "Not Found" comes from another web server at that address, usually LuCI: the port is wrong or missing. */
+    private fun notDoorman(answer: String): String? =
+        if (!answer.contains("Not Found", ignoreCase = true)) null
+        else "Something answered at ${router?.url}, but it isn't Doorman. Check the router address: " +
+            "Doorman uses port 8099, for example http://192.168.1.1:8099."
 
     private suspend fun send(method: String, url: String, body: String?): String {
         if (!direct) {
@@ -118,7 +125,7 @@ class Api(private val context: Context, private val routerId: String? = null) {
                     val why = try { JSONObject(e.message.orEmpty().substringAfter(' ')).optString("error") } catch (x: org.json.JSONException) { "" }
                     // A router older than the app: the pages look for this answer and say "update the router".
                     if (body == null && why == "unknown action") return@withContext JSONObject().put("error", why).toString()
-                    throw if (why.isEmpty()) e else IllegalStateException(why)
+                    throw if (why.isNotEmpty()) IllegalStateException(why) else e.message.orEmpty().takeIf { it.startsWith("404") }?.let(::notDoorman)?.let { IllegalStateException(it) } ?: e
                 }
             }
         }

@@ -13,6 +13,21 @@ import org.json.JSONObject
 data class Router(val id: String, val name: String, val url: String, val token: String, val direct: Boolean = false)
 
 /**
+ * A typed router address, completed: "192.168.1.1" or "http://192.168.1.1/"
+ * becomes "http://192.168.1.1:8099". Without the port the app would reach
+ * LuCI, not Doorman. A port that was typed, and https (someone's own proxy),
+ * stay as they are.
+ */
+fun routerAddress(typed: String): String {
+    val s = typed.trim().trimEnd('/')
+    if (s.isEmpty() || s.startsWith("https://", ignoreCase = true)) return s
+    val rest = s.substringAfter("://")
+    val host = rest.substringBefore('/')
+    // An IPv6 address has colons of its own, inside [ ].
+    return if (host.substringAfterLast(']').contains(':')) "http://$rest" else "http://$host:8099"
+}
+
+/**
  * App settings, kept in app-private storage. The app can manage several
  * routers; [routerUrl] and [token] always mean the router picked in the app
  * (the "current" one).

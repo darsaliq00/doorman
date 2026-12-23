@@ -117,7 +117,7 @@ class SetupActivity : AppCompatActivity() {
 
         save.setOnClickListener {
             val n = name.text.toString().trim().ifEmpty { "Router" }.take(30)
-            val u = url.text.toString().trim().trimEnd('/')
+            val u = routerAddress(url.text.toString())
             val t = token.text.toString().trim()
             if (key.text.isNotBlank()) {
                 Tailnet.reset(this)
@@ -132,6 +132,7 @@ class SetupActivity : AppCompatActivity() {
                 status.text = "Scan the router's QR code (step 2), or type its address and token."
                 return@setOnClickListener
             }
+            url.setText(u)   // show what the app really uses
             val previous = prefs.current
             val id = if (adding) prefs.newRouterId() else (previous?.id ?: prefs.newRouterId())
             prefs.saveRouter(Router(id, n, u, t, d))
