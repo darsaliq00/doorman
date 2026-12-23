@@ -105,6 +105,16 @@ class Prefs(context: Context) {
         get() = p.getString("lock_mode", AppLock.OFF) ?: AppLock.OFF
         set(v) = p.edit().putString("lock_mode", v).apply()
 
+    /** The settings on Home's own row (Favourites), by their name in the search, in order. */
+    var favourites: List<String>
+        get() = (p.getString("favourites", "") ?: "").split('\n').filter { it.isNotEmpty() }
+        set(v) = p.edit().putString("favourites", v.joinToString("\n")).apply()
+
+    /** Text size in the terminal, set by pinching. */
+    var terminalTextSize: Float
+        get() = p.getFloat("terminal_text_size", 13f)
+        set(v) = p.edit().putFloat("terminal_text_size", v).apply()
+
     /** Offer Quick setup once, after the app set up a router. */
     var quickSetupPending: Boolean
         get() = p.getBoolean("quick_setup_pending", false)

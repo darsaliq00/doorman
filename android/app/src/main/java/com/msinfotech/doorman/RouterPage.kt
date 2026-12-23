@@ -211,7 +211,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Routers", "Switch between routers, or add one") { Routers.pick(a) }
             row("Router check", "Can this router run every Doorman feature? What to fix") { doctor() }
             if (a.role != "viewer") row("Terminal", "A command line on the router (root). Careful: no undo here") {
-                a.startActivity(Intent(a, RouterActivity::class.java).putExtra(RouterActivity.MODE, RouterActivity.TERMINAL))
+                TerminalActivity.open(a)
             }
             row("Doorman in the browser", "Install Doorman web on the router, or open it: doorman.lan on any computer at home") { WebApp.open(a) }
             if (a.role != "viewer") row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {

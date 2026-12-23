@@ -14,7 +14,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * Copy and paste for the terminal. Its page (ttyd with xterm.js) can't select
+ * Copy and paste for the terminal in the browser view (RouterActivity). Its page (ttyd with xterm.js) can't select
  * text by touch, and a page over plain http may not use the clipboard, so the
  * app does both itself. ttyd keeps its terminal in window.term.
  */
@@ -61,20 +61,7 @@ class TerminalText(private val a: AppCompatActivity, private val web: WebView) {
     }
 
     /** Type the phone's clipboard at the prompt. */
-    fun paste() {
-        val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(a)?.toString().orEmpty()
-        // Without line breaks around it, a single command waits for Enter.
-        val text = clip.replace("\r\n", "\n").trim('\n', '\r')
-        if (text.isBlank()) { toast("The clipboard is empty"); return }
-        val lines = text.lines().size
-        if (lines == 1) { send(text); return }
-        MaterialAlertDialogBuilder(a)
-            .setTitle("Paste $lines lines?")
-            .setMessage("The router runs each line right away, except the last one.\n\n" + text.take(600) + if (text.length > 600) "…" else "")
-            .setPositiveButton("Paste") { _, _ -> send(text) }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
+    fun paste() = pasteClipboard(a) { send(it) }
 
     private fun send(text: String) {
         web.requestFocus()
@@ -98,4 +85,21 @@ class TerminalText(private val a: AppCompatActivity, private val web: WebView) {
             return out.replace(/\s+$/, '');
         })()"""
     }
+}
+
+/** Hands the phone's clipboard to [send]; several lines ask first, because a terminal runs each of them. */
+fun pasteClipboard(a: AppCompatActivity, send: (String) -> Unit) {
+    val clipboard = a.getSystemService(AppCompatActivity.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(a)?.toString().orEmpty()
+    // Without line breaks around it, a single command waits for Enter.
+    val text = clip.replace("\r\n", "\n").trim('\n', '\r')
+    if (text.isBlank()) { a.toast("The clipboard is empty"); return }
+    val lines = text.lines().size
+    if (lines == 1) { send(text); return }
+    MaterialAlertDialogBuilder(a)
+        .setTitle("Paste $lines lines?")
+        .setMessage("The router runs each line right away, except the last one.\n\n" + text.take(600) + if (text.length > 600) "…" else "")
+        .setPositiveButton("Paste") { _, _ -> send(text) }
+        .setNegativeButton("Cancel", null)
+        .show()
 }
