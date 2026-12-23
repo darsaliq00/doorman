@@ -80,11 +80,13 @@ The devices and numbers shown are examples.
   check** of the devices at home.
 - Full **LuCI** inside the app, **already logged in** (no password stored on
   the phone).
-- **Terminal** inside the app, with a button on Home.
+- **Terminal** inside the app, at the top of Home, with the keys a phone
+  keyboard lacks (ESC, TAB, CTRL, ALT, arrows), copy and paste.
 - **Doorman in the browser** (`http://doorman.lan`): one button in App settings
   installs the web app on the router.
 
 **On the phone**
+- **Favourites** on Home: a row with up to six settings or actions you pick.
 - **Long press the app's icon** for Terminal, Restart WiFi and Pause a device.
 
 **Several routers and people**
@@ -187,9 +189,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.1.1-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.1.1-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.1.1-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.2.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.2.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.2.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
