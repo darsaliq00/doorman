@@ -132,7 +132,18 @@ object Search {
         allowed(a.role).firstOrNull { it.title == title }?.let { it.open?.invoke(a) ?: a.goTo(it.tab, it.at) }
     }
 
-    private fun iconOf(i: Item): Int = RowIcon.of(i.title)?.drawable ?: RowIcon.of(i.at)?.drawable ?: tabIcon(i.tab)
+    /** For items that no settings row with an icon stands for. */
+    private val ICONS = mapOf(
+        "Connection health" to R.drawable.ic_m_health_and_safety, "Outages" to R.drawable.ic_m_history,
+        "Report for ISP" to R.drawable.ic_m_description, "Game mode" to R.drawable.ic_m_speed,
+        "Reboot" to R.drawable.ic_m_power_settings_new, "Protect network" to R.drawable.ic_m_lock,
+        "WiFi doctor" to R.drawable.ic_m_health_and_safety, "Guest WiFi" to R.drawable.ic_m_group,
+        "Restart WiFi" to R.drawable.ic_m_update, "Firmware" to R.drawable.ic_m_system_update,
+        "Fixed addresses" to R.drawable.ic_m_push_pin, "Port forwarding" to R.drawable.ic_m_swap_horiz,
+        "Lights" to R.drawable.ic_m_lightbulb, "Speed test" to R.drawable.ic_m_speed,
+        "Lag under load" to R.drawable.ic_m_timer, "Ad blocking" to R.drawable.ic_m_block)
+
+    private fun iconOf(i: Item): Int = RowIcon.of(i.title)?.drawable ?: ICONS[i.title] ?: RowIcon.of(i.at)?.drawable ?: tabIcon(i.tab)
 
     /** Items with every word of [q], the best matches first. */
     private fun find(q: String, role: String): List<Item> {

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -13,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -46,6 +48,8 @@ class TerminalActivity : AppCompatActivity() {
     private lateinit var term: TerminalView
     private lateinit var progress: LinearProgressIndicator
     private lateinit var again: MaterialButton
+    private lateinit var toolbar: MaterialToolbar
+    private lateinit var keys: LinearLayout
     private lateinit var session: TerminalSession
     private var connection: TtydConnection? = null
     private var connecting: Job? = null
@@ -56,7 +60,7 @@ class TerminalActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-        val toolbar = MaterialToolbar(this).apply {
+        toolbar = MaterialToolbar(this).apply {
             title = "Terminal"
             if (Prefs(context).current?.direct == true) subtitle = "Direct connection"
             setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
@@ -82,6 +86,8 @@ class TerminalActivity : AppCompatActivity() {
             setTerminalViewClient(client)
             setTextSize(pixels(Prefs(context).terminalTextSize))
             attachSession(session)
+            // A view squeezed to nothing (keyboard open while turning the phone) loses the focus, and with it the keys.
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> if (v.height > 0 && !v.hasFocus()) v.post { v.requestFocus() } }
         }
         again = MaterialButton(this).apply {
             text = "Connect again"
@@ -94,12 +100,33 @@ class TerminalActivity : AppCompatActivity() {
             fitsSystemWindows = true
             addView(toolbar, LinearLayout.LayoutParams(match, wrap))
             addView(progress, LinearLayout.LayoutParams(match, wrap))
-            addView(term, LinearLayout.LayoutParams(match, 0, 1f))
+            // Termux's view draws only the text, on whatever is behind it.
+            addView(FrameLayout(context).apply {
+                setBackgroundColor(Color.BLACK)
+                addView(term, FrameLayout.LayoutParams(match, match).apply { setMargins(dp(4), dp(4), dp(4), 0) })
+            }, LinearLayout.LayoutParams(match, 0, 1f))
             addView(again, LinearLayout.LayoutParams(match, wrap).apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
-            addView(keyRows(), LinearLayout.LayoutParams(match, wrap))
+            keys = keyRows()
+            addView(keys, LinearLayout.LayoutParams(match, wrap))
         })
+        fit(resources.configuration)
         term.requestFocus()
         connect()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        fit(newConfig)
+    }
+
+    /** On its side a phone has hardly any height left above the keyboard: no title bar and one row of keys. */
+    private fun fit(c: Configuration) {
+        val low = c.orientation == Configuration.ORIENTATION_LANDSCAPE && c.screenHeightDp < 480
+        toolbar.visibility = if (low) View.GONE else View.VISIBLE
+        keys.orientation = if (low) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        for (i in 0 until keys.childCount) keys.getChildAt(i).layoutParams =
+            if (low) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     // --- Connection ---
@@ -255,6 +282,7 @@ class TerminalActivity : AppCompatActivity() {
         gravity = Gravity.CENTER
         textSize = 13f
         maxLines = 1
+        isFocusable = false      // the terminal keeps the focus
         setTextColor(Color.WHITE)
         val tv = android.util.TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
