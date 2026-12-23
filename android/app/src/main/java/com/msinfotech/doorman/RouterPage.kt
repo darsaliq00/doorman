@@ -5,7 +5,10 @@ import android.util.Base64
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** Router-wide settings and tools (the TR-069 side): LAN, ports, lights, firmware, backup, diagnostics. */
@@ -151,12 +154,15 @@ class RouterPage(a: MainActivity) : Page(a) {
                 f.optString("last_reinstall").takeIf { it.isNotEmpty() && it != "null" }?.let { log ->
                     row("After the last upgrade", log.lines().filter { it.contains(": ") || it.startsWith("==") }.takeLast(8).joinToString("\n"))
                 }
+                f.optJSONObject("last_upgrade")?.takeIf { it.optString("state") == "failed" }?.let {
+                    row("The last upgrade failed", "The router still runs its old firmware.\n${it.optString("reason")}")
+                }
                 val upMsg = "The router builds and installs the new version, keeping settings and packages, then reboots. This takes several minutes. Don't unplug it." +
                     (if (back.isNotEmpty()) "\n\nPut back automatically after the restart: ${back.joinToString(", ")}." else "") +
                     (if (lost.isNotEmpty()) "\n\nNot kept: ${lost.joinToString(", ")}." else "")
                 if (!f.optBoolean("up_to_date")) buttons("Upgrade now" to {
                     a.confirm("Upgrade firmware?", upMsg, "Upgrade") {
-                        AutoBackup.beforeUpgrade(a) { a.act("Upgrade started") { a.api.post("firmware_upgrade") } }
+                        AutoBackup.beforeUpgrade(a) { startUpgrade() }
                     }
                 })
                 buttons("Check again" to { checkFirmware() }, "Upgrade log" to { showLog() }, outlined = true)
@@ -485,6 +491,31 @@ class RouterPage(a: MainActivity) : Page(a) {
     private fun checkFirmware() {
         a.toast("Checking for updates…")
         a.act { firmware = a.api.get("firmware") }
+    }
+
+    /** Starts the upgrade and stays with it, so one that fails doesn't look like one that is still going. */
+    private fun startUpgrade() {
+        a.act {
+            a.api.post("firmware_upgrade")
+            firmware?.remove("last_upgrade")   // an earlier failure says nothing about this one
+            a.toast("Upgrade started. The new firmware is being built, this takes several minutes.")
+            a.lifecycleScope.launch { watchUpgrade() }
+        }
+    }
+
+    private suspend fun watchUpgrade() {
+        val end = System.currentTimeMillis() + 45 * 60_000L
+        while (System.currentTimeMillis() < end) {
+            delay(5000)
+            val j = try { a.api.get("firmware_log") } catch (e: Exception) { continue }
+            when (j.optString("state")) {
+                "running" -> continue
+                "failed" -> result("The upgrade failed", "The router still runs its old firmware.\n\n${j.optString("reason")}")
+                "unchanged" -> a.toast("No newer firmware was found, nothing was changed.")
+                "installing" -> a.toast("Installing the new firmware. The router restarts by itself, don't unplug it.")
+            }
+            return   // also a router with an older Doorman, which reports no state
+        }
     }
 
     private fun showLog() {
