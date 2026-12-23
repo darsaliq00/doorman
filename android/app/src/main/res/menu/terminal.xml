@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/menu_copy"
+        android:icon="@drawable/ic_copy"
+        android:title="Copy"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/menu_paste"
+        android:icon="@drawable/ic_m_content_paste"
+        android:title="Paste"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/menu_reload"
+        android:icon="@drawable/ic_refresh"
+        android:title="Reload"
+        app:showAsAction="always" />
+</menu>

@@ -82,6 +82,17 @@ class RouterActivity : AppCompatActivity() {
             web.settings.useWideViewPort = false
             web.settings.builtInZoomControls = false
             toolbar.title = "Terminal"
+            val text = TerminalText(this, web)
+            toolbar.menu.clear()
+            toolbar.inflateMenu(R.menu.terminal)
+            toolbar.setOnMenuItemClickListener {
+                when (it.itemId) {
+                    R.id.menu_copy -> text.copy()
+                    R.id.menu_paste -> text.paste()
+                    else -> web.reload()
+                }
+                true
+            }
         } else if (mode == ADGUARD) toolbar.title = "AdGuard Home"
 
         lifecycleScope.launch {

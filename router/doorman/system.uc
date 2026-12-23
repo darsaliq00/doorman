@@ -217,6 +217,29 @@ const REINSTALL_LIST = '/etc/doorman/reinstall.list';
 const REINSTALL_SH = '/etc/doorman/reinstall.sh';
 const REINSTALL_LOG = '/etc/doorman/reinstall.log';
 const RC_MARK = '# doorman-reinstall';
+const UPGRADE_LOG = core.RUN + '/upgrade.log';
+const UPGRADE_RC = core.RUN + '/upgrade.rc';     // owut's exit code, once it has ended
+
+// The upgrade started since the last boot. state: null (none), "running",
+// "installing" (the image is being written, the router restarts by itself),
+// "unchanged" (nothing newer) or "failed", with owut's own words in reason (an
+// answer with "error" would count as a failed request).
+function upgrade_state() {
+	if (!fs.stat(UPGRADE_LOG)) return { state: null };
+	// Look for the process first: once it's gone, the files no longer change.
+	let running = length(trim(core.sh("pgrep -f '[o]wut upgrade'"))) > 0;
+	let log = fs.readfile(UPGRADE_LOG) ?? '', rc = fs.readfile(UPGRADE_RC);
+	if (match(log, /(^|\n)Installing [^\n]* and rebooting/)) {
+		// Still here 10 minutes later: the router never restarted.
+		let ended = fs.stat(UPGRADE_RC)?.mtime;
+		if (running || ended == null || time() - ended < 600) return { state: 'installing' };
+		return { state: 'failed', reason: 'the new firmware was built, but the router did not install it' };
+	}
+	if (running) return { state: 'running' };
+	if (rc != null && trim(rc) == '0' && index(log, 'There are no changes to') >= 0) return { state: 'unchanged' };
+	let errs = map(filter(split(log, '\n'), (l) => match(l, /^ERROR: /)), (l) => trim(substr(l, 7)));
+	return { state: 'failed', reason: length(errs) ? substr(join('\n', errs), 0, 500) : 'the upgrade tool stopped without saying why' };
+}
 
 // Where packages outside OpenWrt's repositories come from.
 const EXTRA_REPOS = {
@@ -269,6 +292,7 @@ function firmware_check() {
 		blocked: blocked ? trim(match(out, /ERROR: [^\n]*/)?.[0] ?? blocked[0]) : null,
 		outside: map(outside, (n) => ({ name: n, reinstall: !!repo_for(n) })),
 		last_reinstall: fs.stat(REINSTALL_LOG) ? substr(fs.readfile(REINSTALL_LOG), -1500) : null,
+		last_upgrade: upgrade_state(),
 		details: substr(out, -1500),
 	};
 }
@@ -334,6 +358,7 @@ function prepare_reinstall(outside) {
 
 function firmware_upgrade() {
 	if (!fs.stat('/usr/bin/owut')) return { error: 'owut not installed' };
+	if (upgrade_state().state in ['running', 'installing']) return { error: 'a firmware upgrade is already running' };
 	core.ensure_dir(core.RUN);
 	let outside = outside_pkgs(owut_check([]));
 	let r = '';
@@ -343,12 +368,18 @@ function firmware_upgrade() {
 	}
 	require('doorman.alerts').mark_planned('upgrade');
 	core.event('upgrade', { status: 'started', outside });
-	system('(owut upgrade --force-refresh --yes' + r + ' > /tmp/doorman/upgrade.log 2>&1) </dev/null >/dev/null 2>&1 &');
+	fs.unlink(UPGRADE_RC);
+	fs.writefile(UPGRADE_LOG, '');
+	// owut asks nothing. When it ends without installing, no restart follows:
+	// take back the planned-restart marker and the list of packages to put back.
+	system('(owut upgrade' + r + ' > ' + UPGRADE_LOG + ' 2>&1; echo $? > ' + UPGRADE_RC + '; ' +
+		'grep -q "^Installing .* and rebooting" ' + UPGRADE_LOG + ' || { rm -f /etc/doorman/planned_reboot ' + REINSTALL_LIST + '; ' +
+		'logger -t doorman "firmware upgrade ended without installing"; }) </dev/null >/dev/null 2>&1 &');
 	return { ok: true, reinstall: outside };
 }
 
 function firmware_log() {
-	return { log: substr(fs.readfile(core.RUN + '/upgrade.log') ?? '', -3000) };
+	return { log: substr(fs.readfile(UPGRADE_LOG) ?? '', -3000), ...upgrade_state() };
 }
 
 // --- Backup / restore of all settings ---
