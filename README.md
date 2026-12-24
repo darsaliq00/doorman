@@ -67,7 +67,10 @@ The devices and numbers shown are examples.
 - Channel and channel width per radio, restart WiFi.
 
 **Router**
-- Status: internet up/down, WAN address, uptime, temperature, memory, live speed.
+- **Router status**: "all good" or what needs a look (storage, memory, heat, load,
+  internet), how full everything is, and which programs keep the router busy.
+- **System log** in the app, with a search and only the problems if you want.
+  Not shown to viewers.
 - **Connection health**: every minute the router checks for packet loss to
   your ISP's gateway and to the internet; you get an **alert when your ISP is
   dropping packets** and a one-tap **report to send them**.
@@ -307,7 +310,7 @@ or the router undoes them.
 
 | Area | Actions |
 |---|---|
-| Status / events | `info`, `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
+| Status / events | `info`, `router_status` (`full=1` adds the busiest programs), `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
 | Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`, `speed`), `offload_off`, `enforce`, `wake` |
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
@@ -316,7 +319,7 @@ or the router undoes them.
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
 | People / log | `whoami`, `users`, `user_add` (owner), `user_del` (owner), `log`, `undo` |
-| Diagnostics | `ping`, `traceroute`, `speedtest`, `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
+| Diagnostics | `syslog&n=500`, `ping`, `traceroute`, `speedtest`, `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
 
 ## Limits
 

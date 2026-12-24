@@ -79,6 +79,7 @@ let health = () => require('doorman.health');
 let routes = {
 	// "Inform": status and events
 	info:            ['GET',  () => sys().info()],
+	router_status:   ['GET',  () => require('doorman.status').status(who, q.full == '1')],
 	wait:            ['GET',  () => {
 		let since = +(q.since ?? 0);
 		for (let i = 0; i < 25 && core.seq() <= since; i++) system('sleep 1');
@@ -289,6 +290,7 @@ let routes = {
 	usb_share:       ['POST', () => require('doorman.usb').share(body.path, !!body.on)],
 	usb_tv:          ['POST', () => require('doorman.usb').tv(body.path, !!body.on)],
 	pkg_upload:      ['POST', () => require('doorman.pkgs').upload(body.name, body.data)],
+	syslog:          ['GET',  () => require('doorman.report').syslog(+(q.n ?? 500))],
 	diagnostics:     ['POST', () => require('doorman.report').bundle()],
 	selfcheck:       ['GET',  () => require('doorman.report').last_selfcheck() ?? {}],
 	agent_version:   ['GET',  () => require('doorman.pkgs').self_version(q.fresh == '1')],

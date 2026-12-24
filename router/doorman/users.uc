@@ -90,6 +90,7 @@ function allowed(who, action, method, q) {
 	if (who.role == 'viewer') {
 		if (method != 'GET') return false;
 		if (q.reveal == '1') return false;          // WiFi passwords
+		if (action == 'syslog') return false;       // who signed in, from where
 		return true;
 	}
 	return true;

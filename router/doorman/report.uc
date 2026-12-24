@@ -65,6 +65,13 @@ function bundle() {
 	return { ok: true, name: sprintf('doorman-diagnostics-%s.txt', trim(core.sh('date +%Y%m%d-%H%M'))), text: join('', parts) };
 }
 
+// The router's own log, the newest [n] lines, for the app's System log page.
+function syslog(n) {
+	if (system('command -v logread >/dev/null 2>&1') != 0) return { error: 'this router keeps no system log (logread is missing)' };
+	n = max(1, min(2000, int(n) || 500));
+	return { text: run('logread | tail -n ' + n) };
+}
+
 function dns_ok() { return system('nslookup -timeout=3 openwrt.org 127.0.0.1 >/dev/null 2>&1') == 0; }
 function wan_ok() { return system('ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1') == 0; }
 
@@ -190,4 +197,4 @@ function selfcheck(fix) {
 
 function last_selfcheck() { return core.read_json(SELFCHECK, null); }
 
-return { bundle, selfcheck, last_selfcheck, ts_addr };
+return { bundle, syslog, selfcheck, last_selfcheck, ts_addr };
