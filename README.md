@@ -5,6 +5,14 @@ manage their routers with TR-069, but private, and without any server in
 the middle. The Android app has Tailscale built in, so it reaches your router
 over your own tailnet; nothing is opened to the internet.
 
+<a href="https://discord.gg/4DKrTpKwc5">
+  <img src="https://img.shields.io/badge/Join%20the%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord" height="41">
+</a>
+&nbsp;
+<a href="https://t.me/+7fkhOTq1YRUyNWU1">
+  <img src="https://img.shields.io/badge/Telegram-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram group" height="24">
+</a>
+
 ## Screenshots
 
 | Home | Devices | VPN for chosen devices | Device menu |
@@ -359,6 +367,15 @@ keystore; use your own signing config for anything beyond personal use.
 - Device maker names: derived from Wireshark's `manuf` list
   (`android/app/src/main/assets/oui.tsv`, GPL-2.0-or-later).
 - [ZXing / zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) (Apache-2.0) for QR codes.
+
+## Community
+
+**[Join the Doorman Discord](https://discord.gg/4DKrTpKwc5)** for help, ideas and
+news. It's the main place to talk about Doorman. There is also a
+[Telegram group](https://t.me/+7fkhOTq1YRUyNWU1).
+
+Please report bugs as a [GitHub issue](https://github.com/darsaliq00/doorman/issues).
+Look through a diagnostics file before you post it in a chat.
 
 ## Support
 
