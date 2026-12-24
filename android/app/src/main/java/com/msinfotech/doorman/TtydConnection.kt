@@ -15,9 +15,10 @@ import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.Semaphore
+import java.util.concurrent.locks.ReentrantLock
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 
 /**
  * The terminal's connection to ttyd on the router: a WebSocket, spoken here
@@ -41,8 +42,14 @@ class TtydConnection(
     private val main = Handler(Looper.getMainLooper())
     private val random = SecureRandom()
     private val outbox = LinkedBlockingQueue<Frame>()
-    /** Output waiting to be drawn. When it's full the reader stops, and with it the router: nothing piles up. */
-    private val room = Semaphore(MAX_WAITING)
+    /**
+     * Output waiting to be drawn, all of it at once: the main thread gets only one turn per screen refresh, and
+     * ttyd sends long output in thousands of small messages. When it's full the reader stops, and with it the
+     * router: nothing piles up.
+     */
+    private val waiting = ByteArrayOutputStream()
+    private val lock = ReentrantLock()
+    private val drawn = lock.newCondition()
     @Volatile private var closed = false
     @Volatile private var dropped = false       // closed by the app: no more callbacks
     @Volatile private var socket: Socket? = null
@@ -81,7 +88,7 @@ class TtydConnection(
     private fun shut() {
         closed = true
         outbox.add(Frame(CLOSE, ByteArray(0)))      // wakes the writer
-        room.release(MAX_WAITING)                   // and the reader
+        lock.withLock { drawn.signalAll() }         // and the reader
         try { socket?.close() } catch (e: IOException) { }
     }
 
@@ -187,11 +194,18 @@ class TtydConnection(
 
     private fun received(m: ByteArray) {
         if (m.size < 2 || m[0] != '0'.code.toByte()) return
-        room.acquire()
-        if (closed) return
-        main.post {
-            try { if (!closed) onOutput(m.copyOfRange(1, m.size)) } finally { room.release() }
+        lock.withLock {
+            while (waiting.size() >= MAX_WAITING && !closed) drawn.await()
+            if (closed) return
+            if (waiting.size() == 0) main.post(::drawWaiting)
+            waiting.write(m, 1, m.size - 1)
         }
+    }
+
+    private fun drawWaiting() {
+        val all = lock.withLock { waiting.toByteArray().also { waiting.reset(); drawn.signalAll() } }
+        // Also after the router ended the session: its last words still count.
+        if (!dropped) onOutput(all)
     }
 
     /** One frame, masked, as everything from a WebSocket's client has to be. */
@@ -215,7 +229,7 @@ class TtydConnection(
         const val CLOSE = 8; const val PING = 9; const val PONG = 10
         const val CONNECT_MS = 10_000
         const val IDLE_MS = 20_000
-        const val MAX_WAITING = 16
+        const val MAX_WAITING = 64 * 1024
         const val MAX_MESSAGE = 4L * 1024 * 1024
     }
 }

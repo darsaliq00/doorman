@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -200,6 +202,27 @@ class TerminalActivity : AppCompatActivity() {
         again.visibility = View.VISIBLE
         val b = "\r\n[$text]\r\n".toByteArray()
         session.append(b, b.size)
+    }
+
+    /**
+     * A phone's WiFi sleeps between two key presses, and what the router sends back then waits for it to wake up,
+     * often 100 ms and more. Not while the terminal is on the screen.
+     */
+    private val awake by lazy {
+        val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(mode, "Doorman:terminal")
+            .apply { setReferenceCounted(false) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        awake.acquire()
+    }
+
+    override fun onStop() {
+        awake.release()
+        super.onStop()
     }
 
     private fun useWeb() {
