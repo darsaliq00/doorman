@@ -6,10 +6,32 @@ import android.net.Uri
 import android.widget.LinearLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-/** Donations: Cashfree for India (UPI, Indian cards), Buy Me a Coffee elsewhere. */
+/** Donations: Cashfree for India (UPI, Indian cards), Buy Me a Coffee elsewhere. And the user groups. */
 object Support {
     const val INDIA_URL = "https://payments.cashfree.com/forms/supportdoorman"
     const val COFFEE_URL = "https://buymeacoffee.com/darsaliq00"
+
+    const val TELEGRAM_URL = "https://t.me/+7fkhOTq1YRUyNWU1"
+    const val DISCORD_URL = "https://discord.gg/4DKrTpKwc5"
+
+    /** Buttons to the places where users help each other. */
+    fun communityCard(root: LinearLayout) {
+        val c = root.context
+        root.sectionTitle("Community")
+        root.card {
+            row("Join the community", "Questions, ideas and news about Doorman")
+            buttons("Telegram" to { open(c, TELEGRAM_URL) }, "Discord" to { open(c, DISCORD_URL) })
+        }
+    }
+
+    /** The same choice from the search. */
+    fun community(c: Context) {
+        MaterialAlertDialogBuilder(c)
+            .setTitle("Community")
+            .setTiles(arrayOf("Telegram\nGroup chat", "Discord\nServer")) { _, i -> open(c, if (i == 0) TELEGRAM_URL else DISCORD_URL) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
     fun pick(c: Context) {
         val options = arrayOf(

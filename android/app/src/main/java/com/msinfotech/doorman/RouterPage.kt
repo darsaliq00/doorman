@@ -206,6 +206,8 @@ class RouterPage(a: MainActivity) : Page(a) {
         bloatCard(root)
         AdGuard.card(a, root, adguard)
 
+        Support.communityCard(root)
+
         root.sectionTitle("More")
         root.card {
             if (a.role == "owner") row("People", "Who can use the app on this router: invite as Admin or Viewer") { Manage.people(a) }

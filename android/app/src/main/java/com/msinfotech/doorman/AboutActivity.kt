@@ -61,6 +61,8 @@ class AboutActivity : AppCompatActivity() {
             }
         }
 
+        Support.communityCard(body)
+
         body.sectionTitle("Made by")
         body.card {
             row(AUTHOR_NAME, "github.com/$AUTHOR_GITHUB", trailing = "Open", icon = R.drawable.ic_github) {

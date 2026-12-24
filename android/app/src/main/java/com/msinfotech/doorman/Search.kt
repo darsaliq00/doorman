@@ -112,6 +112,7 @@ object Search {
             Item("Update the router with the app", router, "automatic update package offline", OWNER),
             Item("Install router package from file", router, "apk ipk manual update", OWNER),
             Item("Send diagnostics", router, "bug report problem help", CHANGE),
+            Item("Community", router, "telegram discord chat group help contact") { Support.community(it) },
             Item("Support Doorman", router, "donate coffee upi") { Support.pick(it) },
             Item("About Doorman", router, "version licenses what's new changelog") { it.startActivity(Intent(it, AboutActivity::class.java)) },
             Item("Remove Doorman from this router", router, "uninstall delete", OWNER),
