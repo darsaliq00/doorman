@@ -13,10 +13,11 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
     override val title = "Family"
     private var data: JSONObject? = null
     private var devices: List<Device> = emptyList()
+    private var offloading = false
 
     override suspend fun load() {
         data = a.api.get("family")
-        devices = a.api.list().devices
+        a.api.list().let { devices = it.devices; offloading = it.offloading }
     }
 
     private var ticks = 0
@@ -88,6 +89,14 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
             row("Schedule", sched?.let { "Off ${it.from} to ${it.to}, ${Family.days(it.days)}" } ?: "No set times") {
                 Family.pickSchedule(a, name, sched) { s -> set(if (s == null) "Schedule removed" else "Schedule saved", "schedule", s?.let { Family.json(it) } ?: JSONObject.NULL) }
             }
+            if (p.has("speed")) {
+                val cap = SpeedCap.of(p.optJSONObject("speed"))
+                row("Speed limit", cap?.let { SpeedLimit.text(it) + ", shared by its devices" } ?: "No limit") {
+                    SpeedLimit.edit(a, name, cap, offloading, shared = true) { s ->
+                        a.api.post("family_set", JSONObject().put("id", id).put("set", JSONObject().put("speed", s)))
+                    }
+                }
+            }
             row("Blocked sites", Family.blockText(p.optJSONObject("blocks"), data?.optJSONObject("apps"))) {
                 Family.editBlocks(a, name, p.optJSONObject("blocks"), data?.optJSONObject("apps") ?: JSONObject()) { set("Saved", "blocks", it) }
             }
@@ -144,8 +153,8 @@ object Family {
             a.api.post("bonus", JSONObject().put("mac", mac).put("id", id).put("minutes", minutes))
         }
 
-    /** Pick "off from", "back at" and the days. [save] gets null to remove the schedule. */
-    fun pickSchedule(a: MainActivity, who: String, now: Schedule?, save: (Schedule?) -> Unit) {
+    /** Pick two times of the day, then the days. */
+    fun pickTimes(a: MainActivity, first: String, second: String, cur: Schedule, save: (Schedule) -> Unit) {
         fun pick(title: String, hm: String, then: (String) -> Unit) {
             val (h, m) = hm.split(":").map { it.toInt() }
             MaterialTimePicker.Builder().setTimeFormat(TimeFormat.CLOCK_24H).setHour(h).setMinute(m).setTitleText(title)
@@ -154,21 +163,26 @@ object Family {
                     show(a.supportFragmentManager, title)
                 }
         }
+        pick(first, cur.from) { from ->
+            pick(second, cur.to) { to ->
+                val checked = BooleanArray(7) { cur.days.contains("${it + 1}") }
+                MaterialAlertDialogBuilder(a).setTitle("On these days")
+                    .setMultiChoiceItems(DAYS, checked) { _, i, on -> checked[i] = on }
+                    .setPositiveButton("Save") { _, _ ->
+                        save(Schedule(from, to, (1..7).filter { checked[it - 1] }.joinToString("").ifEmpty { "1234567" }))
+                    }.setNegativeButton("Cancel", null).show()
+            }
+        }
+    }
+
+    /** Pick "off from", "back at" and the days. [save] gets null to remove the schedule. */
+    fun pickSchedule(a: MainActivity, who: String, now: Schedule?, save: (Schedule?) -> Unit) {
         val cur = now ?: Schedule("23:00", "07:00", "1234567")
         MaterialAlertDialogBuilder(a)
             .setTitle("Bedtime for $who")
             .setMessage(if (now != null) "No internet ${cur.from}–${cur.to} (${days(cur.days)})." else "Turn the internet off every night.")
             .setPositiveButton("Set times") { _, _ ->
-                pick("Internet off from", cur.from) { from ->
-                    pick("Internet back at", cur.to) { to ->
-                        val checked = BooleanArray(7) { cur.days.contains("${it + 1}") }
-                        MaterialAlertDialogBuilder(a).setTitle("On these days")
-                            .setMultiChoiceItems(DAYS, checked) { _, i, on -> checked[i] = on }
-                            .setPositiveButton("Save") { _, _ ->
-                                save(Schedule(from, to, (1..7).filter { checked[it - 1] }.joinToString("").ifEmpty { "1234567" }))
-                            }.setNegativeButton("Cancel", null).show()
-                    }
-                }
+                pickTimes(a, "Internet off from", "Internet back at", cur, save)
             }
             .apply { if (now != null) setNeutralButton("Remove") { _, _ -> save(null) } }
             .setNegativeButton("Cancel", null)

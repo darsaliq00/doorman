@@ -27,11 +27,11 @@ object Search {
 
     /**
      * One thing to find. Picking it runs [open], or goes to [tab] and shows
-     * the row, heading or button that starts with [at].
+     * the row, heading or button that starts with [at], in this [part] of the Router tab.
      */
     private class Item(
         val title: String, val tab: Int, val words: String, val who: Int = 0,
-        val at: String = title, val popular: Boolean = false, val open: ((MainActivity) -> Unit)? = null,
+        val at: String = title, val popular: Boolean = false, val part: String = "", val open: ((MainActivity) -> Unit)? = null,
     )
 
     private fun tabName(tab: Int) = when (tab) {
@@ -76,46 +76,48 @@ object Search {
             Item("Backup internet", router, "failover dual wan second usb modem phone hotspot 4g 5g lte", popular = true) { Failover.open(it) },
             Item("VPN", router, "wireguard tunnel privacy country kill switch", popular = true) { Vpn.open(it) },
             Item("Quick setup", router, "wizard start guide") { QuickSetup.start(it) },
-            Item("DHCP server", router, "ip addresses give out", CHANGE),
-            Item("Router address", router, "ip lan 192.168 netmask subnet"),
-            Item("Addresses given out", router, "dhcp range pool lease time"),
-            Item("Fixed addresses", router, "static lease reserve ip dhcp"),
-            Item("Port forwarding", router, "open port nat game server upnp", popular = true),
-            Item("Lights", router, "led colour brightness night port"),
-            Item("Firmware", router, "upgrade openwrt version owut sysupgrade"),
-            Item("Backup settings", router, "save restore file configuration", at = "Save settings"),
-            Item("Automatic backup", router, "weekly save restore settings upgrade", CHANGE),
+            Item("DHCP server", router, "ip addresses give out", CHANGE, part = RouterPage.ADDRESSES),
+            Item("Router address", router, "ip lan 192.168 netmask subnet", part = RouterPage.ADDRESSES),
+            Item("Addresses given out", router, "dhcp range pool lease time", part = RouterPage.ADDRESSES),
+            Item("Fixed addresses", router, "static lease reserve ip dhcp", part = RouterPage.ADDRESSES),
+            Item("Port forwarding", router, "open port nat game server upnp", at = "Add port forward", popular = true, part = RouterPage.PORTS),
+            Item("Lights", router, "led colour brightness night port", part = RouterPage.LIGHTS),
+            Item("Firmware", router, "upgrade openwrt version owut sysupgrade", part = RouterPage.FIRMWARE),
+            Item("Backup settings", router, "save restore file configuration", at = "Save settings", part = RouterPage.FIRMWARE),
+            Item("Automatic backup", router, "weekly save restore settings upgrade", CHANGE, part = RouterPage.FIRMWARE),
             Item("Dynamic DNS", router, "ddns duckdns no-ip name address cgnat public ip") { Ddns.open(it) },
             Item("Open port check", router, "security risky telnet scan cameras vulnerable", CHANGE) { Ports.open(it) },
             Item("Weekly report", router, "sunday summary data devices outages") { Weekly.open(it) },
-            Item("Ping", router, "test site answer latency"),
-            Item("Speed limit for a device", router, "slow throttle bandwidth cap download upload mbps per device") { it.openTab(R.id.tab_devices, R.id.chipAll) },
-            Item("Traceroute", router, "path hops"),
-            Item("Speed test", router, "bandwidth mbps fast slow", popular = true),
-            Item("Lag under load", router, "bufferbloat grade test ping games calls"),
-            Item("SQM", router, "smart queue cake qos speed limit bufferbloat"),
-            Item("Ad blocking", router, "adblock adguard home dns ads trackers filter", at = "Ad blocking"),
-            Item("USB", router, "drive disk file sharing samba media tv dlna"),
+            Item("Ping", router, "test site answer latency", part = RouterPage.DIAGNOSTICS),
+            Item("Speed limit for a device", router, "slow throttle temporary evening hour bandwidth cap download upload mbps per device") { it.openTab(R.id.tab_devices, R.id.chipAll) },
+            Item("Traceroute", router, "path hops", part = RouterPage.DIAGNOSTICS),
+            Item("Speed test", router, "bandwidth mbps fast slow", popular = true, part = RouterPage.DIAGNOSTICS),
+            Item("Lag under load", router, "bufferbloat grade test ping games calls", at = "Bufferbloat", part = RouterPage.LAG),
+            Item("SQM", router, "smart queue cake qos speed limit bufferbloat", part = RouterPage.LAG),
+            Item("Ad blocking", router, "adblock adguard home dns ads trackers filter", at = "Ad blocking (", part = RouterPage.ADBLOCK),
+            Item("USB", router, "drive disk file sharing samba media tv dlna", part = RouterPage.LIGHTS),
             Item("People", router, "users admin viewer invite family share access", OWNER) { Manage.people(it) },
             Item("Schedules", router, "weekly restart timer night automatic") { Schedules.open(it) },
             Item("Activity log", router, "history who changed undo") { Manage.activity(it) },
             Item("Background alerts", router, "notifications battery instant") { it.backgroundAlerts() },
             Item("Alerts", router, "notifications sound mute") { Manage.alerts(it) },
+            Item("Home or away alerts", devices, "presence came home left arrived notification phone") { it.openTab(devices, R.id.chipAll) },
+            Item("Light or dark", router, "theme mode night day look colours appearance") { a -> a.routerPage?.pickLook() },
             Item("Routers", router, "switch add another") { Routers.pick(it) },
-            Item("Router check", router, "doctor missing support problems fix"),
+            Item("Router check", router, "doctor missing support problems fix", part = RouterPage.DIAGNOSTICS),
             Item("Terminal", router, "ssh shell command line root console", CHANGE) { TerminalActivity.open(it) },
             Item("Doorman in the browser", router, "web app computer pc laptop doorman.lan console install") { WebApp.open(it) },
             Item("Router settings (LuCI)", router, "openwrt web advanced", CHANGE),
             Item("App lock", router, "fingerprint face pin security"),
             Item("App settings", router, "token address tailscale connection install doorman web") { it.startActivity(Intent(it, SetupActivity::class.java)) },
             Item("Check for updates", router, "doorman new version upgrade app") { Updater.checkNow(it) },
-            Item("Update the router with the app", router, "automatic update package offline", OWNER),
-            Item("Install router package from file", router, "apk ipk manual update", OWNER),
-            Item("Send diagnostics", router, "bug report problem help", CHANGE),
+            Item("Update the router with the app", router, "automatic update package offline", OWNER, part = RouterPage.ON_ROUTER),
+            Item("Install router package from file", router, "apk ipk manual update", OWNER, part = RouterPage.ON_ROUTER),
+            Item("Send diagnostics", router, "bug report problem help", CHANGE, part = RouterPage.DIAGNOSTICS),
             Item("Community", router, "telegram discord chat group help contact") { Support.community(it) },
             Item("Support Doorman", router, "donate coffee upi") { Support.pick(it) },
             Item("About Doorman", router, "version licenses what's new changelog") { it.startActivity(Intent(it, AboutActivity::class.java)) },
-            Item("Remove Doorman from this router", router, "uninstall delete", OWNER),
+            Item("Remove Doorman from this router", router, "uninstall delete", OWNER, part = RouterPage.ON_ROUTER),
         )
     }
 
@@ -131,7 +133,7 @@ object Search {
     fun icon(title: String): Int = ITEMS.firstOrNull { it.title == title }?.let(::iconOf) ?: R.drawable.ic_router
 
     fun run(a: MainActivity, title: String) {
-        allowed(a.role).firstOrNull { it.title == title }?.let { it.open?.invoke(a) ?: a.goTo(it.tab, it.at) }
+        allowed(a.role).firstOrNull { it.title == title }?.let { it.open?.invoke(a) ?: a.goTo(it.tab, it.at, it.part) }
     }
 
     /** For items that no settings row with an icon stands for. */
@@ -197,7 +199,7 @@ object Search {
                 results.card {
                     items.take(12).forEach { i ->
                         row(i.title, tabName(i.tab), icon = iconOf(i),
-                            onClick = go { i.open?.invoke(a) ?: a.goTo(i.tab, i.at) })
+                            onClick = go { i.open?.invoke(a) ?: a.goTo(i.tab, i.at, i.part) })
                     }
                 }
             }

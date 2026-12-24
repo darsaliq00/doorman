@@ -370,7 +370,7 @@ class StorePage(a: MainActivity) : Page(a) {
     private fun updatesSwitch(root: LinearLayout) {
         root.card {
             row("Package updates are off", "Updating packages one by one can leave a mix of versions that breaks the router " +
-                "(it happened on some routers). OpenWrt recommends a firmware upgrade instead: Router → Firmware. " +
+                "(it happened on some routers). OpenWrt recommends a firmware upgrade instead: Router → Firmware and backup. " +
                 "Installing and removing packages still works.")
             if (a.role == "owner") switchRow("Allow package updates (advanced)", "Only if you know you need a newer package", false) { on ->
                 if (on) a.confirm("Allow package updates?", "Mixing package versions can break the router so that it needs a reset. " +
@@ -390,7 +390,7 @@ class StorePage(a: MainActivity) : Page(a) {
         // Everything except the core system can be updated in one go.
         val safe = list.filter { !it.optBoolean("core") && !it.optBoolean("protected") }.map { it.optString("name") }
         root.card {
-            note("Core system packages (kernel, firmware, base files) are left out of \"Update all\": for those use Router → Firmware, a full upgrade is safer than mixing versions.")
+            note("Core system packages (kernel, firmware, base files) are left out of \"Update all\": for those use Router → Firmware and backup, a full upgrade is safer than mixing versions.")
             if (canChange && safe.isNotEmpty() && updatesAllowed) buttons("Update all (${safe.size})" to {
                 a.confirm("Update ${safe.size} packages?", safe.joinToString(", "), "Update all") {
                     start("pkg_update", safe.joinToString(" "), "Updating ${safe.size} packages")

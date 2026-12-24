@@ -75,6 +75,10 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
         val children = mutableListOf<Item>()
     }
 
+    /** Live speed in place of the small text while a device is busy. */
+    var showSpeeds = true
+        set(v) { field = v; invalidate() }
+
     private val dp = resources.displayMetrics.density
     private fun c(id: Int) = ContextCompat.getColor(context, id)
 
@@ -90,6 +94,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
         color = c(R.color.ink_soft); textAlign = Paint.Align.CENTER
         textSize = 9.5f * resources.displayMetrics.scaledDensity
     }
+    private val busy = Paint(small).apply { color = c(R.color.ink) }
     private val textPaint = android.text.TextPaint(text)
     private val dash = DashPathEffect(floatArrayOf(6 * dp, 5 * dp), 0f)
     private val shortDash = DashPathEffect(floatArrayOf(2 * dp, 4 * dp), 0f)
@@ -108,7 +113,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
     var hidden = 0
         private set
 
-    fun setData(devices: List<Device>, map: NetMap?, rates: Map<String, Rate>, up: Boolean, routerName: String) {
+    fun setData(devices: List<Device>, map: NetMap?, rates: Map<String, Rate>, up: Boolean, routerName: String, protect: Boolean) {
         internetUp = up
         val nodes = map?.nodes.orEmpty()
         val nodeOwn = nodes.flatMap { listOfNotNull(it.lanMac, it.mac) }.toSet()
@@ -145,12 +150,12 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
                     else -> ""
                 }
                 val state = when {
-                    d.state == "pending" -> R.color.waiting
+                    d.state == "pending" && protect -> R.color.waiting
                     d.state == "blocked" -> R.color.blocked
                     d.paused || d.pausedNow -> R.color.offline
                     else -> R.color.online
                 }
-                val item = Item(Kind.DEVICE, d.label, d.speed?.takeIf { it.on }?.let { "Max " + SpeedLimit.text(it) } ?: sub, iconFor(d), d.mac.lowercase(), parent, via, c(state))
+                val item = Item(Kind.DEVICE, d.label, d.speed?.takeIf { it.active }?.let { "Max " + SpeedLimit.text(it) } ?: sub, iconFor(d), d.mac.lowercase(), parent, via, c(state))
                 parent.children += item; all += item
             }
             if (sorted.size > keep.size) {
@@ -343,8 +348,19 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
         }
         val label = TextUtils.ellipsize(it.label, textPaint, 104 * dp, TextUtils.TruncateAt.END).toString()
         canvas.drawText(label, it.x, it.y + r + 14 * dp, text)
-        if (interactive && it.sub.isNotEmpty()) canvas.drawText(it.sub, it.x, it.y + r + 27 * dp, small)
+        val speed = if (showSpeeds && it.kind == Kind.DEVICE) speedText(it) else null
+        if (speed != null) canvas.drawText(speed, it.x, it.y + r + 27 * dp, busy)
+        else if (interactive && it.sub.isNotEmpty()) canvas.drawText(it.sub, it.x, it.y + r + 27 * dp, small)
     }
+
+    /** "↓2.6 ↑0.1 Mbps", short enough for the space between two devices; null while it's quiet. */
+    private fun speedText(it: Item): String? {
+        fun mbps(bps: Long) = if (bps >= 10_000_000) "${(bps + 500_000) / 1_000_000}" else "%.1f".format(bps / 1_000_000.0)
+        val parts = listOfNotNull(if (it.down >= BUSY) "↓" + mbps(it.down) else null, if (it.up >= BUSY) "↑" + mbps(it.up) else null)
+        return if (parts.isEmpty()) null else parts.joinToString(" ") + " Mbps"
+    }
+
+    private companion object { const val BUSY = 50_000L }      // bit/s: shows as 0.1 Mbps
 
     // --- Touch ---
 
@@ -415,7 +431,7 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
         if (++ticks % 5 == 0) try {
             snap = a.api.list()
             if (!old) map = NetMap.parse(a.api.get("netmap"))
-            view?.setData(snap?.devices.orEmpty(), map, rates, up, routerName(a))
+            view?.setData(snap?.devices.orEmpty(), map, rates, up, routerName(a), snap?.enforce == true)
             return false
         } catch (e: Exception) {}
         view?.setRates(rates)
@@ -427,10 +443,11 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
         val s = snap ?: return
         root.card {
             val v = NetMapView(context, interactive = true).apply {
+                showSpeeds = Prefs(a).mapSpeeds
                 onDevice = { mac -> a.openDevice(mac) }
                 onNode = { a.startActivity(android.content.Intent(a, MeshActivity::class.java)) }
                 onMore = { a.openTab(R.id.tab_devices, R.id.chipOnline) }
-                setData(s.devices, map, rates, up, routerName(a))
+                setData(s.devices, map, rates, up, routerName(a), snap?.enforce == true)
             }
             view = v
             val h = a.resources.displayMetrics.heightPixels - a.dp(250)
@@ -441,6 +458,10 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
                 if (v.hidden > 0) "${v.hidden} quieter devices are grouped as \"more\"." else null,
                 if (old) "Update Doorman on the router to see which devices use a cable, WiFi or a mesh router." else null,
             ).joinToString("\n"))
+            switchRow("Live speed under devices", "Only while a device is busy", Prefs(a).mapSpeeds) { on ->
+                Prefs(a).mapSpeeds = on
+                view?.showSpeeds = on
+            }
         }
         val offline = s.devices.count { !it.online }
         if (offline > 0) root.card { row("$offline devices offline", "Not on the map. They're in Devices.") { a.openTab(R.id.tab_devices, R.id.chipAll) } }

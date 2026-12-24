@@ -59,7 +59,7 @@ object MacFilter {
         }
         section("Allowed", "approved")
         section("Blocked", "blocked")
-        if (devs.any { it.optString("state") == "pending" }) section("Waiting for approval", "pending")
+        if (devs.any { it.optString("state") == "pending" }) section(if (r.optBoolean("enforce")) "Waiting for approval" else "New, not approved yet", "pending")
         dialog = MaterialAlertDialogBuilder(a).setTitle("MAC filter")
             .setView(ScrollView(a).apply { addView(box) })
             .apply {

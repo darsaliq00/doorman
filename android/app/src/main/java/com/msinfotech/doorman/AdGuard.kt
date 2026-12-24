@@ -47,6 +47,22 @@ object AdGuard {
         }
     }
 
+    /** One line for the Router tab. */
+    fun summary(g: JSONObject): String {
+        val q = g.optLong("queries")
+        return when {
+            !g.optBoolean("installed") -> "Not installed"
+            g.optBoolean("needs_setup") -> "Not set up yet"
+            !g.optBoolean("running") -> "Not running"
+            !g.optBoolean("connected") || g.optBoolean("login") -> "Log in to see it"
+            g.has("error") -> "Can't read AdGuard Home"
+            !g.optBoolean("wired") -> "Not blocking anything yet"
+            g.optLong("paused_ms") > 0 -> "Paused"
+            !g.optBoolean("protection") -> "Off"
+            else -> "On" + if (q > 0) " · %.0f%% blocked in 24 hours".format(g.optLong("blocked") * 100.0 / q) else ""
+        }
+    }
+
     private fun status(a: MainActivity, c: LinearLayout, g: JSONObject, canChange: Boolean) = with(c) {
         val on = g.optBoolean("protection")
         val paused = g.optLong("paused_ms")

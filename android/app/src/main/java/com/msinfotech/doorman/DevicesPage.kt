@@ -124,7 +124,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
                 searchRows += Triple(v, hay, header)
             }
         }
-        group("Waiting for approval", shown.filter { it.state == "pending" })
+        group(if (snap?.enforce == true) "Waiting for approval" else "New, not approved yet", shown.filter { it.state == "pending" })
         group("Paused", shown.filter { it.state == "approved" && it.pausedNow })
         group("Approved", shown.filter { it.state == "approved" && !it.pausedNow })
         group("Blocked", shown.filter { it.state == "blocked" })
@@ -187,15 +187,20 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<TextView>(R.id.waitingCount).text = all.count { it.state == "pending" }.toString()
         liveHeader = v.findViewById<TextView>(R.id.connection).also { it.text = headerLine() }
         val enforce = snap?.enforce ?: false
+        // Without protection nothing waits: these are only new.
+        v.findViewById<TextView>(R.id.waitingLabel).text = if (enforce || snap == null) "waiting" else "new"
+        v.findViewById<TextView>(R.id.chipWaiting).text = if (enforce || snap == null) "Waiting" else "New"
         v.findViewById<TextView>(R.id.enforceHint).text =
             if (enforce) "On: new devices get no internet until you approve them" else "Off: every device gets internet"
         v.findViewById<MaterialSwitch>(R.id.enforce).apply {
             isChecked = enforce
             setOnCheckedChangeListener { _, on ->
-                if (on) a.act("Protection on") { a.api.setEnforce(true) }
-                else a.confirm("Turn protection off?", "Devices you haven't approved get internet again.", "Turn off") {
-                    a.act("Protection off") { a.api.setEnforce(false) }
-                }
+                if (on) protect(all.filter { it.state == "pending" })
+                else com.google.android.material.dialog.MaterialAlertDialogBuilder(a).setTitle("Turn protection off?")
+                    .setMessage("Every device gets internet, also new ones, and the app stops asking about them. Blocked devices stay blocked.")
+                    .setPositiveButton("Turn off") { _, _ -> a.act("Protection off") { a.api.setEnforce(false) } }
+                    .setNegativeButton("Cancel") { d, _ -> d.cancel() }
+                    .setOnCancelListener { a.redraw() }.show()
             }
         }
         v.findViewById<ChipGroup>(R.id.filters).apply {
@@ -208,8 +213,22 @@ class DevicesPage(a: MainActivity) : Page(a) {
         }
     }
 
+    /** Protection on. Devices that joined while it was off would lose their internet: ask about them first. */
+    private fun protect(new: List<Device>) {
+        if (new.isEmpty()) { a.act("Protection on") { a.api.setEnforce(true) }; return }
+        val names = new.take(6).joinToString("\n") { "• " + it.label } + if (new.size > 6) "\n• and ${new.size - 6} more" else ""
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
+            .setTitle(if (new.size == 1) "1 device isn't approved yet" else "${new.size} devices aren't approved yet")
+            .setMessage("$names\n\nWith protection on they lose their internet until you approve them.")
+            .setPositiveButton("Approve all") { _, _ -> a.act("Approved, protection on") { new.forEach { a.api.approve(it.mac) }; a.api.setEnforce(true) } }
+            .setNeutralButton("Hold them back") { _, _ -> a.act("Protection on") { a.api.setEnforce(true) } }
+            .setNegativeButton("Cancel") { d, _ -> d.cancel() }
+            .setOnCancelListener { a.redraw() }.show()
+    }
+
     /** Text colour, background and word for a device's state. */
     fun stateOf(d: Device) = when {
+        d.state == "pending" && snap?.enforce == false -> Triple(R.color.approved, R.color.approved_bg, "New")
         d.state == "pending" -> Triple(R.color.waiting, R.color.waiting_bg, "Waiting")
         d.state == "blocked" -> Triple(R.color.blocked, R.color.blocked_bg, "Blocked")
         d.pausedNow -> Triple(R.color.waiting, R.color.waiting_bg, "Paused")
@@ -244,12 +263,13 @@ class DevicesPage(a: MainActivity) : Page(a) {
                 repeatCount = android.animation.ValueAnimator.INFINITE; start()
             }
         }
+        val waits = d.state == "pending" && snap?.enforce == true
         (v as MaterialCardView).apply {
-            strokeWidth = if (d.state == "pending") a.dp(2) else 0
+            strokeWidth = if (waits) a.dp(2) else 0
             strokeColor = a.color(R.color.waiting)
             setOnClickListener { a.openSub(DataPage(a, d.mac, this@DevicesPage)) }
         }
-        v.findViewById<View>(R.id.actions).visibility = if (d.state == "pending") View.VISIBLE else View.GONE
+        v.findViewById<View>(R.id.actions).visibility = if (waits) View.VISIBLE else View.GONE
         v.findViewById<MaterialButton>(R.id.approve).setOnClickListener { a.act("Approved") { a.api.approve(d.mac) } }
         v.findViewById<MaterialButton>(R.id.block).setOnClickListener { a.act("Blocked") { a.api.block(d.mac) } }
     }
@@ -269,6 +289,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
                 DataLimit.editDaily(a, d)
             })
             add((if (d.speed != null) "Speed limit: ${SpeedLimit.text(d.speed)}" else "Speed limit…") to { SpeedLimit.edit(a, d, snap?.offloading == true) })
+            if (d.presence != null) add((if (d.presence) "Home or away alerts: on" else "Home or away alerts…") to { presence(d) })
             if (d.blocks != null) {
                 add((if (d.profileName != null) "Profile: ${d.profileName}" else "Family profile…") to { Family.pickProfile(a, d) })
                 add((Family.blockText(d.blocks, null).let { if (it == "Nothing blocked") "Blocked sites…" else "Blocked sites: $it" }) to { Family.editDeviceBlocks(a, d) })
@@ -281,6 +302,19 @@ class DevicesPage(a: MainActivity) : Page(a) {
         })
         add("Rename" to { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } })
         add("Forget" to { a.closeSub(); a.act("Forgotten") { a.api.forget(d.mac) } })
+    }
+
+    private fun presence(d: Device) {
+        val on = d.presence == true
+        a.confirm(if (on) "Turn off alerts for ${d.label}?" else "Tell you when ${d.label} comes home or leaves?",
+            if (on) "You no longer get a notification when it joins or leaves your network."
+            else ("You get a notification when it joins your network, and about 10 minutes after it left. " +
+                "The people who use it should know about this.\n\n" +
+                (if (MacFilter.isRandom(d.mac)) "It uses a private MAC address. If the phone changes it, Doorman sees a new device and you have to turn this on again.\n\n" else "") +
+                (if (Prefs(a).alertsOn) "" else "Background alerts are off on this phone: turn them on in Router → Alerts, or you only see it on Home.")).trim(),
+            if (on) "Turn off" else "Turn on") {
+            a.act(if (on) "Alerts off" else "Alerts on") { a.api.post("device_set", JSONObject().put("mac", d.mac).put("presence", !on)) }
+        }
     }
 
     private fun schedule(d: Device) = Family.pickSchedule(a, d.label, d.schedule) { s ->

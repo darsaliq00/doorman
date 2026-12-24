@@ -5,6 +5,7 @@ import android.util.Base64
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.delay
@@ -21,30 +22,137 @@ class RouterPage(a: MainActivity) : Page(a) {
     private var usb: JSONObject? = null
     private var bloatHistory: List<JSONObject> = emptyList()
 
+    /** The menu: short rows, with what's on right now. The settings themselves are in the [Part]s. */
     override suspend fun load() {
         lan = a.api.get("lan")
-        leds = a.api.get("leds")
-        usb = try { a.api.get("usb").takeIf { !it.has("error") } } catch (e: Exception) { null }
-        bloat = try { a.api.get("bloat") } catch (e: Exception) { null }
-        bloatHistory = try { a.api.get("bloat_history").optJSONArray("tests")?.objects().orEmpty() } catch (e: Exception) { emptyList() }
-        adguard = try { a.api.get("adguard").takeIf { !it.has("error") || it.has("installed") } } catch (e: Exception) { null }
+        adguard = optional("adguard") { !it.has("error") || it.has("installed") }
+        bloat = optional("bloat") { true }
     }
+
+    private suspend fun optional(action: String, ok: (JSONObject) -> Boolean = { !it.has("error") }): JSONObject? =
+        try { a.api.get(action).takeIf(ok) } catch (e: Exception) { null }
+
+    /** A screen of the Router tab: its settings, opened from a row of the menu. */
+    private inner class Part(override val title: String, private val fetch: suspend () -> Unit, private val draw: (LinearLayout) -> Unit) : SubPage(a) {
+        override suspend fun load() = fetch()
+        override fun render(root: LinearLayout) { errorCard(root); draw(root) }
+    }
+
+    /** The screen with this name (the search opens them too). */
+    fun part(name: String): SubPage? = when (name) {
+        ADDRESSES -> Part(name, { lan = a.api.get("lan") }, ::addresses)
+        PORTS -> Part(name, { lan = a.api.get("lan") }, ::forwards)
+        ADBLOCK -> Part(name, {
+            adguard = optional("adguard") { !it.has("error") || it.has("installed") } ?: throw IllegalStateException("no answer about AdGuard Home")
+        }) { root ->
+            if (adguard == null) root.card { row("No answer yet") } else AdGuard.card(a, root, adguard)
+        }
+        LAG -> Part(name, {
+            bloat = a.api.get("bloat")
+            bloatHistory = optional("bloat_history")?.optJSONArray("tests")?.objects().orEmpty()
+        }, ::bloatCard)
+        LIGHTS -> Part(name, { lan = a.api.get("lan"); leds = a.api.get("leds"); usb = optional("usb") }) { root -> lights(root); usbCard(root) }
+        DIAGNOSTICS -> Part(name, {}, ::diagnostics)
+        FIRMWARE -> Part(name, {}, ::firmwareAndBackup)
+        ON_ROUTER -> Part(name, {}, ::onRouter)
+        ALERTS -> Part(name, {}) { root ->
+            root.card {
+                row("Background alerts", if (Prefs(a).alertsOn) "On: instant alerts" else "Off: checks only when you open the app (saves battery)") { a.backgroundAlerts() }
+                row("Which alerts to show", "Turn off the kinds you don't need on this phone") { Manage.alerts(a) }
+            }
+            root.note("To hear when someone comes home or leaves, open their device in Devices and turn on \"Home or away alerts\".")
+        }
+        else -> null
+    }
+
+    private fun LinearLayout.part(name: String, subtitle: String) = row(name, subtitle) { part(name)?.let { a.openSub(it) } }
 
     override fun render(root: LinearLayout) {
         errorCard(root)
-        val l = lan ?: run { root.card { row("Loading router settings…") }; return }
-        val dhcp = l.optJSONObject("dhcp") ?: JSONObject()
+        val change = a.role != "viewer"; val owner = a.role == "owner"
 
-        // LAN
         root.sectionTitle("Home network")
         root.card {
-            row("Interfaces", "Start, stop, edit or add network interfaces, bridges and ports") { Interfaces.open(a) }
-            row("Networks", "Separate networks (IoT, cameras, guests) and what each can reach") { Networks.open(a) }
-            row("Internet connection", "Cable from the modem (automatic, PPPoE, fixed), cable to a main router, or WiFi") { Internet.open(a) }
-            row("Backup internet", "A second connection that takes over when the main one fails") { Failover.open(a) }
-            row("Dynamic DNS", "A name that always leads to your home, when the line allows it") { Ddns.open(a) }
-            row("VPN", "Send chosen devices' internet through a WireGuard VPN") { Vpn.open(a) }
-            row("Quick setup", "Internet, WiFi name and password, step by step") { QuickSetup.start(a) }
+            row("Interfaces", "Ports, bridges and VLANs") { Interfaces.open(a) }
+            row("Networks", "Keep IoT, cameras, guests apart") { Networks.open(a) }
+            row("Internet connection", "Cable, PPPoE or WiFi") { Internet.open(a) }
+            row("Backup internet", "Takes over when the main one fails") { Failover.open(a) }
+            part(ADDRESSES, lan?.let { l ->
+                val n = l.optJSONArray("fixed")?.length() ?: 0
+                "${l.optString("ipaddr")} · $n fixed"
+            } ?: "Router address, fixed addresses")
+            part(PORTS, lan?.optJSONArray("forwards")?.objects()?.let { l ->
+                if (l.isEmpty()) "No open ports" else "${l.count { it.optBoolean("enabled") }} of ${l.size} rule${if (l.size == 1) "" else "s"} on"
+            } ?: "Open a port to a device at home")
+            row("Dynamic DNS", "A name that leads to your home") { Ddns.open(a) }
+            row("VPN", "WireGuard for chosen devices") { Vpn.open(a) }
+            row("Quick setup", "Internet and WiFi, step by step") { QuickSetup.start(a) }
+        }
+
+        root.sectionTitle("Tools")
+        root.card {
+            if (change) row("Terminal", "Command line on the router") { TerminalActivity.open(a) }
+            if (change) row("Router settings (LuCI)", "Full OpenWrt settings", icon = R.drawable.ic_tune) {
+                a.startActivity(Intent(a, RouterActivity::class.java))
+            }
+            part(DIAGNOSTICS, "Ping, speed test, router check")
+            part(FIRMWARE, "OpenWrt updates, save, restore")
+            if (owner) row("People", "Who can use the app here") { Manage.people(a) }
+            row("Activity log", if (change) "Who changed what, with undo" else "Who changed what") { Manage.activity(a) }
+        }
+
+        root.sectionTitle("Features")
+        root.card {
+            part(ADBLOCK, adguard?.let { AdGuard.summary(it) } ?: "Block ads and trackers with AdGuard Home")
+            part(LAG, bloat?.let { b ->
+                (if (b.optBoolean("none")) "Not tested yet" else "Grade ${b.optString("grade")}") +
+                    if (b.optJSONObject("sqm")?.let { it.optBoolean("configured") && it.optBoolean("enabled") } == true) " · SQM on" else " · SQM off"
+            } ?: "Bufferbloat test and SQM")
+            row("Schedules", "Restart, guest WiFi, lag test") { Schedules.open(a) }
+            row("Weekly report", "Data, devices and outages") { Weekly.open(a) }
+            part(LIGHTS, "Router lights, share a USB drive")
+        }
+
+        root.sectionTitle("This app")
+        root.card {
+            part(ALERTS, if (Prefs(a).alertsOn) "On, instant" else "Only when you open the app")
+            row(LOOK, look()) { pickLook() }
+            row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On, to open Doorman"
+                AppLock.ACTIONS -> "On, before changes"; else -> "Off" }) { AppLock.settings(a) }
+            row("App settings", "Router address, token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
+            row("Routers", "Switch between routers, or add one") { Routers.pick(a) }
+            row("Check for updates", "App and router, from GitHub") { Updater.checkNow(a) }
+            part(ON_ROUTER, if (owner) "Browser version, package, remove" else "Browser version")
+            row("Support Doorman", "Free and open source") { Support.pick(a) }
+            row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }
+        }
+
+        Support.communityCard(root)
+    }
+
+    // --- Light or dark ---
+
+    private val looks = listOf(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM to "Like the phone",
+        AppCompatDelegate.MODE_NIGHT_NO to "Light", AppCompatDelegate.MODE_NIGHT_YES to "Dark")
+
+    private fun look() = looks.firstOrNull { it.first == Prefs(a).nightMode }?.second ?: looks[0].second
+
+    fun pickLook() {
+        MaterialAlertDialogBuilder(a).setTitle(LOOK)
+            .setSingleChoiceItems(looks.map { it.second }.toTypedArray(), looks.indexOfFirst { it.first == Prefs(a).nightMode }) { d, i ->
+                d.dismiss()
+                Prefs(a).nightMode = looks[i].first
+                a.redraw()
+                AppCompatDelegate.setDefaultNightMode(looks[i].first)      // draws the open screens again
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    // --- The screens behind the menu ---
+
+    private fun addresses(root: LinearLayout) {
+        val l = lan ?: run { root.card { row("Loading…") }; return }
+        val dhcp = l.optJSONObject("dhcp") ?: JSONObject()
+        root.card {
             if (a.role != "viewer") switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"
                     else "Off: another router gives devices their addresses", dhcp.optBoolean("enabled", true)) { on ->
                 a.act(if (on) "DHCP server on" else "DHCP server off") { a.api.change("dhcp_server", JSONObject().put("on", on)) }
@@ -66,7 +174,6 @@ class RouterPage(a: MainActivity) : Page(a) {
             }
         }
 
-        // Fixed addresses
         root.sectionTitle("Fixed addresses")
         root.card {
             val fixed = l.optJSONArray("fixed")?.objects().orEmpty()
@@ -79,9 +186,10 @@ class RouterPage(a: MainActivity) : Page(a) {
                 }
             }
         }
+    }
 
-        // Port forwarding
-        root.sectionTitle("Port forwarding")
+    private fun forwards(root: LinearLayout) {
+        val l = lan ?: run { root.card { row("Loading…") }; return }
         root.card {
             val fw = l.optJSONArray("forwards")?.objects().orEmpty()
             if (fw.isEmpty()) note("Open a port from the internet to a device at home (game servers, cameras…).")
@@ -94,10 +202,10 @@ class RouterPage(a: MainActivity) : Page(a) {
             buttons("Add port forward" to { addForward() }, *(if (fw.isNotEmpty()) arrayOf<Pair<String, () -> Unit>>(
                 "Edit…" to { pickForward(fw, "Edit which?") { editForward(it) } }, "Remove…" to { removeForward(fw) }) else arrayOf()))
         }
+    }
 
-        usbCard(root)
-
-        // Lights
+    private fun lights(root: LinearLayout) {
+        if (leds == null) { root.card { row("Loading…") }; return }
         root.sectionTitle("Lights")
         root.card {
             val list = leds?.optJSONArray("leds")?.objects().orEmpty()
@@ -125,12 +233,13 @@ class RouterPage(a: MainActivity) : Page(a) {
                                             "Port lights off" to { a.act("Port lights off") { a.api.post("port_lights", JSONObject().put("on", false)) } })
             else note("This router's Ethernet port lights are wired to the switch chip and can't be switched by software.")
         }
+    }
 
-        // Firmware
+    private fun firmwareAndBackup(root: LinearLayout) {
         root.sectionTitle("Firmware")
         root.card {
             val f = firmware
-            if (f == null) row("Check for updates", "Upgrades keep your settings and packages (owut)") { checkFirmware() }
+            if (f == null) row("Check for new firmware", "Upgrades keep your settings and packages (owut)") { checkFirmware() }
             else if (!f.optBoolean("available")) row("Upgrade tool missing", "Install owut to check and upgrade") {
                 a.act("owut installed") { a.api.post("install", JSONObject().put("package", "owut")) }
             } else {
@@ -176,9 +285,10 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Save settings to this phone", "All router settings in one file") { backup() }
             row("Restore settings from a file", "The router restarts afterwards") { restore() }
         }
+    }
 
-        // Diagnostics
-        root.sectionTitle("Diagnostics (run on the router)")
+    private fun diagnostics(root: LinearLayout) {
+        root.sectionTitle("Run on the router")
         root.card {
             row("Ping", "Is a site or device answering?") {
                 a.formDialog("Ping from router", listOf(Triple("Address or name", "1.1.1.1", TEXT)), ok = "Ping") { (h) ->
@@ -202,46 +312,39 @@ class RouterPage(a: MainActivity) : Page(a) {
                 }
             }
         }
-
-        bloatCard(root)
-        AdGuard.card(a, root, adguard)
-
-        Support.communityCard(root)
-
-        root.sectionTitle("More")
+        root.sectionTitle("When something doesn't work")
         root.card {
-            if (a.role == "owner") row("People", "Who can use the app on this router: invite as Admin or Viewer") { Manage.people(a) }
-            row("Schedules", "Weekly restart, guest WiFi off at night, lag test…") { Schedules.open(a) }
-            row("Weekly report", "Data, top devices, outages and new devices of the last 7 days") { Weekly.open(a) }
-            row("Activity log", "Who changed what and when" + if (a.role != "viewer") ", with undo" else "") { Manage.activity(a) }
-            row("Background alerts", if (Prefs(a).alertsOn) "On: instant alerts" else "Off: checks only when you open the app (saves battery)") { a.backgroundAlerts() }
-            row("Alerts", "Which router alerts this phone shows") { Manage.alerts(a) }
-            row("Routers", "Switch between routers, or add one") { Routers.pick(a) }
             row("Router check", "Can this router run every Doorman feature? What to fix") { doctor() }
-            if (a.role != "viewer") row("Terminal", "A command line on the router (root). Careful: no undo here") {
-                TerminalActivity.open(a)
-            }
+            if (a.role != "viewer") row("Send diagnostics", "A report for the developer when something doesn't work (no passwords)") { sendDiagnostics() }
+        }
+    }
+
+    private fun onRouter(root: LinearLayout) {
+        root.card {
             row("Doorman in the browser", "Install Doorman web on the router, or open it: doorman.lan on any computer at home") { WebApp.open(a) }
-            if (a.role != "viewer") row("Router settings (LuCI)", "Full OpenWrt settings, opens already logged in", icon = R.drawable.ic_tune) {
-                a.startActivity(Intent(a, RouterActivity::class.java))
-            }
-            row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On: fingerprint or face to open Doorman"
-                AppLock.ACTIONS -> "On: fingerprint or face before approvals and changes"; else -> "Off: anyone holding this phone can use Doorman" }) { AppLock.settings(a) }
-            row("App settings", "This router's address and token, Tailscale, Doorman web") { a.startActivity(Intent(a, SetupActivity::class.java)) }
-            row("Support Doorman", "Free and open source. Donate by UPI or card (India) or Buy Me a Coffee") { Support.pick(a) }
-            row("Check for updates", "App and router, from GitHub") { Updater.checkNow(a) }
             if (a.role == "owner" && Updater.carriesPackage(a)) switchRow("Update the router with the app",
                 "When this app is newer, it sends its own router package. No internet needed", Prefs(a).routerFollowsApp) { on ->
                 Prefs(a).routerFollowsApp = on
                 if (on) Updater.checkInBackground(a, false)
             }
             if (a.role == "owner") row("Install router package from file", "Update Doorman on the router by hand with a .apk or .ipk") { Updater.installFromFile(a) }
-            if (a.role != "viewer") row("Send diagnostics", "A report for the developer when something doesn't work (no passwords)") { sendDiagnostics() }
-            row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }
         }
         if (a.role == "owner") root.card {
             row("Remove Doorman from this router", "Takes Doorman off the router; every device gets normal internet again") { removeDoorman() }
         }
+    }
+
+    companion object {
+        const val ADDRESSES = "DHCP and addresses"
+        const val PORTS = "Port forwarding"
+        const val ADBLOCK = "Ad blocking"
+        const val LAG = "Lag under load"
+        const val LIGHTS = "Lights and USB"
+        const val DIAGNOSTICS = "Diagnostics"
+        const val FIRMWARE = "Firmware and backup"
+        const val ON_ROUTER = "Doorman on the router"
+        const val ALERTS = "Alerts"
+        const val LOOK = "Light or dark"
     }
 
     /** Uninstall Doorman from the router: only after ticking that you understand. */
@@ -283,9 +386,9 @@ class RouterPage(a: MainActivity) : Page(a) {
     // --- Bufferbloat (lag when the line is busy) and SQM ---
 
     private fun bloatCard(root: LinearLayout) {
-        val b = bloat ?: return
+        val b = bloat ?: run { root.card { row("Loading…") }; return }
         val sqm = b.optJSONObject("sqm") ?: JSONObject()
-        root.sectionTitle("Lag under load (bufferbloat)")
+        root.sectionTitle("Bufferbloat")
         root.card {
             if (b.optBoolean("none")) {
                 note("When someone downloads or uploads, games and calls can start lagging. " +

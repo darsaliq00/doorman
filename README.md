@@ -44,7 +44,10 @@ The devices and numbers shown are examples.
 - **Blocked sites** per device or profile: YouTube, TikTok, Instagram, games or
   any site. A VPN or mobile data gets around it.
 - **Usage hours**: when a device was online, for the last 7 days.
-- **Speed limit** per device: separate download and upload, on or off with a tap.
+- **Speed limit** per device, or one that a family profile's devices share:
+  separate download and upload, always, for an hour or three, or at set times.
+- **Home or away alerts** for the devices you choose: when they join your
+  network, and about 10 minutes after they left. Off until you turn it on.
 - **Live speed** per device and **data used**.
 - **Data per device**: graphs per hour and per day, and the top sites and apps if
   the owner turns that on.
@@ -158,7 +161,7 @@ updates), `curl` (upload speed and bufferbloat upload test), `sqm-scripts`
 (bufferbloat fix), `etherwake` (Wake-on-LAN), `nlbwmon` (data used),
 `mdio-tools` (port lights on MediaTek switches), `qrencode` (pairing QR).
 
-Run `doorman doctor` (or **Router → Router check** in the app) to see what
+Run `doorman doctor` (or **Router → Diagnostics → Router check** in the app) to see what
 your router supports. The installer runs the same check first and stops if
 something needed is missing. Tested routers are listed in
 [docs/ROUTERS.md](docs/ROUTERS.md).

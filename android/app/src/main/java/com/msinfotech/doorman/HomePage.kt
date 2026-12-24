@@ -99,12 +99,13 @@ class HomePage(a: MainActivity) : Page(a) {
 
         // Tiles: the numbers at a glance; tap for details.
         val devs = snap?.devices.orEmpty()
-        val waiting = devs.count { it.state == "pending" }
+        val waiting = snap?.waiting?.size ?: 0
         val bad = hs?.optInt("bad_minutes") ?: 0
         val mem = i.optJSONObject("memory")
         root.tiles(listOf(
             Tile("${devs.count { it.online }}", "devices online of ${devs.size}") { a.openTab(R.id.tab_devices, R.id.chipOnline) },
-            Tile("$waiting", "waiting for approval", if (waiting > 0) a.color(R.color.waiting) else null) { a.openTab(R.id.tab_devices, R.id.chipWaiting) },
+            if (snap?.enforce == false) Tile("${devs.count { it.state == "pending" }}", "new, not approved yet") { a.openTab(R.id.tab_devices, R.id.chipWaiting) }
+            else Tile("$waiting", "waiting for approval", if (waiting > 0) a.color(R.color.waiting) else null) { a.openTab(R.id.tab_devices, R.id.chipWaiting) },
             if (today != null && !today!!.optBoolean("available") && a.role == "owner")
                 Tile("Off", "data per device: tap to turn on") {
                     a.confirm("Count data per device?", "Installs nlbwmon on the router (about 100 KB). It counts each device's download " +
@@ -126,7 +127,8 @@ class HomePage(a: MainActivity) : Page(a) {
             root.sectionTitle("Your network")
             root.card {
                 val v = NetMapView(context, interactive = false).apply {
-                    setData(devs, netmap, rates, up, NetMapPage.routerName(a))
+                    showSpeeds = Prefs(a).mapSpeeds
+                    setData(devs, netmap, rates, up, NetMapPage.routerName(a), snap?.enforce == true)
                     setOnClickListener { a.openSub(NetMapPage(a)) }
                     contentDescription = "Network map. Opens the full map."
                 }

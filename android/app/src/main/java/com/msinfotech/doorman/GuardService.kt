@@ -33,7 +33,7 @@ class GuardService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Notify.channels(this)
         ServiceCompat.startForeground(
-            this, Notify.SERVICE_ID, Notify.service(this, "Connecting to your router…"),
+            this, Notify.SERVICE_ID, Notify.service(this, line().ifEmpty { "Connecting to your router…" }),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
         // One watcher per router; start new ones, stop removed ones.
@@ -58,7 +58,7 @@ class GuardService : Service() {
                     seq = snap.seq
                     alertNewDevices(routerId, snap, prefs)
                     alertEvents(routerId, api, prefs)
-                    val waiting = snap.devices.count { it.state == "pending" }
+                    val waiting = prefs.ignored(routerId).let { no -> snap.waiting.count { it.mac !in no } }
                     text = if (waiting > 0) "$waiting device(s) waiting for approval" else "Watching your network"
                     update(routerId, text)
                 } else if (failures > 0) {
@@ -85,11 +85,15 @@ class GuardService : Service() {
     private fun prefix(id: String) = if (Prefs(this).routers.size > 1) "${routerName(id)}: " else ""
 
     private fun alertNewDevices(routerId: String, snap: Snapshot, prefs: Prefs) {
-        val pending = snap.devices.filter { it.state == "pending" }
+        val pending = snap.devices.filter { it.state == "pending" }.map { it.mac }.toSet()
+        val waiting = snap.waiting
         val done = prefs.notified(routerId)
-        pending.filter { it.mac !in done }.forEach { Notify.newDevice(this, routerId, prefix(routerId), it) }
-        prefs.setNotified(routerId, pending.map { it.mac }.toSet())
-        snap.devices.filter { it.state != "pending" && it.mac in done }.forEach { Notify.cancel(this, routerId, it.mac) }
+        waiting.filter { it.mac !in done }.forEach { Notify.newDevice(this, routerId, prefix(routerId), it) }
+        // With protection off, devices that join count as told about: turning it on doesn't bring an alert for each.
+        prefs.setNotified(routerId, pending)
+        prefs.ignored(routerId).let { if (!pending.containsAll(it)) prefs.setIgnored(routerId, it intersect pending) }
+        val held = waiting.map { it.mac }.toSet()
+        done.filter { it !in held }.forEach { Notify.cancel(this, routerId, it) }
     }
 
     /** Router events other than new devices, each shown once. */
@@ -114,7 +118,8 @@ class GuardService : Service() {
                     Notify.moreTime(this, routerId, "$pre$title", text, d.optString("mac"), viewer(api))
                 continue
             }
-            Notify.event(this, "$pre$title", text, "$routerId/$kind")
+            // One alert per device for who came or left; other kinds replace their last one.
+            Notify.event(this, "$pre$title", text, if (muteKey(kind) == "presence") "$routerId/presence/${d.optString("mac")}" else "$routerId/$kind")
         }
         if (events.isNotEmpty()) prefs.setLastEvent(routerId, events.maxOf { it.optLong("seq") })
     }
@@ -123,11 +128,14 @@ class GuardService : Service() {
 
     private fun update(routerId: String, text: String) {
         status[routerId] = text
-        val all = Prefs(this).routers
-        val line = if (all.size <= 1) text
-                   else all.filter { it.id in status }.joinToString(" · ") { "${it.name}: ${status[it.id]}" }
         val nm = getSystemService(android.app.NotificationManager::class.java)
-        nm.notify(Notify.SERVICE_ID, Notify.service(this, line))
+        nm.notify(Notify.SERVICE_ID, Notify.service(this, line()))
+    }
+
+    /** What the standing notification says, or "" before any router answered. */
+    private fun line(): String {
+        val all = Prefs(this).routers.filter { it.id in status }
+        return if (all.size == 1 && status.size == 1) status[all[0].id].orEmpty() else all.joinToString(" · ") { "${it.name}: ${status[it.id]}" }
     }
 
     override fun onDestroy() {
@@ -143,6 +151,7 @@ class GuardService : Service() {
             "isp_loss" to "ISP dropping packets",
             "unexpected_reboot" to "Power cuts and unexpected restarts",
             "time_request" to "A child asks for more time",
+            "presence" to "A device came home or left",
             "weekly_report" to "Weekly report on Sundays",
             "guest_password" to "New guest WiFi password",
             "ddns" to "Dynamic DNS changed",
@@ -174,7 +183,7 @@ class GuardService : Service() {
                 val fixed = d.optJSONArray("fixed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
                 val failed = d.optJSONArray("failed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
                 (if (failed.isEmpty()) "Router fixed a problem after the update" else "Problem after the update") to
-                    (fixed.map { "Fixed: $it." } + failed.map { "Still wrong: $it. Send diagnostics from the Router page." }).joinToString(" ")
+                    (fixed.map { "Fixed: $it." } + failed.map { "Still wrong: $it. Send diagnostics from Router → Diagnostics." }).joinToString(" ")
             }
             "reverted" -> "Settings change undone" to "The router undid a change because the app couldn't confirm it."
             "guest_off" -> "Guest WiFi turned off" to "Its timer ran out."
@@ -183,6 +192,8 @@ class GuardService : Service() {
                     "${OutagesPage.span(d.optLong("from"), d.optLong("to"))}. Probably a power cut, or someone pulled the plug."
                 else "Router restarted unexpectedly" to "It started again without being told to: a short power cut, or it crashed."
             "time_request" -> "${who(d)} asks for more time" to "${Family.minutes(d.optInt("minutes"))} more internet."
+            "came_home" -> "${who(d)} came home" to "Joined the network at ${OutagesPage.hm(d.optLong("at"))}."
+            "left_home" -> "${who(d)} left" to "Last seen on the network at ${OutagesPage.hm(d.optLong("at"))}."
             "weekly_report" -> "Your network this week" to Weekly.text(d)
             "guest_password" -> "Guest WiFi has a new password" to "Open WiFi → Guest WiFi → Share with QR to show it to guests."
             "ddns" -> "${d.optString("host")} points to the new address" to "Your internet address is now ${d.optString("ip")}."
@@ -194,7 +205,7 @@ class GuardService : Service() {
                 "${d.optString("user")} logged in from ${d.optString("from")}. If that wasn't you, change the router password."
             "flash_low" -> "Router storage almost full" to "Only ${d.optInt("free_kb")} KB free. Remove packages you don't use."
             "firmware_available" -> "Firmware update available" to
-                "OpenWrt ${d.optString("latest")} is out (you have ${d.optString("current")}). Upgrade from Router → Firmware."
+                "OpenWrt ${d.optString("latest")} is out (you have ${d.optString("current")}). Upgrade from Router → Firmware and backup."
             "data_80" -> "${who(d)} used 80% of its data" to
                 "${formatBytes(d.optLong("used"))} of ${formatBytes(d.optLong("cap"))} this month."
             "data_limit" -> "${who(d)} reached its data limit" to
@@ -213,7 +224,8 @@ class GuardService : Service() {
 
         /** Kinds muted together with their "all clear" follow-up. */
         fun muteKey(kind: String) = when (kind) {
-            "wan_up" -> "wan_down"; "failback" -> "failover"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"; else -> kind
+            "wan_up" -> "wan_down"; "failback" -> "failover"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"
+            "came_home", "left_home" -> "presence"; else -> kind
         }
 
         fun start(context: Context) {

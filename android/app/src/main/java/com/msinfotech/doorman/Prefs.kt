@@ -1,6 +1,7 @@
 package com.msinfotech.doorman
 
 import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -75,7 +76,7 @@ class Prefs(context: Context) {
 
     fun removeRouter(id: String) {
         routers = routers.filter { it.id != id }
-        p.edit().remove("notified_$id").remove("last_event_$id").remove("auto_backup_$id").remove("backup_tried_$id").apply()
+        p.edit().remove("notified_$id").remove("ignored_$id").remove("last_event_$id").remove("auto_backup_$id").remove("backup_tried_$id").apply()
         if (currentId == id) currentId = routers.firstOrNull()?.id ?: ""
     }
 
@@ -158,6 +159,20 @@ class Prefs(context: Context) {
     /** Pending devices already alerted about, per router, so each alerts once. */
     fun notified(routerId: String): Set<String> = p.getStringSet("notified_$routerId", emptySet()) ?: emptySet()
     fun setNotified(routerId: String, v: Set<String>) = p.edit().putStringSet("notified_$routerId", v).apply()
+
+    /** New devices the user doesn't want to be asked about again, per router. */
+    fun ignored(routerId: String): Set<String> = p.getStringSet("ignored_$routerId", emptySet()) ?: emptySet()
+    fun setIgnored(routerId: String, v: Set<String>) = p.edit().putStringSet("ignored_$routerId", v).apply()
+
+    /** Live speed under the devices on the network map. */
+    var mapSpeeds: Boolean
+        get() = p.getBoolean("map_speeds", true)
+        set(v) = p.edit().putBoolean("map_speeds", v).apply()
+
+    /** How the app looks: an AppCompatDelegate night mode (follow the phone, light or dark). */
+    var nightMode: Int
+        get() = p.getInt("night_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        set(v) = p.edit().putInt("night_mode", v).apply()
 
     /** Save this router's settings on the phone every week (AutoBackup). */
     fun autoBackup(routerId: String): Boolean = p.getBoolean("auto_backup_$routerId", false)
