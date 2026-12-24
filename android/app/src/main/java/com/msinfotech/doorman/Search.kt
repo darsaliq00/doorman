@@ -58,15 +58,15 @@ object Search {
             Item("Mesh WiFi", wifi, "second router extender repeater range 802.11s add node coverage", popular = true) {
                 it.startActivity(Intent(it, MeshActivity::class.java))
             },
-            Item("Change WiFi name", wifi, "ssid rename network", CHANGE, at = "Change name"),
-            Item("Change WiFi password", wifi, "key wpa security", CHANGE, at = "Change password", popular = true),
-            Item("Share WiFi with QR", wifi, "code guest scan connect", at = "Share with QR"),
-            Item("Hidden WiFi", wifi, "hide ssid invisible", CHANGE, at = "Hidden"),
-            Item("Guest WiFi", wifi, "visitors friends timer isolate", popular = true),
+            Item("Change WiFi name", wifi, "ssid rename network", CHANGE) { it.wifiPage?.find("Change name") },
+            Item("Change WiFi password", wifi, "key wpa security", CHANGE, popular = true) { it.wifiPage?.find("Change password") },
+            Item("Share WiFi with QR", wifi, "code guest scan connect", CHANGE) { it.wifiPage?.find("Share with QR") },
+            Item("Hidden WiFi", wifi, "hide ssid invisible", CHANGE) { it.wifiPage?.find("Hidden") },
+            Item("Guest WiFi", wifi, "visitors friends timer isolate", popular = true) { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "") } },
             Item("Login page for guests", wifi, "captive portal hotspot code welcome voucher") { Portal.open(it) },
             Item("Best channel", wifi, "scan quiet interference neighbours slow", CHANGE) { WifiDoctor.scan(it) },
-            Item("New guest password", wifi, "automatic change rotate weekly monthly", CHANGE),
-            Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", CHANGE, at = "Channel"),
+            Item("New guest password", wifi, "automatic change rotate weekly monthly", CHANGE) { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "New guest password") } },
+            Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", CHANGE) { it.wifiPage?.find("Channel", ofRadio = true) },
             Item("One WiFi name for 2.4 and 5 GHz", wifi, "band steering roaming merge same ssid"),
             Item("Restart WiFi", wifi, "reset radio", CHANGE) { it.restartWifi() },
 
@@ -104,6 +104,10 @@ object Search {
             Item("Home or away alerts", devices, "presence came home left arrived notification phone") { it.openTab(devices, R.id.chipAll) },
             Item("Light or dark", router, "theme mode night day look colours appearance") { a -> a.routerPage?.pickLook() },
             Item("Routers", router, "switch add another") { Routers.pick(it) },
+            Item("Router status", router, "processor cpu memory ram storage disk temperature hot uptime load busy health", popular = true) { a ->
+                a.openTab(router); a.openSub(StatusPage(a))
+            },
+            Item("System log", router, "syslog logread messages errors warnings kernel events", CHANGE) { a -> a.openTab(router); a.openSub(LogPage(a)) },
             Item("Router check", router, "doctor missing support problems fix", part = RouterPage.DIAGNOSTICS),
             Item("Terminal", router, "ssh shell command line root console", CHANGE) { TerminalActivity.open(it) },
             Item("Doorman in the browser", router, "web app computer pc laptop doorman.lan console install") { WebApp.open(it) },

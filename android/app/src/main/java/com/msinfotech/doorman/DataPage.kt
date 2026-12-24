@@ -6,8 +6,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.button.MaterialButtonToggleGroup
 import org.json.JSONObject
 
 /** A screen opened on top of a tab; Back returns to the tab. */
@@ -58,8 +56,10 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         sites(root)
         if (mac == null) devicesList(root)
         else if (d != null && a.role != "viewer") {
-            root.sectionTitle("This device")
-            root.card { devices.actions(d).filter { it.first !in QUICK }.forEach { (title, run) -> row(title) { run() } } }
+            devices.actions(d).filter { it.group.isNotEmpty() }.groupBy { it.group }.forEach { (group, some) ->
+                root.sectionTitle(group)
+                root.card { some.forEach { row(it.title, it.now) { it.run() } } }
+            }
         }
     }
 
@@ -70,7 +70,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         (r.getChildAt(r.childCount - 1) as? TextView)?.setTextColor(a.color(color))
         live = (r.getChildAt(r.childCount - 2) as? LinearLayout)?.getChildAt(1) as? TextView
         note(listOfNotNull(d.mac, vendor, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.speed?.takeIf { it.on }?.let { "Speed limit ${SpeedLimit.text(it)}" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
-        if (a.role != "viewer") buttons(*devices.actions(d).filter { it.first in QUICK }.sortedBy { it.first == "Block" }.toTypedArray())
+        if (a.role != "viewer") buttons(*devices.actions(d).filter { it.group.isEmpty() }.map { it.title to it.run }.toTypedArray())
         if (d.bonusUntil > 0) note("Extra time until ${OutagesPage.hm(d.bonusUntil)}, then the pause returns.")
         if (a.role != "viewer" && d.blocks != null) {
             if (d.bonusUntil > 0) buttons("End extra time" to { Family.bonus(a, mac = d.mac, minutes = 0) }, outlined = true)
@@ -87,11 +87,6 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
                 .apply { setMargins(a.dp(16), 0, a.dp(16), 0) })
             note("Darker means online for more of that hour. A phone on the WiFi counts as online while nobody uses it.")
         }
-    }
-
-    private companion object {
-        /** Buttons at the top; everything else is in the list below. */
-        val QUICK = setOf("Approve", "Block", "Pause internet", "Resume internet")
     }
 
     private fun graphs(root: LinearLayout) {
@@ -195,20 +190,5 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
                     icon = if (d == null) R.drawable.ic_dev_other else devices.iconFor(d, Vendors.of(a, m)), onClick = open)
             }
         }
-    }
-
-    /** Two choices side by side. */
-    private fun LinearLayout.toggle(first: String, second: String, secondOn: Boolean, pick: (Boolean) -> Unit) {
-        val group = MaterialButtonToggleGroup(context).apply { isSingleSelection = true; isSelectionRequired = true }
-        val ids = listOf(first, second).map { label ->
-            val b = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            b.id = View.generateViewId(); b.text = label; b.isAllCaps = false
-            group.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            b.id
-        }
-        group.check(ids[if (secondOn) 1 else 0])
-        group.addOnButtonCheckedListener { _, id, on -> if (on) pick(id == ids[1]) }
-        addView(group, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            .apply { setMargins(context.dp(14), context.dp(10), context.dp(14), context.dp(4)) })
     }
 }

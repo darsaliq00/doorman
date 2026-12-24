@@ -14,6 +14,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -208,6 +209,21 @@ fun LinearLayout.buttons(vararg items: Pair<String, () -> Unit>, outlined: Boole
         })
     }
     addView(bar)
+}
+
+/** Two choices side by side. */
+fun LinearLayout.toggle(first: String, second: String, secondOn: Boolean, pick: (Boolean) -> Unit) {
+    val group = MaterialButtonToggleGroup(context).apply { isSingleSelection = true; isSelectionRequired = true }
+    val ids = listOf(first, second).map { label ->
+        val b = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        b.id = View.generateViewId(); b.text = label; b.isAllCaps = false
+        group.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        b.id
+    }
+    group.check(ids[if (secondOn) 1 else 0])
+    group.addOnButtonCheckedListener { _, id, on -> if (on) pick(id == ids[1]) }
+    addView(group, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        .apply { setMargins(context.dp(14), context.dp(10), context.dp(14), context.dp(4)) })
 }
 
 fun LinearLayout.note(text: String): TextView = TextView(context).apply {

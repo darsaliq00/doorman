@@ -95,8 +95,6 @@ class HomePage(a: MainActivity) : Page(a) {
             buttons("Keep change" to { a.act("Change kept") { a.api.post("confirm") } })
         }
 
-        if (a.role != "viewer") root.card { row("Terminal", "Command line on the router") { TerminalActivity.open(a) } }
-
         // Tiles: the numbers at a glance; tap for details.
         val devs = snap?.devices.orEmpty()
         val waiting = snap?.waiting?.size ?: 0
@@ -120,7 +118,9 @@ class HomePage(a: MainActivity) : Page(a) {
                 if (!i.isNull("temperature")) "router, up ${formatDuration(i.optLong("uptime"))}" else "router uptime"),
             Tile(mem?.let { formatBytes(it.optLong("available")) } ?: "–", "memory free"),
         ))
+        if (a.role != "viewer") root.card { row("Terminal", "Command line on the router") { TerminalActivity.open(a) } }
         Favourites.row(a, root)
+        quickButtons(root)
 
         // The network as a picture, moving with the live traffic; tap for the full map.
         if (devs.isNotEmpty()) {
@@ -164,11 +164,11 @@ class HomePage(a: MainActivity) : Page(a) {
             }
         }
         GameMode.card(a, root, game, GameMode.lastPing)
-        renderQuickActions(root)
+        recent(root)
         Support.card(a, root)
     }
 
-    private fun renderQuickActions(root: LinearLayout) {
+    private fun quickButtons(root: LinearLayout) {
         if (a.role != "viewer") {
             val lightsOn = info?.optBoolean("lights_on", this@HomePage.lightsOn) ?: this@HomePage.lightsOn
             root.buttons(
@@ -182,7 +182,10 @@ class HomePage(a: MainActivity) : Page(a) {
                 outlined = true,
             )
         }
-        // Recent events: the last few; the activity log has the rest.
+    }
+
+    /** Recent events: the last few; the activity log has the rest. */
+    private fun recent(root: LinearLayout) {
         if (events.isNotEmpty()) {
             root.sectionTitle("Recent")
             root.card {

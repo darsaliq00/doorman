@@ -8,12 +8,15 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** Router-wide settings and tools (the TR-069 side): LAN, ports, lights, firmware, backup, diagnostics. */
 class RouterPage(a: MainActivity) : Page(a) {
+    private var status: JSONObject? = null
     private var lan: JSONObject? = null
     private var leds: JSONObject? = null
     private var firmware: JSONObject? = null
@@ -24,9 +27,14 @@ class RouterPage(a: MainActivity) : Page(a) {
 
     /** The menu: short rows, with what's on right now. The settings themselves are in the [Part]s. */
     override suspend fun load() {
-        lan = a.api.get("lan")
-        adguard = optional("adguard") { !it.has("error") || it.has("installed") }
-        bloat = optional("bloat") { true }
+        // At the same time: each answer takes the router a moment.
+        coroutineScope {
+            val st = async { optional("router_status") }        // routers before 4.3.0 don't have it
+            val ag = async { optional("adguard") { !it.has("error") || it.has("installed") } }
+            val bl = async { optional("bloat") { true } }
+            lan = a.api.get("lan")
+            status = st.await(); adguard = ag.await(); bloat = bl.await()
+        }
     }
 
     private suspend fun optional(action: String, ok: (JSONObject) -> Boolean = { !it.has("error") }): JSONObject? =
@@ -40,6 +48,8 @@ class RouterPage(a: MainActivity) : Page(a) {
 
     /** The screen with this name (the search opens them too). */
     fun part(name: String): SubPage? = when (name) {
+        STATUS -> StatusPage(a)
+        LOG -> LogPage(a)
         ADDRESSES -> Part(name, { lan = a.api.get("lan") }, ::addresses)
         PORTS -> Part(name, { lan = a.api.get("lan") }, ::forwards)
         ADBLOCK -> Part(name, {
@@ -71,12 +81,35 @@ class RouterPage(a: MainActivity) : Page(a) {
         errorCard(root)
         val change = a.role != "viewer"; val owner = a.role == "owner"
 
+        val s = status; val on = s?.optJSONObject("features")
+        s?.let { RouterStatus.card(a, root, it) { part(STATUS)?.let { p -> a.openSub(p) } } }
+
+        root.sectionTitle("Internet")
+        root.card {
+            row("Internet connection", s?.optJSONObject("wan")?.let { w ->
+                if (w.optBoolean("up")) "${protocol(w.optString("proto"))} · up ${formatDuration(w.optLong("uptime"))}" else "No connection"
+            } ?: "Cable, PPPoE or WiFi") { Internet.open(a) }
+            row("Backup internet", on?.optJSONObject("failover")?.let { f ->
+                if (!f.optBoolean("on")) "Off"
+                else if (f.optString("active") == "backup") "In use now: the main one is down"
+                else if (f.optBoolean("ready")) "On, ready" else "On, but it doesn't answer"
+            } ?: "Takes over when the main one fails") { Failover.open(a) }
+            row("VPN", on?.optJSONObject("vpn")?.let { v ->
+                val n = v.optInt("devices")
+                when { v.optInt("count") == 0 -> "None"; v.optInt("on") == 0 -> "Off"
+                    n == 0 -> "On, no devices use it"; else -> "$n device${if (n == 1) "" else "s"}" + if (v.optInt("connected") == 0) " · not connected" else "" }
+            } ?: "WireGuard for chosen devices") { Vpn.open(a) }
+            row("Dynamic DNS", on?.optJSONObject("ddns")?.let { d ->
+                if (!d.optBoolean("on")) "Off" else if (!d.isNull("error")) "Problem: tap to see it" else d.optString("host").ifEmpty { "On" }
+            } ?: "A name that leads to your home") { Ddns.open(a) }
+            part(LAG, bloat?.let { b ->
+                (if (b.optBoolean("none")) "Not tested yet" else "Grade ${b.optString("grade")}") +
+                    if (b.optJSONObject("sqm")?.let { it.optBoolean("configured") && it.optBoolean("enabled") } == true) " · SQM on" else " · SQM off"
+            } ?: "Bufferbloat test and SQM")
+        }
+
         root.sectionTitle("Home network")
         root.card {
-            row("Interfaces", "Ports, bridges and VLANs") { Interfaces.open(a) }
-            row("Networks", "Keep IoT, cameras, guests apart") { Networks.open(a) }
-            row("Internet connection", "Cable, PPPoE or WiFi") { Internet.open(a) }
-            row("Backup internet", "Takes over when the main one fails") { Failover.open(a) }
             part(ADDRESSES, lan?.let { l ->
                 val n = l.optJSONArray("fixed")?.length() ?: 0
                 "${l.optString("ipaddr")} · $n fixed"
@@ -84,9 +117,11 @@ class RouterPage(a: MainActivity) : Page(a) {
             part(PORTS, lan?.optJSONArray("forwards")?.objects()?.let { l ->
                 if (l.isEmpty()) "No open ports" else "${l.count { it.optBoolean("enabled") }} of ${l.size} rule${if (l.size == 1) "" else "s"} on"
             } ?: "Open a port to a device at home")
-            row("Dynamic DNS", "A name that leads to your home") { Ddns.open(a) }
-            row("VPN", "WireGuard for chosen devices") { Vpn.open(a) }
-            row("Quick setup", "Internet and WiFi, step by step") { QuickSetup.start(a) }
+            row("Networks", on?.takeIf { !it.isNull("networks") }?.optInt("networks")?.let { n ->
+                if (n <= 1) "One, for everything" else "$n, kept apart"
+            } ?: "Keep IoT, cameras, guests apart") { Networks.open(a) }
+            row("Interfaces", "Ports, bridges and VLANs") { Interfaces.open(a) }
+            part(ADBLOCK, adguard?.let { AdGuard.summary(it) } ?: "Block ads and trackers with AdGuard Home")
         }
 
         root.sectionTitle("Tools")
@@ -96,39 +131,41 @@ class RouterPage(a: MainActivity) : Page(a) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
             }
             part(DIAGNOSTICS, "Ping, speed test, router check")
-            part(FIRMWARE, "OpenWrt updates, save, restore")
-            if (owner) row("People", "Who can use the app here") { Manage.people(a) }
+            if (change) part(LOG, "What the router notes, with a search")
+            row("Schedules", on?.takeIf { !it.isNull("schedules") }?.optInt("schedules")?.let { n -> if (n == 0) "None on" else "$n on" }
+                ?: "Restart, guest WiFi, lag test") { Schedules.open(a) }
+            row("Weekly report", "Data, devices and outages") { Weekly.open(a) }
             row("Activity log", if (change) "Who changed what, with undo" else "Who changed what") { Manage.activity(a) }
         }
 
-        root.sectionTitle("Features")
+        root.sectionTitle("This router")
         root.card {
-            part(ADBLOCK, adguard?.let { AdGuard.summary(it) } ?: "Block ads and trackers with AdGuard Home")
-            part(LAG, bloat?.let { b ->
-                (if (b.optBoolean("none")) "Not tested yet" else "Grade ${b.optString("grade")}") +
-                    if (b.optJSONObject("sqm")?.let { it.optBoolean("configured") && it.optBoolean("enabled") } == true) " · SQM on" else " · SQM off"
-            } ?: "Bufferbloat test and SQM")
-            row("Schedules", "Restart, guest WiFi, lag test") { Schedules.open(a) }
-            row("Weekly report", "Data, devices and outages") { Weekly.open(a) }
+            part(FIRMWARE, "OpenWrt updates, save, restore")
             part(LIGHTS, "Router lights, share a USB drive")
+            if (owner) row("People", on?.takeIf { !it.isNull("people") }?.optInt("people")?.let { n ->
+                if (n == 0) "Only you use the app here" else "You and $n more"
+            } ?: "Who can use the app here") { Manage.people(a) }
+            part(ON_ROUTER, if (owner) "Browser version, package, remove" else "Browser version")
+            row("Quick setup", "Internet and WiFi, step by step") { QuickSetup.start(a) }
         }
 
         root.sectionTitle("This app")
         root.card {
-            part(ALERTS, if (Prefs(a).alertsOn) "On, instant" else "Only when you open the app")
             row(LOOK, look()) { pickLook() }
+            part(ALERTS, if (Prefs(a).alertsOn) "On, instant" else "Only when you open the app")
             row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On, to open Doorman"
                 AppLock.ACTIONS -> "On, before changes"; else -> "Off" }) { AppLock.settings(a) }
             row("App settings", "Router address, token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
             row("Routers", "Switch between routers, or add one") { Routers.pick(a) }
             row("Check for updates", "App and router, from GitHub") { Updater.checkNow(a) }
-            part(ON_ROUTER, if (owner) "Browser version, package, remove" else "Browser version")
             row("Support Doorman", "Free and open source") { Support.pick(a) }
             row("About Doorman", "Version, made by ${AboutActivity.AUTHOR_NAME}") { a.startActivity(Intent(a, AboutActivity::class.java)) }
         }
 
         Support.communityCard(root)
     }
+
+    private fun protocol(p: String) = when (p) { "pppoe" -> "PPPoE"; "dhcp" -> "DHCP"; "static" -> "Fixed address"; else -> p.ifEmpty { "Connected" } }
 
     // --- Light or dark ---
 
@@ -335,6 +372,8 @@ class RouterPage(a: MainActivity) : Page(a) {
     }
 
     companion object {
+        const val STATUS = "Router status"
+        const val LOG = "System log"
         const val ADDRESSES = "DHCP and addresses"
         const val PORTS = "Port forwarding"
         const val ADBLOCK = "Ad blocking"

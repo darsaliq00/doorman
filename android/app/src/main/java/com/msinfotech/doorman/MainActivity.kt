@@ -184,6 +184,8 @@ class MainActivity : AppCompatActivity() {
 
     // --- Where the search goes (Search) ---
 
+    val wifiPage get() = pages[R.id.tab_wifi] as? WifiPage
+
     val routerPage get() = pages[R.id.tab_router] as? RouterPage
 
     val devicesPage get() = pages[R.id.tab_devices] as? DevicesPage
@@ -206,8 +208,18 @@ class MainActivity : AppCompatActivity() {
 
     /** Open a tab (or a [part] of the Router tab) and bring the row, heading or button starting with [text] into view. */
     fun goTo(tab: Int, text: String, part: String = "") {
+        val page = if (part.isEmpty()) null else (pages[tab] as? RouterPage)?.part(part)
+        if (page != null) { openPart(tab, page, text); return }
         openTab(tab)
-        if (part.isNotEmpty()) (pages[tab] as? RouterPage)?.part(part)?.let { openSub(it) }
+        showWhenLoaded = text
+        reveal(text)
+    }
+
+    /** Open a tab and a [page] on top of it, and bring the row starting with [text] into view. */
+    fun openPart(tab: Int, page: SubPage, text: String) {
+        openTab(tab)
+        openSub(page)
+        if (text.isEmpty()) return
         showWhenLoaded = text
         reveal(text)
     }

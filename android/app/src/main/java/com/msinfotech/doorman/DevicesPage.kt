@@ -274,34 +274,38 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<MaterialButton>(R.id.block).setOnClickListener { a.act("Blocked") { a.api.block(d.mac) } }
     }
 
+    /** Something to do with a device: [group] is its heading on the device's page, none for the buttons at the top. */
+    class Action(val group: String, val title: String, val now: String?, val run: () -> Unit)
+
     /** Everything that can be done with a device, for its page. */
-    fun actions(d: Device): List<Pair<String, () -> Unit>> = buildList {
-        if (d.state != "approved") add("Approve" to { a.act("Approved") { a.api.approve(d.mac) } })
-        if (d.state != "blocked") add("Block" to { a.act("Blocked") { a.api.block(d.mac) } })
+    fun actions(d: Device): List<Action> = buildList {
+        fun add(group: String, title: String, now: String? = null, run: () -> Unit) { add(Action(group, title, now, run)) }
+        if (d.state != "approved") add("", "Approve") { a.act("Approved") { a.api.approve(d.mac) } }
+        else if (d.paused) add("", "Resume internet") { a.act("Internet resumed") { a.api.setPaused(d.mac, false) } }
+        else add("", "Pause internet") { a.act("Internet paused") { a.api.setPaused(d.mac, true) } }
+        if (d.state != "blocked") add("", "Block") { a.act("Blocked") { a.api.block(d.mac) } }
+
         if (d.state == "approved") {
-            if (d.paused) add("Resume internet" to { a.act("Internet resumed") { a.api.setPaused(d.mac, false) } })
-            else add("Pause internet" to { a.act("Internet paused") { a.api.setPaused(d.mac, true) } })
-            add((if (d.schedule != null) "Change bedtime schedule" else "Bedtime schedule…") to { schedule(d) })
-            add((if (d.limitMb > 0) "Data limit: ${DataLimit.trimGb(d.limitMb)} GB a month" else "Monthly data limit…") to {
+            add("Limits", "Speed limit", d.speed?.let { SpeedLimit.text(it) } ?: "None") { SpeedLimit.edit(a, d, snap?.offloading == true) }
+            add("Limits", "Daily data limit", if (d.dayMb > 0) "${DataLimit.mbText(d.dayMb)} a day" else "None") { DataLimit.editDaily(a, d) }
+            add("Limits", "Monthly data limit", if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB used" else "None") {
                 DataLimit.edit(a, d, limitUsed[d.mac] ?: usage[d.mac]?.let { it.down + it.up })
-            })
-            add((if (d.dayMb > 0) "Daily limit: ${DataLimit.mbText(d.dayMb)} a day" else "Daily data limit…") to {
-                DataLimit.editDaily(a, d)
-            })
-            add((if (d.speed != null) "Speed limit: ${SpeedLimit.text(d.speed)}" else "Speed limit…") to { SpeedLimit.edit(a, d, snap?.offloading == true) })
-            if (d.presence != null) add((if (d.presence) "Home or away alerts: on" else "Home or away alerts…") to { presence(d) })
-            if (d.blocks != null) {
-                add((if (d.profileName != null) "Profile: ${d.profileName}" else "Family profile…") to { Family.pickProfile(a, d) })
-                add((Family.blockText(d.blocks, null).let { if (it == "Nothing blocked") "Blocked sites…" else "Blocked sites: $it" }) to { Family.editDeviceBlocks(a, d) })
             }
-            add("Internet through: ${d.vpnName ?: "normal"}…" to { Vpn.pickFor(a, d) })
+
+            if (d.blocks != null) add("Family", "Family profile", d.profileName ?: "None") { Family.pickProfile(a, d) }
+            add("Family", "Bedtime schedule", d.schedule?.let { "Off ${it.from}–${it.to}" } ?: "None") { schedule(d) }
+            if (d.blocks != null) add("Family", "Blocked sites", Family.blockText(d.blocks, null)) { Family.editDeviceBlocks(a, d) }
+
+            add("Network", "Internet through", d.vpnName?.let { "VPN: $it" } ?: "The normal connection") { Vpn.pickFor(a, d) }
         }
-        add("Wake up (Wake-on-LAN)" to { a.act("Wake signal sent") { a.api.wake(d.mac) } })
-        if (d.ip.isNotEmpty()) add("Always give it ${d.ip}" to {
+        if (d.ip.isNotEmpty()) add("Network", "Always give it ${d.ip}", "A fixed address, for port forwarding and the like") {
             a.act("Fixed address saved") { a.api.post("fixed_add", JSONObject().put("mac", d.mac).put("ip", d.ip).put("name", d.label)) }
-        })
-        add("Rename" to { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } })
-        add("Forget" to { a.closeSub(); a.act("Forgotten") { a.api.forget(d.mac) } })
+        }
+        add("Network", "Wake up", "Turns on a computer that is asleep (Wake-on-LAN)") { a.act("Wake signal sent") { a.api.wake(d.mac) } }
+
+        if (d.state == "approved" && d.presence != null) add("Device", "Home or away alerts", if (d.presence) "On" else "Off") { presence(d) }
+        add("Device", "Rename", d.label) { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } }
+        add("Device", "Forget", "Takes it off the list; it's new again when it comes back") { a.closeSub(); a.act("Forgotten") { a.api.forget(d.mac) } }
     }
 
     private fun presence(d: Device) {
