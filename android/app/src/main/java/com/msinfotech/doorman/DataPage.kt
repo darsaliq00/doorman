@@ -70,7 +70,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         val r = row(d.label, devices.detailLine(d), trailing = label, icon = devices.iconFor(d, vendor))
         (r.getChildAt(r.childCount - 1) as? TextView)?.setTextColor(a.color(color))
         live = (r.getChildAt(r.childCount - 2) as? LinearLayout)?.getChildAt(1) as? TextView
-        speed = if (!d.online) null else SpeedView(context).apply { large = true; show(d.mac) }.also {
+        speed = if (!d.online) null else SpeedView(context).apply { size = SpeedView.Size.TOP; show(d.mac) }.also {
             addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(a.dp(16), a.dp(2), a.dp(16), a.dp(10)) })
         }

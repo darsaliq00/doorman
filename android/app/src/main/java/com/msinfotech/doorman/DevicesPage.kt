@@ -188,7 +188,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<TextView>(R.id.onlineCount).text = all.count { it.online }.toString()
         v.findViewById<TextView>(R.id.knownCount).text = all.size.toString()
         v.findViewById<TextView>(R.id.waitingCount).text = all.count { it.state == "pending" }.toString()
-        homeSpeed = v.findViewById<SpeedView>(R.id.speed).apply { onBlue = true; large = true; show(null) }
+        homeSpeed = v.findViewById<SpeedView>(R.id.speed).apply { onBlue = true; size = SpeedView.Size.TOP; show(null) }
         v.findViewById<TextView>(R.id.connection).text =
             if (a.api.direct) "Direct connection" else "Private Tailscale link ${Tailnet.address()}"
         val enforce = snap?.enforce ?: false

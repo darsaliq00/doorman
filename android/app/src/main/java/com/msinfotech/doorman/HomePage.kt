@@ -74,7 +74,7 @@ class HomePage(a: MainActivity) : Page(a) {
                 setPadding(a.dp(10), 0, 0, 0)
             })
             addView(line)
-            speed = SpeedView(context).apply { onBlue = true; large = true; show(null) }
+            speed = SpeedView(context).apply { onBlue = true; size = SpeedView.Size.HOME; show(null) }
             addView(speed, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(a.dp(16), a.dp(8), a.dp(16), a.dp(2)) })
             note(listOfNotNull(

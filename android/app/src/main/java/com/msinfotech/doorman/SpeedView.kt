@@ -58,8 +58,13 @@ object SpeedLog {
 class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     var onBlue = false
         set(v) { field = v; invalidate() }
-    /** Bigger, for the top of a page. */
-    var large = false
+    /** In dp, and sp for the texts: the capsule's height, its ends, the triangle, the space after it, the number and its unit. */
+    enum class Size(val tall: Int, val pad: Int, val mark: Int, val space: Int, val number: Float, val unit: Float) {
+        ROW(20, 8, 6, 4, 11f, 9f), TOP(26, 10, 7, 5, 13f, 10.5f), HOME(34, 13, 9, 5, 17f, 12f)
+    }
+
+    /** [Size.ROW] in a list, [Size.TOP] at the top of a page, [Size.HOME] on Home. */
+    var size = Size.ROW
         set(v) { field = v; requestLayout() }
 
     private inner class Half(val tint: Int, val down: Boolean) {
@@ -121,14 +126,14 @@ class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         super.onDetachedFromWindow()
     }
 
-    private val tall get() = (if (large) 34 else 26) * dp
     private val gap get() = 3 * dp
-    private val pad get() = (if (large) 13 else 10) * dp
-    private val mark get() = (if (large) 9 else 7) * dp
+    private val pad get() = size.pad * dp
+    private val mark get() = size.mark * dp
+    private val space get() = size.space * dp
 
     private fun sizes() {
-        bold.textSize = (if (large) 17f else 13f) * sp
-        light.textSize = (if (large) 12f else 10.5f) * sp
+        bold.textSize = size.number * sp
+        light.textSize = size.unit * sp
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
@@ -136,12 +141,12 @@ class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         for (h in halves) {
             val text = bold.measureText(h.number) + light.measureText(h.unit)
             // Room for "88.8 Mbps", so the capsule keeps its size most of the time.
-            h.width = pad * 2 + mark + 5 * dp + 3 * dp + maxOf(text, bold.measureText("88.8") + light.measureText("Mbps"))
+            h.width = pad * 2 + mark + space + 3 * dp + maxOf(text, bold.measureText("88.8") + light.measureText("Mbps"))
         }
         val wanted = download.width + gap + upload.width
         val room = if (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) wanted else MeasureSpec.getSize(widthSpec).toFloat()
         fit = (room / wanted).coerceIn(0.5f, 1f)
-        val height = maxOf(tall, (bold.textSize * 1.2f + 8 * dp)) * fit
+        val height = maxOf(size.tall * dp, bold.textSize * 1.2f + 6 * dp) * fit
         setMeasuredDimension((wanted * fit).roundToInt(), height.roundToInt())
     }
 
@@ -192,7 +197,7 @@ class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         paint.color = tint
         triangle(canvas, paint, pad + mark / 2, height / 2, mark, h.down)
         val base = height / 2 - (bold.ascent() + bold.descent()) / 2
-        val at = pad + mark + 5 * dp
+        val at = pad + mark + space
         bold.color = if (onBlue) Color.WHITE else context.color(R.color.ink)
         light.color = if (onBlue) ColorUtils.setAlphaComponent(Color.WHITE, 215) else context.color(R.color.ink_soft)
         canvas.drawText(h.number, at, base, bold)
