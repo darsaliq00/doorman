@@ -150,7 +150,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
                     d.paused || d.pausedNow -> R.color.offline
                     else -> R.color.online
                 }
-                val item = Item(Kind.DEVICE, d.label, sub, iconFor(d), d.mac.lowercase(), parent, via, c(state))
+                val item = Item(Kind.DEVICE, d.label, d.speed?.takeIf { it.on }?.let { "Max " + SpeedLimit.text(it) } ?: sub, iconFor(d), d.mac.lowercase(), parent, via, c(state))
                 parent.children += item; all += item
             }
             if (sorted.size > keep.size) {

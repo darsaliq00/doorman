@@ -69,7 +69,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         val r = row(d.label, devices.detailLine(d), trailing = label, icon = devices.iconFor(d, vendor))
         (r.getChildAt(r.childCount - 1) as? TextView)?.setTextColor(a.color(color))
         live = (r.getChildAt(r.childCount - 2) as? LinearLayout)?.getChildAt(1) as? TextView
-        note(listOfNotNull(d.mac, vendor, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
+        note(listOfNotNull(d.mac, vendor, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.speed?.takeIf { it.on }?.let { "Speed limit ${SpeedLimit.text(it)}" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
         if (a.role != "viewer") buttons(*devices.actions(d).filter { it.first in QUICK }.sortedBy { it.first == "Block" }.toTypedArray())
         if (d.bonusUntil > 0) note("Extra time until ${OutagesPage.hm(d.bonusUntil)}, then the pause returns.")
         if (a.role != "viewer" && d.blocks != null) {

@@ -224,7 +224,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<TextView>(R.id.mac).text = listOfNotNull(d.mac, vendor,
             if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB this month"
             else usage[d.mac]?.let { "${formatBytes(it.down + it.up)} used" },
-            d.profileName, d.vpnName?.let { "VPN: $it" },
+            d.speed?.takeIf { it.on }?.let { "Max " + SpeedLimit.text(it) }, d.profileName, d.vpnName?.let { "VPN: $it" },
             d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · ")
         v.findViewById<TextView>(R.id.state).apply {
             text = label
@@ -268,6 +268,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             add((if (d.dayMb > 0) "Daily limit: ${DataLimit.mbText(d.dayMb)} a day" else "Daily data limit…") to {
                 DataLimit.editDaily(a, d)
             })
+            add((if (d.speed != null) "Speed limit: ${SpeedLimit.text(d.speed)}" else "Speed limit…") to { SpeedLimit.edit(a, d, snap?.offloading == true) })
             if (d.blocks != null) {
                 add((if (d.profileName != null) "Profile: ${d.profileName}" else "Family profile…") to { Family.pickProfile(a, d) })
                 add((Family.blockText(d.blocks, null).let { if (it == "Nothing blocked") "Blocked sites…" else "Blocked sites: $it" }) to { Family.editDeviceBlocks(a, d) })

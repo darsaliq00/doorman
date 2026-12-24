@@ -89,6 +89,7 @@ object Search {
             Item("Open port check", router, "security risky telnet scan cameras vulnerable", CHANGE) { Ports.open(it) },
             Item("Weekly report", router, "sunday summary data devices outages") { Weekly.open(it) },
             Item("Ping", router, "test site answer latency"),
+            Item("Speed limit for a device", router, "slow throttle bandwidth cap download upload mbps per device") { it.openTab(R.id.tab_devices, R.id.chipAll) },
             Item("Traceroute", router, "path hops"),
             Item("Speed test", router, "bandwidth mbps fast slow", popular = true),
             Item("Lag under load", router, "bufferbloat grade test ping games calls"),

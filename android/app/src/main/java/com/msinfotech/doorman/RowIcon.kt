@@ -26,7 +26,7 @@ enum class RowIcon(val drawable: Int, val color: Int, vararg val titles: String)
     RESTORE(R.drawable.ic_m_restore, R.color.i_orange, "Restore settings", "Restore a saved"),
     PING(R.drawable.ic_m_network_ping, R.color.i_teal, "Ping"),
     TRACE(R.drawable.ic_m_route, R.color.i_violet, "Traceroute"),
-    SPEED(R.drawable.ic_m_speed, R.color.i_orange, "Speed test", "Change SQM speeds", "SQM is installed"),
+    SPEED(R.drawable.ic_m_speed, R.color.i_orange, "Speed test", "Speed limit", "Change SQM speeds", "SQM is installed"),
     PEOPLE(R.drawable.ic_m_group, R.color.i_blue, "People"),
     SCHEDULES(R.drawable.ic_m_event, R.color.i_violet, "Schedules"),
     LOG(R.drawable.ic_m_history, R.color.i_teal, "Activity log"),

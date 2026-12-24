@@ -44,6 +44,7 @@ The devices and numbers shown are examples.
 - **Blocked sites** per device or profile: YouTube, TikTok, Instagram, games or
   any site. A VPN or mobile data gets around it.
 - **Usage hours**: when a device was online, for the last 7 days.
+- **Speed limit** per device: separate download and upload, on or off with a tap.
 - **Live speed** per device and **data used**.
 - **Data per device**: graphs per hour and per day, and the top sites and apps if
   the owner turns that on.
@@ -304,7 +305,7 @@ or the router undoes them.
 | Area | Actions |
 |---|---|
 | Status / events | `info`, `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
-| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`), `enforce`, `wake` |
+| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`, `speed`), `offload_off`, `enforce`, `wake` |
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `weekly`, `ports`, `ports_scan` |

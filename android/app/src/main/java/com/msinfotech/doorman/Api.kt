@@ -9,6 +9,9 @@ import org.json.JSONObject
 import tsbridge.Tsbridge
 import java.net.URLEncoder
 
+/** Internet speed limit in kbit/s; 0 = no limit that way. [on] false: kept, but not used right now. */
+data class SpeedCap(val down: Long, val up: Long, val on: Boolean)
+
 data class Schedule(val from: String, val to: String, val days: String)
 
 data class Device(
@@ -36,11 +39,17 @@ data class Device(
     val bonusUntil: Long = 0,
     /** Its own blocked sites; null when the router's Doorman is older than 4.1.0. */
     val blocks: JSONObject? = null,
+    /** Its speed limit, or null for none. */
+    val speed: SpeedCap? = null,
+    /** The router's Doorman can limit speed (4.3.0 or newer). */
+    val canLimitSpeed: Boolean = false,
 ) {
     val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
 }
 
-data class Snapshot(val enforce: Boolean, val seq: Long, val devices: List<Device>)
+data class Snapshot(val enforce: Boolean, val seq: Long, val devices: List<Device>,
+    /** The router offloads connections, which then skip the speed limits. */
+    val offloading: Boolean = false)
 
 data class Rate(val down: Long, val up: Long)
 
@@ -190,9 +199,11 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 profileName = if (d.isNull("profile_name")) null else d.optString("profile_name"),
                 bonusUntil = d.optLong("bonus_until"),
                 blocks = d.optJSONObject("blocks"),
+                speed = d.optJSONObject("speed")?.let { SpeedCap(it.optLong("down"), it.optLong("up"), it.optBoolean("on", true)) },
+                canLimitSpeed = d.has("speed"),
             )
         }
-        return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices)
+        return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices, o.optBoolean("offloading"))
     }
 
     suspend fun speed(): Map<String, Rate> {
