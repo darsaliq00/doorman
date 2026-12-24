@@ -229,7 +229,7 @@ class Api(private val context: Context, private val routerId: String? = null) {
         return bps.keys().asSequence().associateWith { k ->
             val r = bps.getJSONObject(k)
             Rate(r.optLong("down"), r.optLong("up"))
-        }
+        }.also { SpeedLog.add(router?.id, it) }
     }
 
     suspend fun usage(): Map<String, Rate> {

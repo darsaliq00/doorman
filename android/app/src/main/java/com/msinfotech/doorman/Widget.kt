@@ -92,7 +92,7 @@ class StatusWidget : AppWidgetProvider() {
             if (s != null) {
                 v.setTextViewText(R.id.w_status, if (s.online) "Online" else "Internet down")
                 v.setTextColor(R.id.w_status, context.color(if (s.online) R.color.approved else R.color.blocked))
-                v.setTextViewText(R.id.w_speed, "↓ ${formatBits(s.down)}  ↑ ${formatBits(s.up)}")
+                v.setTextViewText(R.id.w_speed, speedLine(context, s))
                 v.setTextViewText(R.id.w_devices, "${s.devices} devices online · ${s.router}")
                 v.setTextViewText(R.id.w_game, when (s.game) { true -> "🎮 Game ON"; false -> "🎮 Game off"; null -> "🎮 —" })
             }
@@ -103,6 +103,14 @@ class StatusWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.w_game, broadcast(context, GAME))
             val m = AppWidgetManager.getInstance(context)
             m.updateAppWidget(ComponentName(context, StatusWidget::class.java), v)
+        }
+
+        /** The numbers with Doorman's coloured marks for download and upload. */
+        private fun speedLine(context: Context, s: Status) = android.text.SpannableStringBuilder().apply {
+            for ((mark, color, bps) in listOf(Triple("▼ ", R.color.chart_down, s.down), Triple("   ▲ ", R.color.chart_up, s.up))) {
+                append(mark, android.text.style.ForegroundColorSpan(context.color(color)), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                append(formatBits(bps))
+            }
         }
 
         private fun broadcast(context: Context, action: String) = PendingIntent.getBroadcast(context, action.hashCode(),

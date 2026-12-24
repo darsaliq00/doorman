@@ -38,19 +38,17 @@ class HomePage(a: MainActivity) : Page(a) {
 
     override suspend fun tick(): Boolean {
         rates = try { a.api.speed() } catch (e: Exception) { return false }
-        // While game mode is on, ping is measured live (every ~20 s).
-        val down = rates.values.sumOf { it.down }; val upr = rates.values.sumOf { it.up }
-        speedText?.text = "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}"
+        speed?.show(null)
         miniMap?.setRates(rates)
-        // Only the live ping needs a full redraw; speed is updated in place.
+        // While game mode is on, ping is measured live (every ~20 s). Only that needs a full redraw; speed is updated in place.
         if (game?.optBoolean("on") == true && ticks++ % 5 == 0) try { GameMode.pingNow(a); return true } catch (e: Exception) {}
-        return speedText == null
+        return speed == null
     }
 
-    private var speedText: TextView? = null
+    private var speed: SpeedView? = null
 
     override fun render(root: LinearLayout) {
-        speedText = null
+        speed = null
         miniMap = null
         errorCard(root)
         val i = info ?: run { root.card { row("Connecting to your router…", if (a.api.direct) "Over this phone's own network" else "Through the app's own Tailscale connection") }; return }
@@ -76,14 +74,9 @@ class HomePage(a: MainActivity) : Page(a) {
                 setPadding(a.dp(10), 0, 0, 0)
             })
             addView(line)
-            val down = rates.values.sumOf { it.down }; val upr = rates.values.sumOf { it.up }
-            speedText = TextView(context).apply {
-                text = "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}"
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
-                setTextColor(android.graphics.Color.WHITE)
-                setPadding(a.dp(16), a.dp(2), a.dp(16), 0)
-            }
-            addView(speedText)
+            speed = SpeedView(context).apply { onBlue = true; large = true; show(null) }
+            addView(speed, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(a.dp(16), a.dp(8), a.dp(16), a.dp(2)) })
             note(listOfNotNull(
                 if (up) "${wan.optString("proto").uppercase()} ${wan.optString("ip")} · up ${formatDuration(wan.optLong("uptime"))}" else null,
                 i.optString("model").ifEmpty { null },

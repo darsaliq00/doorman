@@ -94,7 +94,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
         color = c(R.color.ink_soft); textAlign = Paint.Align.CENTER
         textSize = 9.5f * resources.displayMetrics.scaledDensity
     }
-    private val busy = Paint(small).apply { color = c(R.color.ink) }
+    private val busy = Paint(small).apply { color = c(R.color.ink); textAlign = Paint.Align.LEFT }
     private val textPaint = android.text.TextPaint(text)
     private val dash = DashPathEffect(floatArrayOf(6 * dp, 5 * dp), 0f)
     private val shortDash = DashPathEffect(floatArrayOf(2 * dp, 4 * dp), 0f)
@@ -348,16 +348,26 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
         }
         val label = TextUtils.ellipsize(it.label, textPaint, 104 * dp, TextUtils.TruncateAt.END).toString()
         canvas.drawText(label, it.x, it.y + r + 14 * dp, text)
-        val speed = if (showSpeeds && it.kind == Kind.DEVICE) speedText(it) else null
-        if (speed != null) canvas.drawText(speed, it.x, it.y + r + 27 * dp, busy)
+        if (showSpeeds && it.kind == Kind.DEVICE && (it.down >= BUSY || it.up >= BUSY)) drawSpeed(canvas, it, it.y + r + 27 * dp)
         else if (interactive && it.sub.isNotEmpty()) canvas.drawText(it.sub, it.x, it.y + r + 27 * dp, small)
     }
 
-    /** "↓2.6 ↑0.1 Mbps", short enough for the space between two devices; null while it's quiet. */
-    private fun speedText(it: Item): String? {
+    /** Download and upload with their marks, short enough for the space between two devices: "2.6  0.1 Mbps". */
+    private fun drawSpeed(canvas: Canvas, it: Item, y: Float) {
         fun mbps(bps: Long) = if (bps >= 10_000_000) "${(bps + 500_000) / 1_000_000}" else "%.1f".format(bps / 1_000_000.0)
-        val parts = listOfNotNull(if (it.down >= BUSY) "↓" + mbps(it.down) else null, if (it.up >= BUSY) "↑" + mbps(it.up) else null)
-        return if (parts.isEmpty()) null else parts.joinToString(" ") + " Mbps"
+        val parts = listOf(true to it.down, false to it.up).filter { (_, bps) -> bps >= BUSY }.map { (down, bps) -> down to mbps(bps) }
+        val mark = 6.5f * dp; val gap = 2.5f * dp; val between = 5 * dp; val unit = " Mbps"
+        val wide = parts.sumOf { (_, t) -> (mark + gap + busy.measureText(t)).toDouble() }.toFloat() + between * (parts.size - 1) + busy.measureText(unit)
+        var x = it.x - wide / 2
+        parts.forEachIndexed { i, (down, t) ->
+            if (i > 0) x += between
+            dot.color = c(if (down) R.color.chart_down else R.color.chart_up)
+            SpeedView.triangle(canvas, dot, x + mark / 2, y + (busy.ascent() + busy.descent()) / 2, mark, down)
+            x += mark + gap
+            canvas.drawText(t, x, y, busy)
+            x += busy.measureText(t)
+        }
+        canvas.drawText(unit, x, y, busy)
     }
 
     private companion object { const val BUSY = 50_000L }      // bit/s: shows as 0.1 Mbps

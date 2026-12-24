@@ -38,8 +38,9 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     // Views showing live speed, updated in place on each tick. Re-drawing the
     // whole list every few seconds lost the scroll position and open menus.
-    private val liveDetail = mutableMapOf<String, Pair<TextView, Device>>()
-    private var liveHeader: TextView? = null
+    private class Live(val detail: TextView, val speed: SpeedView, val device: Device)
+    private val live = mutableListOf<Live>()
+    private var homeSpeed: SpeedView? = null
 
     private var ticks = 0
 
@@ -57,14 +58,17 @@ class DevicesPage(a: MainActivity) : Page(a) {
             if (fresh != null && shape(fresh) != shape(snap)) { snap = fresh; return true }
             if (fresh != null) snap = fresh
         }
-        liveHeader?.text = headerLine()
-        for ((tv, d) in liveDetail.values) tv.text = detailLine(snap?.devices?.firstOrNull { it.mac == d.mac } ?: d)
+        homeSpeed?.show(null)
+        live.forEach { showLive(it) }
         return false
     }
 
-    private fun headerLine(): String {
-        val down = rates.values.sumOf { it.down }; val up = rates.values.sumOf { it.up }
-        return "Now ↓ ${formatBits(down)} ↑ ${formatBits(up)} · " + if (a.api.direct) "direct connection" else "private Tailscale link ${Tailnet.address()}"
+    private fun showLive(l: Live) {
+        val d = find(l.device.mac) ?: l.device
+        l.detail.text = detailLine(d)
+        // Only while it's in use, and for a minute after, so rows don't jump all the time.
+        l.speed.visibility = if (SpeedLog.busy(d.mac)) View.VISIBLE else View.GONE
+        l.speed.show(d.mac)
     }
 
     /** The devices from the last load. */
@@ -77,8 +81,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         return listOfNotNull(
             d.ip.ifEmpty { null }?.let { if (d.online) it else "last $it" },
             when {
-                r != null && (r.down > 2000 || r.up > 2000) -> "↓ ${formatBits(r.down)} ↑ ${formatBits(r.up)}"
-                d.online -> null     // the pulsing dot says it
+                d.online || (r != null && (r.down > 2000 || r.up > 2000)) -> null     // the pulsing dot and its speed say it
                 d.lastSeen > 0 -> "Seen " + DateUtils.getRelativeTimeSpanString(d.lastSeen * 1000)
                 else -> "Offline"
             },
@@ -87,7 +90,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     override fun render(root: LinearLayout) {
         errorCard(root)
-        liveDetail.clear()
+        live.clear()
         val inf = LayoutInflater.from(a)
         val all = snap?.devices.orEmpty()
         root.addView(inf.inflate(R.layout.item_header, root, false).also { bindHeader(it, all) })
@@ -185,7 +188,9 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<TextView>(R.id.onlineCount).text = all.count { it.online }.toString()
         v.findViewById<TextView>(R.id.knownCount).text = all.size.toString()
         v.findViewById<TextView>(R.id.waitingCount).text = all.count { it.state == "pending" }.toString()
-        liveHeader = v.findViewById<TextView>(R.id.connection).also { it.text = headerLine() }
+        homeSpeed = v.findViewById<SpeedView>(R.id.speed).apply { onBlue = true; large = true; show(null) }
+        v.findViewById<TextView>(R.id.connection).text =
+            if (a.api.direct) "Direct connection" else "Private Tailscale link ${Tailnet.address()}"
         val enforce = snap?.enforce ?: false
         // Without protection nothing waits: these are only new.
         v.findViewById<TextView>(R.id.waitingLabel).text = if (enforce || snap == null) "waiting" else "new"
@@ -239,7 +244,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         val (fg, bg, label) = stateOf(d)
         val vendor = Vendors.of(a, d.mac)
         v.findViewById<TextView>(R.id.name).text = d.label
-        v.findViewById<TextView>(R.id.detail).also { it.text = detailLine(d); liveDetail[d.mac] = it to d }
+        live += Live(v.findViewById(R.id.detail), v.findViewById(R.id.speed), d).also { showLive(it) }
         v.findViewById<TextView>(R.id.mac).text = listOfNotNull(d.mac, vendor,
             if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB this month"
             else usage[d.mac]?.let { "${formatBytes(it.down + it.up)} used" },

@@ -48,7 +48,8 @@ The devices and numbers shown are examples.
   separate download and upload, always, for an hour or three, or at set times.
 - **Home or away alerts** for the devices you choose: when they join your
   network, and about 10 minutes after they left. Off until you turn it on.
-- **Live speed** per device and **data used**.
+- **Live speed** per device, with its last minute as a wave behind the number, and
+  **data used**.
 - **Data per device**: graphs per hour and per day, and the top sites and apps if
   the owner turns that on.
 - **VPN per device**: send chosen devices' internet through a WireGuard VPN

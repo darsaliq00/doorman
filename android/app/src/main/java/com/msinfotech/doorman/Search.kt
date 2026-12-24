@@ -42,6 +42,7 @@ object Search {
         val home = R.id.tab_home; val devices = R.id.tab_devices; val wifi = R.id.tab_wifi; val router = R.id.tab_router
         listOf(
             Item("Connection health", home, "ping latency packet loss drops graph isp", at = "Connection"),
+            Item("Network map", home, "topology live speed devices routers mesh cable") { it.openSub(NetMapPage(it)) },
             Item("Outages", home, "internet down log power cut history provider isp downtime", popular = true) { it.openSub(OutagesPage(it)) },
             Item("Report for ISP", home, "packet loss complaint provider"),
             Item("Game mode", home, "gaming lag ping console priority"),

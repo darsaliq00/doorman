@@ -24,6 +24,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
     private var daily = false
     private var week = false
     private var live: TextView? = null
+    private var speed: SpeedView? = null
 
     private val device get() = mac?.let { devices.find(it) }
     override val title get() = if (mac == null) "Data use" else device?.label ?: "Device"
@@ -40,7 +41,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         if (mac == null) return false
         val before = device?.let { devices.stateOf(it) }
         devices.tick()
-        device?.let { live?.text = devices.detailLine(it) }
+        device?.let { live?.text = devices.detailLine(it); speed?.show(it.mac) }
         return device?.let { devices.stateOf(it) } != before
     }
 
@@ -69,6 +70,10 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         val r = row(d.label, devices.detailLine(d), trailing = label, icon = devices.iconFor(d, vendor))
         (r.getChildAt(r.childCount - 1) as? TextView)?.setTextColor(a.color(color))
         live = (r.getChildAt(r.childCount - 2) as? LinearLayout)?.getChildAt(1) as? TextView
+        speed = if (!d.online) null else SpeedView(context).apply { large = true; show(d.mac) }.also {
+            addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(a.dp(16), a.dp(2), a.dp(16), a.dp(10)) })
+        }
         note(listOfNotNull(d.mac, vendor, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.speed?.takeIf { it.on }?.let { "Speed limit ${SpeedLimit.text(it)}" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
         if (a.role != "viewer") buttons(*devices.actions(d).filter { it.group.isEmpty() }.map { it.title to it.run }.toTypedArray())
         if (d.bonusUntil > 0) note("Extra time until ${OutagesPage.hm(d.bonusUntil)}, then the pause returns.")
