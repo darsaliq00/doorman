@@ -19,8 +19,9 @@ object Support {
         val c = root.context
         root.sectionTitle("Community")
         root.card {
-            row("Join the community", "Questions, ideas and news about Doorman")
-            buttons("Telegram" to { open(c, TELEGRAM_URL) }, "Discord" to { open(c, DISCORD_URL) })
+            row("Join the community", "Help, ideas and news about Doorman, on Discord. There is a Telegram group too")
+            buttons("Join the Discord" to { open(c, DISCORD_URL) })
+            buttons("Telegram group" to { open(c, TELEGRAM_URL) }, outlined = true)
         }
     }
 
@@ -28,7 +29,7 @@ object Support {
     fun community(c: Context) {
         MaterialAlertDialogBuilder(c)
             .setTitle("Community")
-            .setTiles(arrayOf("Telegram\nGroup chat", "Discord\nServer")) { _, i -> open(c, if (i == 0) TELEGRAM_URL else DISCORD_URL) }
+            .setTiles(arrayOf("Discord\nThe main place: help, ideas and news", "Telegram\nGroup chat")) { _, i -> open(c, if (i == 0) DISCORD_URL else TELEGRAM_URL) }
             .setNegativeButton("Cancel", null)
             .show()
     }
