@@ -52,7 +52,8 @@ object SpeedLog {
 
 /**
  * Live speed the Doorman way: a capsule in two halves, download and upload,
- * each with its last minute as a soft wave behind the number. In the colours
+ * next to each other or in a list on top of each other, each with its last
+ * minute as a soft wave behind the number. In the colours
  * of the data graphs, or white on the blue cards ([onBlue]).
  */
 class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
@@ -63,7 +64,7 @@ class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         ROW(20, 8, 6, 4, 11f, 9f), TOP(26, 10, 7, 5, 13f, 10.5f), HOME(34, 13, 9, 5, 17f, 12f)
     }
 
-    /** [Size.ROW] in a list, [Size.TOP] at the top of a page, [Size.HOME] on Home. */
+    /** [Size.ROW] in a list, with download over upload, [Size.TOP] at the top of a page, [Size.HOME] on Home. */
     var size = Size.ROW
         set(v) { field = v; requestLayout() }
 
@@ -126,6 +127,7 @@ class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         super.onDetachedFromWindow()
     }
 
+    private val stacked get() = size == Size.ROW
     private val gap get() = 3 * dp
     private val pad get() = size.pad * dp
     private val mark get() = size.mark * dp
@@ -143,25 +145,22 @@ class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             // Room for "88.8 Mbps", so the capsule keeps its size most of the time.
             h.width = pad * 2 + mark + space + 3 * dp + maxOf(text, bold.measureText("88.8") + light.measureText("Mbps"))
         }
-        val wanted = download.width + gap + upload.width
+        if (stacked) halves.maxOf { it.width }.let { w -> halves.forEach { it.width = w } }
+        val wanted = if (stacked) download.width else download.width + gap + upload.width
         val room = if (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) wanted else MeasureSpec.getSize(widthSpec).toFloat()
         fit = (room / wanted).coerceIn(0.5f, 1f)
-        val height = maxOf(size.tall * dp, bold.textSize * 1.2f + 6 * dp) * fit
-        setMeasuredDimension((wanted * fit).roundToInt(), height.roundToInt())
+        val half = maxOf(size.tall * dp, bold.textSize * 1.2f + 6 * dp)
+        setMeasuredDimension((wanted * fit).roundToInt(), ((if (stacked) half * 2 + gap else half) * fit).roundToInt())
     }
 
     override fun onDraw(canvas: Canvas) {
         sizes()
         canvas.save()
         canvas.scale(fit, fit)
-        val height = this.height / fit
-        var x = 0f
+        val height = if (stacked) (this.height / fit - gap) / 2 else this.height / fit
         for (h in halves) {
-            canvas.save()
-            canvas.translate(x, 0f)
             draw(canvas, h, height)
-            canvas.restore()
-            x += h.width + gap
+            if (stacked) canvas.translate(0f, height + gap) else canvas.translate(h.width + gap, 0f)
         }
         canvas.restore()
     }
@@ -171,8 +170,12 @@ class SpeedView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         // Round outside, almost straight where the halves meet.
         val r = height / 2; val s = 5 * dp
         shape.rewind()
-        shape.addRoundRect(0f, 0f, h.width, height,
-            if (h.down) floatArrayOf(r, r, s, s, s, s, r, r) else floatArrayOf(s, s, r, r, r, r, s, s), Path.Direction.CW)
+        shape.addRoundRect(0f, 0f, h.width, height, when {
+            stacked && h.down -> floatArrayOf(r, r, r, r, s, s, s, s)
+            stacked -> floatArrayOf(s, s, s, s, r, r, r, r)
+            h.down -> floatArrayOf(r, r, s, s, s, s, r, r)
+            else -> floatArrayOf(s, s, r, r, r, r, s, s)
+        }, Path.Direction.CW)
         paint.color = ColorUtils.setAlphaComponent(tint, if (onBlue) 38 else 30)
         canvas.drawPath(shape, paint)
 
