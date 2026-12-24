@@ -103,7 +103,7 @@ object Search {
             Item("Background alerts", router, "notifications battery instant") { it.backgroundAlerts() },
             Item("Alerts", router, "notifications sound mute") { Manage.alerts(it) },
             Item("Home or away alerts", devices, "presence came home left arrived notification phone") { it.openTab(devices, R.id.chipAll) },
-            Item("Light or dark", router, "theme mode night day look colours appearance") { a -> a.routerPage?.pickLook() },
+            Item("Theme", router, "light dark mode night day pitch black amoled oled system colours colors look appearance style") { a -> a.openTab(router); a.openSub(LookPage(a)) },
             Item("Routers", router, "switch add another") { Routers.pick(it) },
             Item("Router status", router, "processor cpu memory ram storage disk temperature hot uptime load busy health", popular = true) { a ->
                 a.openTab(router); a.openSub(StatusPage(a))
@@ -177,6 +177,7 @@ object Search {
 
     fun open(a: MainActivity) {
         val dlg = Dialog(a, R.style.Theme_DeviceGuard)
+        Look.apply(dlg.context)
         val results = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(12), 0, a.dp(12), a.dp(24))
@@ -248,8 +249,7 @@ object Search {
             addView(NestedScrollView(a).apply { addView(results) }, LinearLayout.LayoutParams(match, 0, 1f))
         })
         dlg.window?.let { w ->
-            val night = a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
-            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars = !night
+            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars = !Look.dark(a)
         }
         dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         // Gone when the app goes to the background, so the app lock covers everything.

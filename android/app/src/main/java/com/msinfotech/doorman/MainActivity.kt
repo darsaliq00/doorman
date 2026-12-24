@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
         toolbar = findViewById(R.id.toolbar)
         onBackPressedDispatcher.addCallback(this, subBack)
         pages = makePages()
+        shownRouter = Prefs(this).current?.id
         val nav = findViewById<BottomNavigationView>(R.id.nav)
         makeShortcuts()
         nav.setOnItemSelectedListener { show(it.itemId); true }
@@ -301,6 +302,13 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("tab", currentTab)
+        outState.putBoolean("look", current is LookPage)
+    }
+
+    /** Picking a look draws the app again: stay on that page. Only here, as the bar with the tabs picks its tab again first. */
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        if (savedInstanceState.getBoolean("look")) openSub(LookPage(this))
     }
 
     fun refresh() {

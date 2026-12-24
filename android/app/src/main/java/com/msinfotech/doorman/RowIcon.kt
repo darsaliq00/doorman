@@ -10,7 +10,7 @@ enum class RowIcon(val drawable: Int, val color: Int, vararg val titles: String)
     FAMILY(R.drawable.ic_m_group, R.color.i_orange, "Family", "Edit profile"),
     DEVICES(R.drawable.ic_m_devices, R.color.i_blue, "Devices"),
     PRESENCE(R.drawable.ic_m_notifications_active, R.color.i_teal, "Home or away"),
-    LOOK(R.drawable.ic_m_bedtime, R.color.i_violet, "Light or dark"),
+    LOOK(R.drawable.ic_m_bedtime, R.color.i_violet, "Theme"),
     ADBLOCK(R.drawable.ic_m_block, R.color.i_green, "Ad blocking"),
     FORWARD(R.drawable.ic_m_swap_horiz, R.color.i_blue, "Port forwarding"),
     LAG(R.drawable.ic_m_timer, R.color.i_orange, "Lag under load"),

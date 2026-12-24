@@ -70,6 +70,8 @@ The devices and numbers shown are examples.
 **Router**
 - **Router status**: "all good" or what needs a look (storage, memory, heat, load,
   internet), how full everything is, and which programs keep the router busy.
+- **Theme**: light, dark, pitch black for AMOLED screens, or like the phone, in
+  six colours.
 - **System log** in the app, with a search and only the problems if you want.
   Not shown to viewers.
 - **Connection health**: every minute the router checks for packet loss to

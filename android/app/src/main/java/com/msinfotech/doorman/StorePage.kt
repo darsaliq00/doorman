@@ -326,7 +326,7 @@ class StorePage(a: MainActivity) : Page(a) {
                 val card = MaterialCardView(a).apply {
                     radius = a.dp(16).toFloat()
                     cardElevation = 0f
-                    setCardBackgroundColor(a.attrColor(com.google.android.material.R.attr.colorSurfaceContainer))
+                    setCardBackgroundColor(a.color(R.color.tile))
                     layoutParams = LinearLayout.LayoutParams(0, a.dp(76), 1f).apply { setMargins(a.dp(4), a.dp(4), a.dp(4), a.dp(4)) }
                     setOnClickListener { go(Mode.CATEGORY, cat = c.optString("id")) }
                 }

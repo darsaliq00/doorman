@@ -43,7 +43,7 @@ fun LinearLayout.tiles(tiles: List<Tile>, cols: Int = 3) {
         rowTiles.forEach { t ->
             val card = MaterialCardView(c).apply {
                 radius = c.dp(20).toFloat(); strokeWidth = 0; cardElevation = 0f
-                setCardBackgroundColor(c.attrColor(com.google.android.material.R.attr.colorSurfaceContainer))
+                setCardBackgroundColor(c.color(R.color.tile))
                 isClickable = t.onClick != null
                 t.onClick?.let { f -> setOnClickListener { f() } }
             }

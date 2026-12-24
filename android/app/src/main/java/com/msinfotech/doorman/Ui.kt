@@ -304,7 +304,8 @@ fun Context.info(title: String, message: String) {
     MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
 }
 
-fun Context.color(id: Int) = ContextCompat.getColor(this, id)
+/** A colour of the app, as the look picked in Theme has it. */
+fun Context.color(id: Int): Int = Look.attr(id)?.let { MaterialColors.getColorOrNull(this, it) } ?: ContextCompat.getColor(this, id)
 
 
 fun View.gone() { visibility = View.GONE }

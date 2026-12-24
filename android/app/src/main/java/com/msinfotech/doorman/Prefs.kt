@@ -108,7 +108,8 @@ class Prefs(context: Context) {
 
     /** The settings on Home's own row (Favourites), by their name in the search, in order. */
     var favourites: List<String>
-        get() = (p.getString("favourites", "") ?: "").split('\n').filter { it.isNotEmpty() }
+        // "Light or dark" is what Theme was called before 4.3.0.
+        get() = (p.getString("favourites", "") ?: "").split('\n').filter { it.isNotEmpty() }.map { if (it == "Light or dark") "Theme" else it }
         set(v) = p.edit().putString("favourites", v.joinToString("\n")).apply()
 
     /** Text size in the terminal, set by pinching. */
@@ -173,6 +174,16 @@ class Prefs(context: Context) {
     var nightMode: Int
         get() = p.getInt("night_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         set(v) = p.edit().putInt("night_mode", v).apply()
+
+    /** True black instead of dark blue-grey whenever the app is dark. */
+    var pitchBlack: Boolean
+        get() = p.getBoolean("pitch_black", false)
+        set(v) = p.edit().putBoolean("pitch_black", v).apply()
+
+    /** The app's colour: the name of one of Look.styles. */
+    var lookStyle: String
+        get() = p.getString("look_style", null) ?: "blue"
+        set(v) = p.edit().putString("look_style", v).apply()
 
     /** Save this router's settings on the phone every week (AutoBackup). */
     fun autoBackup(routerId: String): Boolean = p.getBoolean("auto_backup_$routerId", false)

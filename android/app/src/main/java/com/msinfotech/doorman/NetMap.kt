@@ -80,7 +80,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
         set(v) { field = v; invalidate() }
 
     private val dp = resources.displayMetrics.density
-    private fun c(id: Int) = ContextCompat.getColor(context, id)
+    private fun c(id: Int) = context.color(id)
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c(R.color.tile) }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dp }

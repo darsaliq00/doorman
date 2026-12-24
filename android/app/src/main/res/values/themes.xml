@@ -1,38 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.DeviceGuard" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/brand</item>
-        <item name="colorPrimaryContainer">@color/brand_container</item>
-        <item name="colorOnPrimaryContainer">@color/brand_on_container</item>
-        <item name="colorOnPrimary">@color/on_brand</item>
-        <item name="colorSecondary">@color/brand</item>
-        <item name="colorSecondaryContainer">@color/soft</item>
-        <item name="colorOnSecondaryContainer">@color/on_soft</item>
+        <item name="dmPage">@color/page</item>
+        <item name="dmTile">@color/tile</item>
+        <item name="dmDialog">@color/dialog</item>
+        <item name="dmLine">@color/line</item>
+        <item name="dmBrand">@color/brand</item>
+        <item name="dmBrandContainer">@color/brand_container</item>
+        <item name="dmBrandOnContainer">@color/brand_on_container</item>
+        <item name="dmOnBrand">@color/on_brand</item>
+        <item name="dmSoft">@color/soft</item>
+        <item name="dmOnSoft">@color/on_soft</item>
+        <item name="dmHeroFrom">@color/hero_from</item>
+        <item name="dmHeroTo">@color/hero_to</item>
+        <item name="dmBar">@color/tile</item>
+
+        <item name="colorPrimary">?attr/dmBrand</item>
+        <item name="colorPrimaryContainer">?attr/dmBrandContainer</item>
+        <item name="colorOnPrimaryContainer">?attr/dmBrandOnContainer</item>
+        <item name="colorOnPrimary">?attr/dmOnBrand</item>
+        <item name="colorSecondary">?attr/dmBrand</item>
+        <item name="colorSecondaryContainer">?attr/dmSoft</item>
+        <item name="colorOnSecondaryContainer">?attr/dmOnSoft</item>
         <item name="colorTertiary">@color/i_teal</item>
-        <item name="colorTertiaryContainer">@color/soft</item>
-        <item name="colorOnTertiaryContainer">@color/on_soft</item>
-        <item name="android:colorBackground">@color/page</item>
+        <item name="colorTertiaryContainer">?attr/dmSoft</item>
+        <item name="colorOnTertiaryContainer">?attr/dmOnSoft</item>
+        <item name="android:colorBackground">?attr/dmPage</item>
         <item name="colorOnBackground">@color/ink</item>
-        <item name="colorSurface">@color/page</item>
+        <item name="colorSurface">?attr/dmPage</item>
         <item name="colorOnSurface">@color/ink</item>
         <item name="colorOnSurfaceVariant">@color/ink_soft</item>
         <item name="colorOutline">@color/ink_soft</item>
-        <item name="colorOutlineVariant">@color/line</item>
-        <item name="colorSurfaceContainerLowest">@color/tile</item>
-        <item name="colorSurfaceContainerLow">@color/tile</item>
-        <item name="colorSurfaceContainer">@color/tile</item>
-        <item name="colorSurfaceContainerHigh">@color/dialog</item>
-        <item name="colorSurfaceContainerHighest">@color/tile</item>
+        <item name="colorOutlineVariant">?attr/dmLine</item>
+        <item name="colorSurfaceContainerLowest">?attr/dmTile</item>
+        <item name="colorSurfaceContainerLow">?attr/dmTile</item>
+        <item name="colorSurfaceContainer">?attr/dmDialog</item>
+        <item name="colorSurfaceContainerHigh">?attr/dmDialog</item>
+        <item name="colorSurfaceContainerHighest">?attr/dmTile</item>
         <item name="materialCardViewStyle">@style/Widget.DeviceGuard.Card</item>
     </style>
 
     <style name="Widget.DeviceGuard.Card" parent="Widget.Material3.CardView.Filled">
         <item name="cardCornerRadius">20dp</item>
-        <item name="cardBackgroundColor">@color/tile</item>
+        <item name="cardBackgroundColor">?attr/dmTile</item>
     </style>
 
     <style name="TextAppearance.DeviceGuard.Mono" parent="TextAppearance.Material3.BodySmall">
         <item name="android:fontFamily">monospace</item>
         <item name="android:textSize">11sp</item>
+    </style>
+
+    <!-- Looks, laid over the theme by Look.kt. Pitch black only changes something in the dark (values-night). -->
+    <style name="Look" />
+    <style name="Look.Black" />
+    <style name="Look.Teal">
+        <item name="dmBrand">@color/teal_brand</item>
+        <item name="dmBrandContainer">@color/teal_brand_container</item>
+        <item name="dmBrandOnContainer">@color/teal_brand_on_container</item>
+        <item name="dmOnBrand">@color/teal_on_brand</item>
+        <item name="dmSoft">@color/teal_soft</item>
+        <item name="dmOnSoft">@color/teal_on_soft</item>
+        <item name="dmHeroFrom">@color/teal_hero_from</item>
+        <item name="dmHeroTo">@color/teal_hero_to</item>
+    </style>
+    <style name="Look.Green">
+        <item name="dmBrand">@color/green_brand</item>
+        <item name="dmBrandContainer">@color/green_brand_container</item>
+        <item name="dmBrandOnContainer">@color/green_brand_on_container</item>
+        <item name="dmOnBrand">@color/green_on_brand</item>
+        <item name="dmSoft">@color/green_soft</item>
+        <item name="dmOnSoft">@color/green_on_soft</item>
+        <item name="dmHeroFrom">@color/green_hero_from</item>
+        <item name="dmHeroTo">@color/green_hero_to</item>
+    </style>
+    <style name="Look.Violet">
+        <item name="dmBrand">@color/violet_brand</item>
+        <item name="dmBrandContainer">@color/violet_brand_container</item>
+        <item name="dmBrandOnContainer">@color/violet_brand_on_container</item>
+        <item name="dmOnBrand">@color/violet_on_brand</item>
+        <item name="dmSoft">@color/violet_soft</item>
+        <item name="dmOnSoft">@color/violet_on_soft</item>
+        <item name="dmHeroFrom">@color/violet_hero_from</item>
+        <item name="dmHeroTo">@color/violet_hero_to</item>
+    </style>
+    <style name="Look.Rose">
+        <item name="dmBrand">@color/rose_brand</item>
+        <item name="dmBrandContainer">@color/rose_brand_container</item>
+        <item name="dmBrandOnContainer">@color/rose_brand_on_container</item>
+        <item name="dmOnBrand">@color/rose_on_brand</item>
+        <item name="dmSoft">@color/rose_soft</item>
+        <item name="dmOnSoft">@color/rose_on_soft</item>
+        <item name="dmHeroFrom">@color/rose_hero_from</item>
+        <item name="dmHeroTo">@color/rose_hero_to</item>
+    </style>
+    <style name="Look.Graphite">
+        <item name="dmBrand">@color/graphite_brand</item>
+        <item name="dmBrandContainer">@color/graphite_brand_container</item>
+        <item name="dmBrandOnContainer">@color/graphite_brand_on_container</item>
+        <item name="dmOnBrand">@color/graphite_on_brand</item>
+        <item name="dmSoft">@color/graphite_soft</item>
+        <item name="dmOnSoft">@color/graphite_on_soft</item>
+        <item name="dmHeroFrom">@color/graphite_hero_from</item>
+        <item name="dmHeroTo">@color/graphite_hero_to</item>
     </style>
 </resources>

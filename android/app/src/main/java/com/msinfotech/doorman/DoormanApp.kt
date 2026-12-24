@@ -2,7 +2,6 @@ package com.msinfotech.doorman
 
 import android.app.Activity
 import android.app.Application
-import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -38,11 +37,11 @@ class DoormanApp : Application() {
                 if (started == 0) handler.postDelayed(idleStop, IDLE_MS)
             }
 
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            // Comes from the screen's own super.onCreate, so before it has any content.
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Look.apply(activity)
             override fun onActivityResumed(activity: Activity) {
                 // Dark clock and icons in the status bar on a light screen, and the other way round.
-                val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-                WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars = !night
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars = !Look.dark(activity)
                 AppLock.resumed(activity)
             }
             override fun onActivityPaused(activity: Activity) { AppLock.paused(activity) }

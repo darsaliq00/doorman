@@ -5,7 +5,6 @@ import android.util.Base64
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.async
@@ -49,6 +48,7 @@ class RouterPage(a: MainActivity) : Page(a) {
     /** The screen with this name (the search opens them too). */
     fun part(name: String): SubPage? = when (name) {
         STATUS -> StatusPage(a)
+        LOOK -> LookPage(a)
         LOG -> LogPage(a)
         ADDRESSES -> Part(name, { lan = a.api.get("lan") }, ::addresses)
         PORTS -> Part(name, { lan = a.api.get("lan") }, ::forwards)
@@ -151,7 +151,7 @@ class RouterPage(a: MainActivity) : Page(a) {
 
         root.sectionTitle("This app")
         root.card {
-            row(LOOK, look()) { pickLook() }
+            part(LOOK, Look.text(a))
             part(ALERTS, if (Prefs(a).alertsOn) "On, instant" else "Only when you open the app")
             row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On, to open Doorman"
                 AppLock.ACTIONS -> "On, before changes"; else -> "Off" }) { AppLock.settings(a) }
@@ -166,23 +166,6 @@ class RouterPage(a: MainActivity) : Page(a) {
     }
 
     private fun protocol(p: String) = when (p) { "pppoe" -> "PPPoE"; "dhcp" -> "DHCP"; "static" -> "Fixed address"; else -> p.ifEmpty { "Connected" } }
-
-    // --- Light or dark ---
-
-    private val looks = listOf(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM to "Like the phone",
-        AppCompatDelegate.MODE_NIGHT_NO to "Light", AppCompatDelegate.MODE_NIGHT_YES to "Dark")
-
-    private fun look() = looks.firstOrNull { it.first == Prefs(a).nightMode }?.second ?: looks[0].second
-
-    fun pickLook() {
-        MaterialAlertDialogBuilder(a).setTitle(LOOK)
-            .setSingleChoiceItems(looks.map { it.second }.toTypedArray(), looks.indexOfFirst { it.first == Prefs(a).nightMode }) { d, i ->
-                d.dismiss()
-                Prefs(a).nightMode = looks[i].first
-                a.redraw()
-                AppCompatDelegate.setDefaultNightMode(looks[i].first)      // draws the open screens again
-            }.setNegativeButton("Cancel", null).show()
-    }
 
     // --- The screens behind the menu ---
 
@@ -383,7 +366,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         const val FIRMWARE = "Firmware and backup"
         const val ON_ROUTER = "Doorman on the router"
         const val ALERTS = "Alerts"
-        const val LOOK = "Light or dark"
+        const val LOOK = "Theme"
     }
 
     /** Uninstall Doorman from the router: only after ticking that you understand. */

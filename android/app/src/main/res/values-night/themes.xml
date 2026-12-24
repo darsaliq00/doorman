@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- For AMOLED screens: black pixels are off. The cards stay a touch lighter, or nothing would have an edge. -->
+    <style name="Look.Black">
+        <item name="dmPage">#000000</item>
+        <item name="dmBar">#000000</item>
+        <item name="dmTile">#0F1115</item>
+        <item name="dmDialog">#15181E</item>
+        <item name="dmLine">#2B313B</item>
+        <!-- Or the bar with the tabs is lightened a little. -->
+        <item name="elevationOverlayEnabled">false</item>
+    </style>
+</resources>
