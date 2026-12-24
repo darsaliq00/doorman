@@ -4,7 +4,8 @@
 //   state      approved | blocked | pending
 //   name       friendly name set in the app
 //   paused     1 = no internet right now (manual pause)
-//   speed_down / speed_up  kbit/s, speed_off 1 = limit kept but not used
+//   speed_down / speed_up  kbit/s; when they count: see slow.uc
+//   presence   1 = tell the app when it comes home or leaves (presence.uc)
 //   sched_from / sched_to  "HH:MM", sched_days "1234567" (1 = Monday):
 //              no internet during that window
 //
@@ -57,7 +58,7 @@ function all() {
 			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
 			limit: +(s.limit_mb ?? 0) > 0 ? { mb: +s.limit_mb, action: s.limit_action ?? 'alert' } : null,
 			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
-			speed: require('doorman.slow').read(s),
+			speed: require('doorman.slow').read(s), presence: s.presence == '1',
 			vpn: s.vpn ?? null, profile: s.profile ?? null, bonus_until: +(s.bonus_until ?? 0),
 			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] },
 		});
@@ -133,7 +134,7 @@ function vpn_rules(devs, uniq) {
 // Rebuild both nft tables from the config.
 function apply_rules() {
 	let st = core.settings();
-	let devs = all();
+	let devs = all(), profs = require('doorman.family').profiles(core.cursor());
 	let ok = map(filter(devs, (d) => d.state == 'approved'), (d) => d.mac);
 	// Blocked devices are dropped whether protection is on or off (with it
 	// off, the "not approved" rule only counts), over IPv4 and IPv6 alike.
@@ -167,7 +168,7 @@ table inet doorman {
 		iifname "${lan}" update @up4 { ip saddr }
 		oifname "${lan}" update @down4 { ip daddr }
 	}
-${vpn_rules(devs, uniq)}${require('doorman.block').rules(devs, uniq, lan)}${require('doorman.family').ask_rules(lan)}${require('doorman.slow').rules(devs, norm_mac, lan)}}
+${vpn_rules(devs, uniq)}${require('doorman.block').rules(devs, uniq, lan)}${require('doorman.family').ask_rules(lan)}${require('doorman.slow').rules(devs, profs, norm_mac, lan)}}
 `;
 	let br = `
 table bridge doorman {
@@ -181,7 +182,7 @@ table bridge doorman {
 }
 `;
 	core.ensure_dir(core.RUN);
-	fs.writefile(PAUSED, join(' ', sort(pz)));
+	fs.writefile(PAUSED, join(' ', sort(pz)) + '|' + require('doorman.slow').key(devs, profs, norm_mac));
 	// One transaction: the old tables go and the new ones come in together,
 	// so if the new rules don't load, the old ones stay in place (before, the
 	// old tables were deleted first and a failed load left no filtering).
@@ -214,9 +215,11 @@ function remove_rules() {
 	system('nft delete table inet doorman 2>/dev/null; nft delete table bridge doorman 2>/dev/null');
 }
 
-// Called every loop: re-apply only when the set of paused devices changed.
+// Called every loop: re-apply only when other devices are paused or slowed
+// down than before.
 function refresh_pauses() {
-	let pz = join(' ', sort(paused_now()));
+	let pz = join(' ', sort(paused_now())) + '|' +
+		require('doorman.slow').key(all(), require('doorman.family').profiles(core.cursor()), norm_mac);
 	if (pz != trim(fs.readfile(PAUSED) ?? '')) {
 		apply_rules();
 		core.bump();
@@ -470,6 +473,11 @@ function set_fields(mac, f) {
 		let e = require('doorman.slow').save(c, sid(mac), f.speed);
 		if (e) return { error: e };
 	}
+	// Tell when it comes home or leaves (presence.uc).
+	if ('presence' in f) {
+		if (f.presence) c.set('doorman', sid(mac), 'presence', '1');
+		else c.delete('doorman', sid(mac), 'presence');
+	}
 	// A VPN profile's id, or null for the normal internet.
 	if ('vpn' in f) {
 		if (f.vpn && !require('doorman.vpn').exists(c, f.vpn)) return { error: 'no such VPN profile' };
@@ -484,7 +492,7 @@ function set_fields(mac, f) {
 	// keep every later change (a pause, a block) from loading too.
 	if (!applied && f.speed) {
 		let why = rules_error() ?? 'unknown error';
-		for (let o in ['speed_down', 'speed_up', 'speed_off']) c.delete('doorman', sid(mac), o);
+		require('doorman.slow').remove(c, sid(mac));
 		c.commit('doorman');
 		apply_rules();
 		return { error: 'this router\'s firewall can\'t limit speed: ' + why };
@@ -618,5 +626,5 @@ function wake(mac) {
 return {
 	add, add_bulk, wifi_bans, set_wifi_block, wifi_block_on, rules_error,
 	norm_mac, cut, in_window, set_schedule, all, list, scan, seen, set_state, set_fields, forget, set_enforce,
-	offloading, apply_rules, remove_rules, refresh_pauses, speed, usage, wake,
+	load_seen, offloading, apply_rules, remove_rules, refresh_pauses, speed, usage, wake,
 };

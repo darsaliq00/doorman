@@ -112,6 +112,7 @@ function describe(a, b, q, res) {
 		if ('blocks' in b) return 'changed the blocked sites of ' + device_name(mac);
 		if ('profile' in b) return sprintf('changed the family profile of %s', device_name(mac));
 		if ('speed' in b) return (!b.speed ? 'removed the speed limit of ' : b.speed.on === false ? 'turned off the speed limit of ' : 'set a speed limit for ') + device_name(mac);
+		if ('presence' in b) return sprintf('turned home or away alerts %s for %s', on_off(!!b.presence), device_name(mac));
 		if ('vpn' in b) return sprintf(b.vpn ? 'sent %s through a VPN' : 'took %s off the VPN', device_name(mac));
 		return 'changed ' + device_name(mac);
 	case 'offload_off': return 'turned flow offloading off';

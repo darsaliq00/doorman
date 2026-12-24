@@ -28,7 +28,7 @@ function profiles(c) {
 		out[s['.name']] = {
 			id: s['.name'], name: s.name ?? '', paused: s.paused == '1',
 			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
-			bonus_until: +(s.bonus_until ?? 0),
+			bonus_until: +(s.bonus_until ?? 0), speed: require('doorman.slow').read(s),
 			blocks: { apps: as_list(s.block_app), sites: as_list(s.block_site) },
 		};
 	});
@@ -74,7 +74,7 @@ function add(name, macs) {
 	return r.error ? r : { ok: true, id };
 }
 
-// f: any of { name, paused, schedule, macs, blocks }.
+// f: any of { name, paused, schedule, macs, blocks, speed }.
 function set(id, f) {
 	let c = core.cursor();
 	f ??= {};
@@ -99,7 +99,18 @@ function set(id, f) {
 		let e = require('doorman.block').save(c, id, f.blocks);
 		if (e) return { error: e };
 	}
+	// One speed limit that all its devices share (slow.uc).
+	if ('speed' in f) {
+		let e = require('doorman.slow').save(c, id, f.speed);
+		if (e) return { error: e };
+	}
 	let r = done(c), dev = require('doorman.devices');
+	// A limit this firewall can't load must not keep later changes from loading.
+	if (r.error && f.speed) {
+		require('doorman.slow').remove(c, id);
+		done(c);
+		return r;
+	}
 	if (!r.error && ('blocks' in f || 'macs' in f)) dev.cut(map(filter(dev.all(), (d) => d.profile == id), (d) => d.mac));
 	return r;
 }
