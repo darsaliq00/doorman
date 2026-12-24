@@ -78,6 +78,7 @@ class AboutActivity : AppCompatActivity() {
         body.card {
             row("Tailscale", "Private connection to your router (tsnet)") { open("https://tailscale.com") }
             row("OpenWrt", "The router firmware Doorman runs on") { open("https://openwrt.org") }
+            row("Termux", "The terminal, built with its terminal emulator") { open("https://github.com/termux/termux-app") }
             row("ZXing", "QR codes") { open("https://github.com/journeyapps/zxing-android-embedded") }
             row("Open-source licenses", "The components Doorman uses") {
                 startActivity(Intent(this@AboutActivity, LicensesActivity::class.java))

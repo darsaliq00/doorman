@@ -368,6 +368,8 @@ keystore; use your own signing config for anything beyond personal use.
 - Device maker names: derived from Wireshark's `manuf` list
   (`android/app/src/main/assets/oui.tsv`, GPL-2.0-or-later).
 - [ZXing / zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) (Apache-2.0) for QR codes.
+- [Termux](https://github.com/termux/termux-app) (`terminal-view` and `terminal-emulator`, Apache-2.0)
+  for the terminal.
 
 ## Community
 
