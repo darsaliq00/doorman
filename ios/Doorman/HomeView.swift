@@ -335,11 +335,17 @@ struct PingChart: View {
         }
     }
 
+    private func lostHeight(_ lost: Int, _ top: Double) -> Double {
+        let part: Double = 0.15 + Double(lost) / 20
+        return top * min(1, part)
+    }
+
     var body: some View {
-        let top = max(20, (points.compactMap(\.ping).max() ?? 0) * 1.15)
+        let highest: Double = points.compactMap(\.ping).max() ?? 0
+        let top: Double = max(20, highest * 1.15)
         Chart {
             ForEach(points.filter { $0.lost > 0 }) { p in
-                BarMark(x: .value("Time", p.time), y: .value("Lost", top * min(1, 0.15 + Double(p.lost) / 20)), width: 3).foregroundStyle(Color.red.opacity(0.65))
+                BarMark(x: .value("Time", p.time), y: .value("Lost", lostHeight(p.lost, top)), width: 3).foregroundStyle(Color.red.opacity(0.65))
             }
             ForEach(points.filter { $0.ping != nil }) { p in
                 LineMark(x: .value("Time", p.time), y: .value("Ping", p.ping ?? 0)).foregroundStyle(Color.accentColor).interpolationMethod(.monotone)

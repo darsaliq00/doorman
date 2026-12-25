@@ -57,7 +57,8 @@ enum Demo {
                       "guest": ["exists": true, "enabled": false, "networks": [["id": "guest_radio0", "ssid": "Home-Guest", "clients": []]]]] as [String: Any])
         case "history":
             func point(_ t: Int, _ i: Int, _ size: Double) -> [String: Any] {
-                let v = size * (0.25 + abs(sin(Double(i) * 0.7)) + (i % 5 == 0 ? 0.6 : 0))
+                let wave: Double = abs(sin(Double(i) * 0.7)), peak: Double = i % 5 == 0 ? 0.6 : 0
+                let v: Double = size * (0.25 + wave + peak)
                 return ["t": t, "down": v, "up": v * 0.12]
             }
             let hour = now / 3600 * 3600
@@ -73,7 +74,8 @@ enum Demo {
             let days: [[String: Any]] = (0..<7).map { d in
                 let hours: [Int] = (0..<24).map { h in
                     if d == 6 && h > 17 { return 0 }
-                    return h >= 15 && h <= 20 ? 25 + (h * 7 + d * 13) % 36 : h == 7 ? 20 : 0
+                    if h >= 15 && h <= 20 { return 25 + (h * 7 + d * 13) % 36 }
+                    return h == 7 ? 20 : 0
                 }
                 return ["t": now - (6 - d) * 86400, "hours": hours]
             }

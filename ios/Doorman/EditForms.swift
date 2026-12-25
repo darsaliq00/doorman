@@ -163,7 +163,9 @@ struct SpeedLimitForm: View {
         switch when {
         case .hour: return 60
         case .three: return 180
-        case .rest: return max(1, ((now?.until ?? 0) - Int(Date().timeIntervalSince1970) + 59) / 60)
+        case .rest:
+            let left: Int = (now?.until ?? 0) - Int(Date().timeIntervalSince1970)
+            return max(1, (left + 59) / 60)
         case .always, .times: return 0
         }
     }

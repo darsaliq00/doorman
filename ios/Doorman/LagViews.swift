@@ -90,7 +90,9 @@ struct LagView: View {
     private func height(_ t: J) -> CGFloat {
         let idle = t["idle_ms"].double
         let worst = max(t["down_ms"].exists ? t["down_ms"].double : idle, t["up_ms"].exists ? t["up_ms"].double : idle)
-        return CGFloat(56 * (0.12 + 0.88 * min(max(worst - idle, 0), 200) / 200))
+        let added: Double = min(max(worst - idle, 0), 200)
+        let part: Double = 0.12 + 0.88 * added / 200
+        return CGFloat(56 * part)
     }
 
     @ViewBuilder private func sqm(_ s: J) -> some View {

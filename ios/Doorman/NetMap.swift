@@ -62,7 +62,8 @@ struct NetMap {
         // Mesh routers sit spread out between the router's own devices.
         var around = children[1] ?? []
         for (k, n) in nodeAt.values.sorted().enumerated() {
-            let place = Int((Double(k) + 0.5) * Double(around.count - k + 1) / Double(nodeAt.count)) + k
+            let middle: Double = Double(k) + 0.5, share: Double = Double(around.count - k + 1) / Double(nodeAt.count)
+            let place: Int = Int(middle * share) + k
             around.insert(n, at: min(max(0, place), around.count))
         }
         children[1] = around
@@ -97,23 +98,32 @@ struct NetMap {
     private mutating func layout(_ children: [Int: [Int]]) {
         items[0].at = CGPoint(x: 0, y: -120)
         let around = children[1] ?? []
-        func weight(_ i: Int) -> Double { items[i].kind == .node ? max(3, 1.5 + Double(children[i]?.count ?? 0) * 0.7) : 1 }
+        func weight(_ i: Int) -> Double {
+            if items[i].kind != .node { return 1 }
+            let own = Double(children[i]?.count ?? 0)
+            return max(3, 1.5 + own * 0.7)
+        }
         let total = around.reduce(0.0) { $0 + weight($1) }
         if total == 0 { return }
         let from = 35.0, span = 290.0       // degrees, 0 is straight up, clockwise
-        let far = max(130, 72 * total / (span * .pi / 180))
+        let arc: Double = span * Double.pi / 180
+        let far: Double = max(130, 72 * total / arc)
         var done = 0.0
         for i in around {
-            let w = weight(i), a = (from + span * (done + w / 2) / total) * .pi / 180
+            let w = weight(i)
+            let degrees: Double = from + span * (done + w / 2) / total
+            let a: Double = degrees * Double.pi / 180
             done += w
             items[i].at = CGPoint(x: far * sin(a), y: -far * cos(a))
             let own = children[i] ?? []
             if own.isEmpty { continue }
-            let half = min(200, 40 * Double(own.count)) * .pi / 180
-            let r = max(84, 66 * Double(own.count) / max(half, 0.1))
+            let half: Double = min(200, 40 * Double(own.count)) * Double.pi / 180
+            let r: Double = max(84, 66 * Double(own.count) / max(half, 0.1))
             for (k, c) in own.enumerated() {
-                let b = a - half / 2 + half * (Double(k) + 0.5) / Double(own.count)
-                items[c].at = CGPoint(x: Double(items[i].at.x) + r * sin(b), y: Double(items[i].at.y) - r * cos(b))
+                let step: Double = (Double(k) + 0.5) / Double(own.count)
+                let b: Double = a - half / 2 + half * step
+                let x: Double = Double(items[i].at.x) + r * sin(b), y: Double = Double(items[i].at.y) - r * cos(b)
+                items[c].at = CGPoint(x: x, y: y)
             }
         }
     }
@@ -173,10 +183,11 @@ struct NetMapCanvas: View {
     /// More traffic: more and faster dots.
     private func dots(_ ctx: GraphicsContext, _ a: CGPoint, _ b: CGPoint, _ bps: Double, _ t: Double, _ color: Color) {
         if bps < 2000 { return }
-        let busy = min(1, max(0, log10(bps / 2000) / 5))
-        let n = 1 + Int(busy * 4), seconds = 3.2 - 2.2 * busy
+        let busy: Double = min(1, max(0, log10(bps / 2000) / 5))
+        let n = 1 + Int(busy * 4), seconds: Double = 3.2 - 2.2 * busy
         for k in 0..<n {
-            let p = CGFloat((t / seconds + Double(k) / Double(n)).truncatingRemainder(dividingBy: 1))
+            let phase: Double = t / seconds + Double(k) / Double(n)
+            let p = CGFloat(phase.truncatingRemainder(dividingBy: 1))
             let c = CGPoint(x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p)
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(color))
         }

@@ -27,7 +27,8 @@ final class Look: ObservableObject {
         Style(id: "graphite", title: "Grey", color: Look.rgb(0x66727F), from: Look.rgb(0x5B6672), to: Look.rgb(0x343C45)),
     ]
     private static func rgb(_ v: Int) -> Color {
-        Color(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
+        let r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255
+        return Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
     }
 
     @Published var mode: Mode { didSet { UserDefaults.standard.set(mode.rawValue, forKey: "look_mode"); apply() } }
@@ -100,7 +101,8 @@ struct SnowView: View {
 
     /// Always the same numbers for the same flake, between 0 and 1.
     private static func chance(_ i: Int, _ k: Int) -> Double {
-        let x = sin(Double(i * 127 + k * 311) + 0.5) * 43758.5453
+        let n: Int = i * 127 + k * 311
+        let x: Double = sin(Double(n) + 0.5) * 43758.5453
         return x - x.rounded(.down)
     }
 
@@ -119,10 +121,11 @@ struct SnowView: View {
         // White on white can't be seen: a little blue in light mode.
         let color = scheme == .dark ? Color.white.opacity(0.75) : Color(red: 0.62, green: 0.74, blue: 0.9).opacity(0.85)
         for i in 0..<SnowView.flakes {
-            let speed = 22 + 34 * SnowView.chance(i, 1), r = 1.2 + 2.2 * SnowView.chance(i, 2)
-            let way = SnowView.chance(i, 3) * ground + t * speed
+            let speed: Double = 22 + 34 * SnowView.chance(i, 1), r: Double = 1.2 + 2.2 * SnowView.chance(i, 2)
+            let way: Double = SnowView.chance(i, 3) * ground + t * speed
             let y = way.truncatingRemainder(dividingBy: ground)
-            let x = SnowView.chance(i, 4) * width + sin(t * (0.4 + SnowView.chance(i, 5)) + Double(i)) * 14
+            let sway: Double = 0.4 + SnowView.chance(i, 5)
+            let x: Double = SnowView.chance(i, 4) * width + sin(t * sway + Double(i)) * 14
             ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(color))
         }
         // What fell lies on the tab bar: up to 7 points after three minutes.
@@ -130,7 +133,8 @@ struct SnowView: View {
         var p = Path()
         p.move(to: CGPoint(x: 0, y: ground))
         for x in stride(from: 0.0, through: width + 8, by: 8) {
-            let h = deep * (0.55 + 0.25 * sin(x / 31) + 0.2 * sin(x / 13 + 2))
+            let long: Double = 0.25 * sin(x / 31), short: Double = 0.2 * sin(x / 13 + 2)
+            let h: Double = deep * (0.55 + long + short)
             p.addLine(to: CGPoint(x: x, y: ground - h))
         }
         p.addLine(to: CGPoint(x: width + 8, y: ground))
