@@ -35,7 +35,7 @@ over your own tailnet; nothing is opened to the internet.
 
 ### iPhone
 
-Not released yet: see [iPhone app](#iphone-app).
+A test version: see [iPhone app](#iphone-app-test-version).
 
 | Devices | Network map | A phone with a new MAC | Permissions per person |
 |:-:|:-:|:-:|:-:|
@@ -379,14 +379,6 @@ them from the release, like the F-Droid build.
 
 Set `sdk.dir` in `android/local.properties` (not committed).
 
-### iPhone app
-
-The iPhone app in `ios/` is new and hasn't been released or tried on a real
-iPhone yet; the screenshots come from the iOS simulator. GitHub Actions builds
-it (workflow **iOS**, `.github/workflows/ios.yml`) into an unsigned `.ipa`. To
-install that, sign it with your own Apple ID, for example with SideStore or
-AltStore. While the app is closed, its alerts can come late.
-
 **Router package** (`openwrt/doorman/Makefile`, architecture-independent):
 use the official OpenWrt SDK with this repo's `openwrt/` folder as a feed.
 
@@ -399,6 +391,21 @@ make defconfig && make package/doorman/compile
 
 The release build is signed with the debug key so it installs without a
 keystore; use your own signing config for anything beyond personal use.
+
+## iPhone app (test version)
+
+`Doorman-iPhone.ipa` on the [releases page](https://github.com/darsaliq00/doorman/releases/latest)
+needs iOS 16 or newer. It isn't in the App Store, and so far it has only run in
+the iOS simulator (the screenshots come from there), so expect rough edges and
+please [report them](https://github.com/darsaliq00/doorman/issues).
+
+The file is unsigned: an iPhone only installs it after it is signed with an
+Apple ID, which SideStore, AltStore or Sideloadly do for you. With a free Apple
+ID the app stops opening after 7 days until it is signed again.
+
+While the app is closed, its alerts can come late.
+
+GitHub Actions builds it from `ios/` (workflow **iOS**, `.github/workflows/ios.yml`).
 
 ## Credits
 
