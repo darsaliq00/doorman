@@ -15,14 +15,16 @@ struct Api {
         guard let r = router else { throw AppError("No router set up yet") }
         let bodyText = body.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) }
         let text: String
+        var failed = false
         if r.direct {
             var req = URLRequest(url: URL(string: url(action, query))!, timeoutInterval: action == "wait" ? 60 : 20)
             req.httpMethod = method
             req.setValue("Bearer " + r.token, forHTTPHeaderField: "Authorization")
             if let bodyText { req.httpBody = bodyText.data(using: .utf8); req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
             do {
-                let (data, _) = try await URLSession.shared.data(for: req)
+                let (data, answer) = try await URLSession.shared.data(for: req)
                 text = String(data: data, encoding: .utf8) ?? ""
+                failed = (answer as? HTTPURLResponse).map { $0.statusCode / 100 != 2 } ?? false
             } catch {
                 throw AppError("Can't reach the router at \(r.url). Are you at home, or is your VPN on? (\(error.localizedDescription))")
             }
@@ -31,18 +33,18 @@ struct Api {
             do {
                 text = try await Tailnet.request(method, url(action, query), r.token, bodyText)
             } catch {
-                // What the router refuses comes as 400 {"error": "why"}: keep only the why.
+                // What the router refuses comes as: 400 {"error": "why"}
                 let m = error.localizedDescription
-                guard let b = m.firstIndex(of: "{") else { throw error }
-                let why = J(data: Data(m[b...].utf8))["error"].string
-                if why.isEmpty { throw error }
-                // A router older than the app: pages look for this answer, as over a direct connection.
-                if method == "GET" { return J(["error": why]) }
-                throw AppError(why)
+                guard let brace = m.firstIndex(of: "{") else { throw error }
+                text = String(m[brace...])
+                failed = true
             }
         }
         let j = J(data: Data(text.utf8))
         if !j.exists { throw AppError("The router answered: " + String(text.prefix(160))) }
+        let why = j["error"].string
+        // Pages look for "unknown action" themselves: the router is older than the app.
+        if failed && !why.isEmpty && !(method == "GET" && why == "unknown action") { throw AppError(why) }
         return j
     }
 

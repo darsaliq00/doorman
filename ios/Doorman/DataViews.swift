@@ -117,13 +117,12 @@ struct UsageChart: View {
             .opacity(picked == nil || picked == p.id ? 1 : 0.35)
     }
 
-    /// Picks the bar nearest to the tap; the same bar again shows the total.
+    /// Picks the bar at the tap; the same bar again shows the total. Bars are drawn on the
+    /// phone's own hours, which start half an hour off the router's in India, for example.
     private func tap(_ at: CGPoint, _ proxy: ChartProxy, _ geo: GeometryProxy) {
         guard let t = proxy.value(atX: at.x - geo[proxy.plotAreaFrame].origin.x, as: Date.self) else { return }
-        // Hours start at their time; a day's time is its noon.
-        let middle: TimeInterval = hourly ? 1800 : 0
-        let near = points.min { abs($0.time.addingTimeInterval(middle).timeIntervalSince(t)) < abs($1.time.addingTimeInterval(middle).timeIntervalSince(t)) }
-        picked = near?.id == picked ? nil : near?.id
+        let hit = points.first { Calendar.current.isDate($0.time, equalTo: t, toGranularity: hourly ? .hour : .day) }
+        picked = hit?.id == picked ? nil : hit?.id
     }
 }
 
