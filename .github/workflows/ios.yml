@@ -72,6 +72,17 @@ jobs:
           xcrun simctl launch "$DEV" com.msinfotech.doorman
           sleep 5
           xcrun simctl io "$DEV" screenshot shots/first-run.png
+          # The first start after booting is slow, so Home gets a second picture,
+          # and a check that it is still running.
+          xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
+          PID=$(xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -tab 0 | awk '{print $NF}')
+          sleep 15
+          xcrun simctl io "$DEV" screenshot shots/tab0.png
+          kill -0 "$PID" && HOME_TAB=running || HOME_TAB=stopped
+          CRASHES=$(find ~/Library/Logs/DiagnosticReports -name 'Doorman*' 2>/dev/null | wc -l | tr -d ' ')
+          echo "::notice::Home tab after 15 s: $HOME_TAB, crash reports: $CRASHES, picture: $(stat -f %z shots/tab0.png) bytes"
+          mkdir -p crashes; find ~/Library/Logs/DiagnosticReports -name 'Doorman*' -exec cp {} crashes/ \; 2>/dev/null || true
+          [ "$HOME_TAB" = running ] && [ "$CRASHES" = 0 ] || echo "::warning::Doorman stopped by itself in the simulator, see crashes/"
 
       - name: Build the unsigned .ipa
         run: |
@@ -92,3 +103,4 @@ jobs:
           path: |
             Doorman-unsigned.ipa
             shots/
+            crashes/
