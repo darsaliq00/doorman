@@ -1,6 +1,6 @@
 // Doorman top sites: which sites and apps each device uses most, by data.
 //
-// Off until the router's owner turns it on, and only the owner sees it. It
+// Off until it's turned on; only the owner sees it, and people with the permission 'sites'. It
 // puts together two things the router already handles:
 //   - dnsmasq's log of name lookups: this device asked for this name and got
 //     this address

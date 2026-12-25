@@ -3,7 +3,7 @@
 // Each time the app opens the terminal, the router starts a private ttyd
 // (web terminal) for that one session: only on the address the app uses, with
 // a new random password that the app passes along, and gone when the app
-// disconnects (or after 30 minutes at most). Owners and admins only.
+// disconnects (or after 30 minutes at most). Needs the permission 'terminal'.
 'use strict';
 
 let fs = require('fs');

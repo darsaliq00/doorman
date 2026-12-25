@@ -30,7 +30,7 @@ struct UsageSection: View {
             } else if history["small"].bool {
                 Text("No graphs on this router").subtitle("It has too little memory for them (small-router mode).")
             } else if !history["available"].bool {
-                Text("Data isn't counted yet").subtitle("The router needs the package nlbwmon for it. The Android app can install it.")
+                Text("Data isn't counted yet").subtitle("The router needs the package nlbwmon for it. You can install it from the Store.")
             } else {
                 Picker("Time", selection: $daily) { Text("24 hours").tag(false); Text("30 days").tag(true) }
                     .pickerStyle(.segmented)
@@ -175,7 +175,7 @@ struct HoursSection: View {
     }
 }
 
-/// Which sites and apps use the most data. Only the owner sees them.
+/// Which sites and apps use the most data. The owner sees them, and people the owner allows to.
 struct SitesSection: View {
     @EnvironmentObject var app: AppState
     let sites: J
@@ -185,7 +185,7 @@ struct SitesSection: View {
     var body: some View {
         if sites["allowed"].bool {
             Section(header: Text("Top sites and apps"), footer: Text(sites["on"].bool
-                ? "Amounts are approximate. \"Other\" is traffic the router can't name, for example with private DNS or a VPN. Only the owner sees this."
+                ? "Amounts are approximate. \"Other\" is traffic the router can't name, for example with private DNS or a VPN. Only the owner sees this, and people allowed to."
                 : "Off until you turn it on.")) {
                 if sites["on"].bool { list } else if sites["small"].bool {
                     Text("This router has too little memory for it (small-router mode).").foregroundStyle(.secondary)
@@ -195,7 +195,7 @@ struct SitesSection: View {
                             Button("Turn on") { set(true) }
                             Button("Cancel", role: .cancel) {}
                         } message: {
-                            Text("The router notes which sites and apps every device on your network uses, and how much data. Not the pages, searches or messages.\n\nOnly you, the owner, see it. It stays on the router for 7 days and is gone after a restart.\n\nTell the people who use your internet. In many places you have to.")
+                            Text("The router notes which sites and apps every device on your network uses, and how much data. Not the pages, searches or messages.\n\nOnly you, the owner, see it, and people you give the permission \"Sites people use\". It stays on the router for 7 days and is gone after a restart.\n\nTell the people who use your internet. In many places you have to.")
                         }
                 }
             }
