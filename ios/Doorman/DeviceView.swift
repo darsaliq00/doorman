@@ -175,7 +175,7 @@ struct DeviceDetail: View {
             row("Name", d.label, .name)
             if d.state == "approved", let on = d.presence {
                 Toggle(isOn: Binding(get: { on }, set: { if $0 { presence = true } else { set("Alerts off", "presence", false) } })) {
-                    Text("Home or away alerts").subtitle("Shown by the Android app for now")
+                    Text("Home or away alerts").subtitle("They come if alerts are on in Router, Alerts")
                 }
             }
             Button("Forget this device", role: .destructive) { forget = true }

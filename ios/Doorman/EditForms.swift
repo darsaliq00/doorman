@@ -214,7 +214,7 @@ struct DataLimitForm: View {
                         .multilineTextAlignment(.trailing).frame(maxWidth: 110)
                 }
             }
-            Section(footer: Text("Alerts come at 80% and at 100%. The iPhone app doesn't show alerts yet; the Android app does.")) {
+            Section(footer: Text("Alerts come at 80% and at 100%, if they're on in Router, Alerts.")) {
                 Toggle(daily ? "Pause its internet until midnight" : "Pause its internet until the new month", isOn: $pause)
             }
             if now != nil {
