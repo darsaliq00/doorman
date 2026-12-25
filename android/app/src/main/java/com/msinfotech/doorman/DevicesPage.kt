@@ -1,7 +1,6 @@
 package com.msinfotech.doorman
 
 import android.content.res.ColorStateList
-import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
@@ -82,7 +81,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             d.ip.ifEmpty { null }?.let { if (d.online) it else "last $it" },
             when {
                 d.online || (r != null && (r.down > 2000 || r.up > 2000)) -> null     // the pulsing dot and its speed say it
-                d.lastSeen > 0 -> "Seen " + DateUtils.getRelativeTimeSpanString(d.lastSeen * 1000)
+                d.lastSeen > 0 -> "Seen " + ago(d.lastSeen)
                 else -> "Offline"
             },
         ).joinToString(" · ")

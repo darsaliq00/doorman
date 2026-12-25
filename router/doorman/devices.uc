@@ -157,6 +157,8 @@ table inet doorman {
 	set paused { type ether_addr; ${el(pz)} }
 	set up4 { type ipv4_addr; size 1024; flags dynamic; counter; }
 	set down4 { type ipv4_addr; size 1024; flags dynamic; counter; }
+	set up6 { type ipv6_addr; size 1024; flags dynamic,timeout; timeout 10m; counter; }
+	set down6 { type ipv6_addr; size 1024; flags dynamic,timeout; timeout 10m; counter; }
 	chain check {
 		type filter hook forward priority filter - 5; policy accept;
 		iifname "${lan}" ether saddr @blocked counter drop comment "doorman: blocked"
@@ -167,6 +169,8 @@ table inet doorman {
 		type filter hook forward priority filter - 10; policy accept;
 		iifname "${lan}" update @up4 { ip saddr }
 		oifname "${lan}" update @down4 { ip daddr }
+		iifname "${lan}" update @up6 { ip6 saddr }
+		oifname "${lan}" update @down6 { ip6 daddr }
 	}
 ${vpn_rules(devs, uniq)}${require('doorman.block').rules(devs, uniq, lan)}${require('doorman.family').ask_rules(lan)}${require('doorman.slow').rules(devs, profs, norm_mac, lan)}}
 `;
@@ -261,17 +265,34 @@ function seen(mac, ip, host, approve_new, absent) {
 const STALE_OK = 300;
 const WIFI_IDLE_MS = 300000;
 
+// The WiFi knows at once that a client left, but its neighbour entries stay
+// for minutes. So when one is missing on every radio, the kernel is told to
+// ask at its addresses again: entries that get no answer are gone 3 seconds
+// later, and a device that moved to a mesh router or access point answers.
+// If the next scan doesn't find it either, it's offline.
+// Kept by the watch loop, which scans again and again:
+let own_wifi = {};      // clients of this router's radios at the last scan
+let missed = {};        // those that were first missing then
+
 // Devices present now: LAN neighbours recently confirmed, plus WiFi clients.
 function scan() {
-	let lan = core.settings().lan, found = {}, names = {};
+	let lan = core.settings().lan, found = {}, names = {}, wifi = {}, left = {}, check = '';
+	for (let line in split(core.sh("for i in $(iwinfo 2>/dev/null | grep -oE '^[a-z0-9.-]+-ap[0-9]+|^wlan[0-9-]+'); do iwinfo $i assoclist; done"), '\n')) {
+		let m = match(line, /^([0-9A-Fa-f:]{17})\s.*\s([0-9]+) ms ago/);
+		if (m) wifi[lc(m[1])] = min(+m[2], wifi[lc(m[1])] ?? +m[2]);
+	}
+	for (let mac in own_wifi) if (!(mac in wifi)) left[mac] = true;
 	let neigh = core.parse_json(core.sh('ip -j -s neigh show dev ' + core.shq(lan) + ' 2>/dev/null'), null);
 	if (type(neigh) == 'array') {
 		for (let n in neigh) {
 			if (!n.lladdr || !n.dst) continue;
-			let st = n.state?.[0] ?? '';
+			let st = n.state?.[0] ?? '', mac = lc(n.lladdr);
+			if (left[mac] && st != 'PERMANENT') {
+				check += sprintf('ip neigh change %s lladdr %s dev %s nud probe\n', core.shq(n.dst), mac, core.shq(lan));
+				continue;
+			}
 			if (!(st in ['REACHABLE', 'DELAY', 'PROBE', 'PERMANENT'] || (st == 'STALE' && (n.confirmed ?? 1e9) <= STALE_OK)))
 				continue;
-			let mac = lc(n.lladdr);
 			if (index(n.dst, ':') < 0) { found[mac] ??= {}; found[mac].ip = n.dst; continue; }
 			// IPv6 too: a device that only talks IPv6 must still show up (to be
 			// approved or blocked). Its global address is shown when it has no IPv4.
@@ -289,10 +310,15 @@ function scan() {
 		let f = split(trim(line), ' ');
 		if (length(f) >= 4) names[lc(f[1])] = { host: f[3] != '*' ? f[3] : '', ip: f[2] };
 	}
-	for (let line in split(core.sh("for i in $(iwinfo 2>/dev/null | grep -oE '^[a-z0-9.-]+-ap[0-9]+|^wlan[0-9-]+'); do iwinfo $i assoclist; done"), '\n')) {
-		let m = match(line, /^([0-9A-Fa-f:]{17})\s.*\s([0-9]+) ms ago/);
-		if (m && +m[2] <= WIFI_IDLE_MS) found[lc(m[1])] ??= { ip: '' };
+	if (length(check)) system('{ ' + check + '} >/dev/null 2>&1');
+	for (let mac, idle in wifi) if (idle <= WIFI_IDLE_MS) found[mac] ??= { ip: '' };
+	let gone = filter(keys(missed), (m) => !found[m]);
+	if (length(gone)) {
+		let s = load_seen();
+		for (let m in gone) if (s[m]) s[m].gone = true;
+		save_seen(s);
 	}
+	own_wifi = wifi; missed = left;
 	for (let m in keys(found)) {
 		found[m].host = names[m]?.host ?? '';
 		if (!found[m].ip) found[m].ip = names[m]?.ip ?? '';
@@ -307,7 +333,7 @@ function list() {
 		let v = s[d.mac] ?? {};
 		d.ip = v.ip ?? '';
 		d.last_seen = v.last ?? 0;
-		d.online = v.last ? (t - v.last) < 90 : false;
+		d.online = v.last && !v.gone ? (t - v.last) < 90 : false;
 		d.paused_now = d.mac in pz;
 		d.vpn_name = d.vpn ? (vpns[d.vpn] ?? null) : null;
 		d.profile_name = d.profile ? (profs[d.profile]?.name ?? null) : null;
@@ -541,21 +567,24 @@ function conntrack_bytes() {
 	}
 	let up = {}, down = {};
 	// Per LAN address: bytes it sent (original direction) and received (reply).
-	let awk = core.RUN + '/ct.awk';
+	// (An update must not go on with the script of the version before: new name.)
+	let awk = core.RUN + '/ct46.awk';
 	if (!fs.stat(awk)) {
 		core.ensure_dir(core.RUN);
 		fs.writefile(awk, join('\n', [
-			'/^ipv4/ { s = ""; ob = ""; rb = ""',
+			'/^ipv[46]/ { s = ""; ob = ""; rb = ""',
 			'  for (i = 1; i <= NF; i++) {',
 			'    if (s == "" && $i ~ /^src=/) s = substr($i, 5)',
 			'    else if ($i ~ /^bytes=/) { if (ob == "") ob = substr($i, 7); else if (rb == "") rb = substr($i, 7) }',
 			'  }',
-			'  if (s ~ /^(10|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.]/ && ob != "") { u[s] += ob; d[s] += rb }',
+			'  if (s ~ /^(10|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.]|:/ && ob != "") { u[s] += ob; d[s] += rb }',
 			'}',
 			'END { for (k in u) printf "%s %.0f %.0f\\n", k, u[k], d[k] }', '']));
 	}
 	for (let line in split(core.sh('awk -f ' + awk + ' /proc/net/nf_conntrack 2>/dev/null'), '\n')) {
 		let f = split(line, ' ');
+		// IPv6 is written out in full there: 2001:0db8:0000:...
+		if (index(f[0], ':') >= 0) f[0] = arrtoip(iptoarr(f[0]) ?? []) ?? '';
 		if (length(f) == 3) { up[f[0]] = +f[1]; down[f[0]] = +f[2]; }
 	}
 	return { up, down };
@@ -563,6 +592,10 @@ function conntrack_bytes() {
 
 // Live speed per device: byte counters now vs the previous call.
 function speed() {
+	let t = core.mono(), prev = core.read_json(SPEED, null);
+	// Two screens or phones asking at nearly the same time: too short to
+	// measure, so the second one gets what the first one got.
+	if (prev?.bps && t - prev.t < 1) return { interval: prev.interval, bps: prev.bps };
 	let read = (set) => {
 		let out = {};
 		// While the rules are being rebuilt the set may be missing; nft then
@@ -576,27 +609,32 @@ function speed() {
 	};
 	let off = offloading();
 	let ct = off ? conntrack_bytes() : null;
-	let cur = off ? { t: core.mono(), up: ct.up, down: ct.down, src: 'conntrack' }
-	              : { t: core.mono(), up: read('up4'), down: read('down4'), src: 'nft' };
-	let prev = core.read_json(SPEED, null);
+	let cur = off ? { t, up: ct.up, down: ct.down, src: 'conntrack' }
+	              : { t, up: { ...read('up4'), ...read('up6') }, down: { ...read('down4'), ...read('down6') }, src: 'nft' };
 	if (prev && prev.src != cur.src) prev = null;      // switched counting method: start over
-	core.write_json(SPEED, cur);
 	let ipmac = {};
 	for (let line in split(fs.readfile('/proc/net/arp') ?? '', '\n')) {
 		let f = split(trim(line), /\s+/);
 		if (length(f) >= 4 && f[2] == '0x2') ipmac[f[0]] = lc(f[3]);
 	}
+	for (let line in split(core.sh('ip -6 neigh show dev ' + core.shq(core.settings().lan) + ' 2>/dev/null'), '\n')) {
+		let m = match(line, /^([0-9a-f:]+) .*lladdr ([0-9a-f:]{17})/);
+		if (m) ipmac[m[1]] = m[2];
+	}
 	let dt = prev ? cur.t - prev.t : 0;
 	let res = {};
 	if (dt > 0.5 && dt < 120) {
-		for (let ip in keys(cur.down)) {
-			let mac = ipmac[ip];
-			if (!mac) continue;
-			let d = cur.down[ip] - (prev.down[ip] ?? cur.down[ip]);
-			let u = (cur.up[ip] ?? 0) - (prev.up[ip] ?? cur.up[ip] ?? 0);
-			res[mac] = { down: d > 0 ? int(d * 8 / dt) : 0, up: u > 0 ? int(u * 8 / dt) : 0 };
+		// A device has several IPv6 addresses: add them up.
+		for (let ip in keys({ ...cur.down, ...cur.up })) {
+			if (!ipmac[ip]) continue;
+			let r = res[ipmac[ip]] ??= { down: 0, up: 0 };
+			for (let way in ['down', 'up']) {
+				let bytes = (cur[way][ip] ?? 0) - (prev[way][ip] ?? cur[way][ip] ?? 0);
+				if (bytes > 0) r[way] += int(bytes * 8 / dt);
+			}
 		}
 	}
+	core.write_json(SPEED, { ...cur, interval: dt, bps: res });
 	return { interval: dt, bps: res };
 }
 

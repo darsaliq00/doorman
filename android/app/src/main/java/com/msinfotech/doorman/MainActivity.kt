@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         if (!Prefs(this).configured) startActivity(Intent(this, SetupActivity::class.java))
         setContentView(R.layout.activity_main)
+        Snow.show(this)
         api = Api(this)
         content = findViewById(R.id.content)
         swipe = findViewById(R.id.swipe)

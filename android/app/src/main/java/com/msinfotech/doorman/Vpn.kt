@@ -2,7 +2,6 @@ package com.msinfotech.doorman
 
 import android.provider.OpenableColumns
 import android.text.InputType
-import android.text.format.DateUtils
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -42,7 +41,7 @@ object Vpn {
         return when {
             !p.optBoolean("on") -> "Off"
             p.optBoolean("connected") -> "Connected"
-            last > 0 -> "Not answering, last seen " + DateUtils.getRelativeTimeSpanString(last * 1000)
+            last > 0 -> "Not answering, last seen " + ago(last)
             else -> "Not connected yet"
         }
     }
