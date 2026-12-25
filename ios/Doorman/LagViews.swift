@@ -39,7 +39,7 @@ struct LagView: View {
             List {
                 result(b)
                 if tests.count >= 2 { history(tests) }
-                if app.canChange {
+                if app.can("tests") {
                     Section {
                         Button { ask() } label: {
                             HStack { Text(b["none"].bool ? "Run test" : "Test again"); Spacer(); if testing { ProgressView() } }
@@ -66,7 +66,7 @@ struct LagView: View {
                 }
                 LabeledContent("Idle ping", value: String(format: "%.0f ms", b["idle_ms"].double))
                 if b["down"].exists { Text("While downloading").subtitle(load(b["down"])) }
-                if b["up"].exists { Text("While uploading").subtitle(load(b["up"])) } else if b["upload_needs"].string == "curl" && app.canChange {
+                if b["up"].exists { Text("While uploading").subtitle(load(b["up"])) } else if b["upload_needs"].string == "curl" && app.can("software") {
                     SlowRow("Upload test needs curl", "Installs it on the router") {
                         try await app.api.post("install", ["package": "curl"])
                         app.show("curl installed")
@@ -102,27 +102,27 @@ struct LagView: View {
             if !installed {
                 let partly = !missing.contains("sqm-scripts")
                 Text(partly ? "SQM is missing parts" : "SQM isn't installed").subtitle(partly ? "Needs: " + missing.joined(separator: ", ") : nil)
-                if app.canChange { TapRow("Install") { Sqm.install(app, ui, missing + (missing.contains("luci-app-sqm") ? [] : ["luci-app-sqm"])) } }
+                if app.can("software") { TapRow("Install") { Sqm.install(app, ui, missing + (missing.contains("luci-app-sqm") ? [] : ["luci-app-sqm"])) } }
             } else if ready {
                 let stuck = s["enabled"].bool && s["running"].exists && !s["running"].bool
                 let text = "\(s["interface"].string) · down \(Sqm.kbit(s["download"].int)) · up \(Sqm.kbit(s["upload"].int))" + (stuck ? "\nOn, but not shaping yet: set the speed again" : "")
                 SwitchRow("SQM", text, on: s["enabled"].bool) { on in
                     app.act(on ? "SQM on" : "SQM off") { try await app.api.change("sqm_set", ["enabled": on]) }
-                }.disabled(!app.canChange)
-                if app.canChange {
+                }.disabled(!app.can("internet"))
+                if app.can("internet") {
                     TapRow("Set it from a speed test") { Sqm.askSpeed(app, ui) }
                     TapRow("Set the exact speeds") { exact(s) }
                 }
             } else {
                 Text("Installed, but not set up")
-                if app.canChange { TapRow("Enter your internet speed") { Sqm.askSpeed(app, ui) } }
+                if app.can("internet") { TapRow("Enter your internet speed") { Sqm.askSpeed(app, ui) } }
             }
         }
     }
 
     @ViewBuilder private func suggestion(_ b: J) -> some View {
         let s = b["suggest"], d = s["download"].int, u = s["upload"].int
-        if s.exists && app.canChange {
+        if s.exists && app.can("internet") {
             Section(header: Text("Suggested"), footer: Text(s["why"].string)) {
                 TapRow("Set SQM to \(Sqm.kbit(d)) down" + (u > 0 ? ", \(Sqm.kbit(u)) up" : "")) {
                     ui.ask("Turn on SQM?", "Limits the line to \(Sqm.kbit(d)) down" + (u > 0 ? " and \(Sqm.kbit(u)) up" : "") + ", a little below its speed, so the router controls the queue instead of the modem. If the router stops answering, it undoes this within 90 seconds.", "Apply") {
@@ -191,16 +191,16 @@ struct GameView: View {
                     switch g["needs_sqm"].string {
                     case "install":
                         Text("Game mode needs SQM").subtitle("SQM (smart queue) lets the router decide what goes first. Install it once, then set your line speed.")
-                        if app.canChange { TapRow("Install SQM") { Sqm.install(app, ui, ["sqm-scripts", "kmod-sched-ctinfo", "luci-app-sqm"]) } }
+                        if app.can("software") { TapRow("Install SQM") { Sqm.install(app, ui, ["sqm-scripts", "kmod-sched-ctinfo", "luci-app-sqm"]) } }
                     case "setup":
                         Text("Set your line speed").subtitle("SQM needs to know your internet speed to keep games smooth.")
-                        if app.canChange { TapRow("Set speed") { Sqm.askSpeed(app, ui) } }
+                        if app.can("internet") { TapRow("Set speed") { Sqm.askSpeed(app, ui) } }
                     default:
                         SwitchRow("Game mode", on ? "\(plural(gamers.count, "gaming device")) first" : "All traffic treated the same", on: on) { v in
                             if v && gamers.isEmpty { pick(gamers, devices); return }
                             app.act(v ? "Game mode on" : "Game mode off") { try await app.api.post("game_set", ["on": v]) }
-                        }.disabled(!app.canChange)
-                        if app.canChange { TapRow("Gaming devices", gamers.isEmpty ? "None picked yet" : "\(gamers.count) picked") { pick(gamers, devices) } }
+                        }.disabled(!app.can("internet"))
+                        if app.can("internet") { TapRow("Gaming devices", gamers.isEmpty ? "None picked yet" : "\(gamers.count) picked") { pick(gamers, devices) } }
                         if on && !g["download_priority"].bool { Note("Uploads are prioritised. For downloads too, install kmod-sched-ctinfo on the router.") }
                     }
                 }

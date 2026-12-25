@@ -87,7 +87,7 @@ struct StoreHome: View {
                 let groups = d["groups"].array
                 ForEach(groups.indices, id: \.self) { i in strip(groups[i]["title"].string, groups[i]["packages"].array) }
                 Section(footer: Text("\(d["total"].int.formatted()) packages from OpenWrt's repositories · \(d["manager"].string)")) {
-                    if app.canChange {
+                    if app.can("software") {
                         TapRow("Refresh package list") {
                             StoreCache.clear()
                             PkgQueue.shared.run(app, "pkg_refresh", ["catalogue"], done: "Package list refreshed")
@@ -219,7 +219,7 @@ struct StoreUpdates: View {
                 if !allowed { off } else if list.isEmpty { Text("Everything is up to date").subtitle("No package updates right now.") }
                 else {
                     Section(footer: Text("Core system packages (kernel, firmware, base files) are left out of \"Update all\": for those use Router, Firmware and backup. A full upgrade is safer than mixing versions.")) {
-                        if app.canChange && !safe.isEmpty {
+                        if app.can("software") && !safe.isEmpty {
                             TapRow("Update all (\(safe.count))") {
                                 ui.ask("Update \(safe.count) packages?", safe.joined(separator: ", "), "Update all") {
                                     StoreCache.clear()
@@ -247,7 +247,7 @@ struct StoreUpdates: View {
     @ViewBuilder private var off: some View {
         Section {
             Text("Package updates are off").subtitle("Updating packages one by one can leave a mix of versions that breaks the router (it happened on some routers). OpenWrt recommends a firmware upgrade instead: Router, Firmware and backup. Installing and removing packages still works.")
-            if app.isOwner {
+            if app.can("doorman") {
                 SwitchRow("Allow package updates (advanced)", "Only if you know you need a newer package", on: false) { on in
                     if !on { return }
                     ui.ask("Allow package updates?", "Mixing package versions can break the router so that it needs a reset. A firmware upgrade is the safe way to get updates. Turn this on anyway?", "Allow", danger: true) {
@@ -291,8 +291,8 @@ struct PackageView: View {
                 }
                 if queue.busy, let i = queue.item(name) {
                     Section { Text(PkgQueue.text(i)); if let part = PkgQueue.part(i) { ProgressView(value: part) } }
-                } else if app.canChange { buttons(p) }
-                if queue.busy && queue.items.count > 1 && app.canChange {
+                } else if app.can("software") { buttons(p) }
+                if queue.busy && queue.items.count > 1 && app.can("software") {
                     TapRow("Cancel the rest", "The package being worked on now finishes; the ones still waiting are skipped.") {
                         app.act("The rest is cancelled") { try await app.api.post("pkg_cancel") }
                     }

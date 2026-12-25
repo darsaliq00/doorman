@@ -29,7 +29,7 @@ struct FamilyView: View {
                     ForEach(s.profiles) { p in
                         NavigationLink { ProfileView(id: p.id) } label: { ProfileRow(profile: p, names: p.macs.map(s.name)) }
                     }
-                    if app.role != "viewer" { Button("Add profile") { adding = true } }
+                    if app.can("limits") { Button("Add profile") { adding = true } }
                 }
                 asking(s)
             }
@@ -54,7 +54,7 @@ struct FamilyView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("\(s.name(mac)) asks for \(r["minutes"].int == 60 ? "1 hour" : "\(r["minutes"].int) minutes") more")
                             .subtitle("Since " + Clock.time(r["time"].int))
-                        if app.role != "viewer" {
+                        if app.can("limits") {
                             HStack {
                                 Button("Allow") { answer(mac, true) }.buttonStyle(.borderedProminent)
                                 Button("No") { answer(mac, false) }.buttonStyle(.bordered)
@@ -72,7 +72,7 @@ struct FamilyView: View {
                 app.act(on ? "Children can ask for more time" : "Asking is off") { try await app.api.post("ask_set", ["on": on]) }
             })) {
                 Text("Ask for more time").subtitle("A paused device that opens a web page sees a button to ask you. The request shows here.")
-            }.disabled(app.role == "viewer")
+            }.disabled(!app.can("limits"))
         }
     }
 
@@ -121,20 +121,20 @@ struct ProfileView: View {
             Section {
                 Text(p.stateText).font(.headline).foregroundStyle(p.pausedNow ? Color.orange : Color.green)
                     .subtitle(p.macs.isEmpty ? "No devices yet" : p.macs.map(s.name).joined(separator: ", "))
-                if app.role != "viewer" { buttons(p) }
+                if app.can("limits") { buttons(p) }
             }
             Section("Together") {
                 row("Bedtime", p.schedule.map { "Off " + $0.text } ?? "None", .schedule)
                 if p.canLimitSpeed { row("Speed limit", p.speed.map { $0.text + ", shared by its devices" } ?? "None", .speed) }
                 row("Blocked sites", p.blocks.text(s.family["apps"]), .blocks)
                 row("Name and devices", p.devicesText, .members)
-            }.disabled(app.role == "viewer")
+            }.disabled(!app.can("limits"))
             Section("Its devices") {
                 ForEach(p.macs, id: \.self) { mac in
                     NavigationLink { DeviceDetail(mac: mac) } label: { Text(s.name(mac)) }
                 }
             }
-            if app.role != "viewer" {
+            if app.can("limits") {
                 Section { Button("Remove profile", role: .destructive) { remove = true } }
             }
         }

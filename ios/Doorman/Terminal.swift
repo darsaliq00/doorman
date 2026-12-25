@@ -238,7 +238,7 @@ struct RouterTerminal: View {
         .onDisappear { started = false; session.leave(app.api) }
         .onChange(of: session.problem) { p in
             guard let p else { return }
-            if p.contains("needs ttyd") && app.canChange {
+            if p.contains("needs ttyd") && app.can("software") {
                 ui.ask("The terminal needs ttyd", "Installs ttyd on the router (about 1 MB). It only runs while the terminal is open.", "Install") {
                     PkgQueue.shared.run(app, "pkg_install", ["ttyd"], done: "Installed") { session.connect(app) }
                 }

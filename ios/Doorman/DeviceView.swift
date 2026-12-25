@@ -61,7 +61,7 @@ struct DeviceDetail: View {
     private func page(_ d: Device, _ s: Snap) -> some View {
         List {
             header(d, s)
-            if app.role != "viewer" { settings(d, s) }
+            settings(d, s)
             UsageSection(history: s.history, daily: $daily)
             HoursSection(days: s.online)
             SitesSection(sites: s.history["sites"])
@@ -104,7 +104,7 @@ struct DeviceDetail: View {
                     Text("Extra time until \(Clock.time(d.bonusUntil)), then the pause returns.").font(.footnote).foregroundStyle(.orange)
                 }
             }.padding(.vertical, 4)
-            if app.role != "viewer" { buttons(d) }
+            buttons(d)
         }
     }
 
@@ -114,21 +114,24 @@ struct DeviceDetail: View {
     }
 
     @ViewBuilder private func buttons(_ d: Device) -> some View {
-        HStack {
-            if d.state != "approved" {
-                Button("Approve") { send("Approved", "approve") }.buttonStyle(.borderedProminent)
-            } else if d.paused {
-                Button("Resume internet") { set("Internet resumed", "paused", false) }.buttonStyle(.borderedProminent)
-            } else {
-                Button("Pause internet") { set("Internet paused", "paused", true) }.buttonStyle(.bordered)
-            }
-            if d.state != "blocked" {
-                Button("Block") { send("Blocked", "block") }.buttonStyle(.bordered).tint(.red)
+        let approve = app.can("devices"), limit = app.can("limits")
+        if approve || (limit && d.state == "approved") {
+            HStack {
+                if d.state != "approved" {
+                    Button("Approve") { send("Approved", "approve") }.buttonStyle(.borderedProminent)
+                } else if limit && d.paused {
+                    Button("Resume internet") { set("Internet resumed", "paused", false) }.buttonStyle(.borderedProminent)
+                } else if limit {
+                    Button("Pause internet") { set("Internet paused", "paused", true) }.buttonStyle(.bordered)
+                }
+                if approve && d.state != "blocked" {
+                    Button("Block") { send("Blocked", "block") }.buttonStyle(.bordered).tint(.red)
+                }
             }
         }
-        if d.hasFamily && d.bonusUntil > 0 {
+        if limit && d.hasFamily && d.bonusUntil > 0 {
             Button("End extra time") { bonus(0) }
-        } else if d.hasFamily && d.state == "approved" && d.pausedNow {
+        } else if limit && d.hasFamily && d.state == "approved" && d.pausedNow {
             HStack {
                 Button("+30 min") { bonus(30) }.buttonStyle(.bordered)
                 Button("+1 hour") { bonus(60) }.buttonStyle(.bordered)
@@ -139,7 +142,7 @@ struct DeviceDetail: View {
     // MARK: Settings
 
     @ViewBuilder private func settings(_ d: Device, _ s: Snap) -> some View {
-        if d.state == "approved" {
+        if d.state == "approved" && app.can("limits") {
             Section("Limits") {
                 if d.canLimitSpeed { row("Speed limit", d.speed?.text ?? "None", .speed) }
                 row("Daily data limit", limitText(d.dayCap, s.today), .day)
@@ -151,15 +154,23 @@ struct DeviceDetail: View {
                 if d.hasFamily { row("Blocked sites", d.blocks.text(s.family["apps"]), .blocks) }
             }
         }
+        if app.can("internet", "devices") { networkSection(d) }
+        if app.can("devices") { deviceSection(d) }
+    }
+
+    @ViewBuilder private func networkSection(_ d: Device) -> some View {
         Section("Network") {
-            if d.state == "approved" { row("Internet through", d.vpnName.isEmpty ? "Normal connection" : "VPN: " + d.vpnName, .vpn) }
-            if !d.ip.isEmpty {
+            if d.state == "approved" && app.can("internet") { row("Internet through", d.vpnName.isEmpty ? "Normal connection" : "VPN: " + d.vpnName, .vpn) }
+            if !d.ip.isEmpty && app.can("internet") {
                 Button("Always give it \(d.ip)") {
                     app.act("Fixed address saved") { try await app.api.post("fixed_add", ["mac": d.mac, "ip": d.ip, "name": d.label]) }
                 }
             }
-            Button("Wake up (Wake-on-LAN)") { send("Wake signal sent", "wake") }
+            if app.can("devices") { Button("Wake up (Wake-on-LAN)") { send("Wake signal sent", "wake") } }
         }
+    }
+
+    private func deviceSection(_ d: Device) -> some View {
         Section("Device") {
             row("Name", d.label, .name)
             if d.state == "approved", let on = d.presence {

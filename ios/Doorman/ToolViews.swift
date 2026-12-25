@@ -120,8 +120,8 @@ struct OutagesView: View {
                 Section(header: Text("Recording"), footer: Text("Times are exact to about a minute. \"Router was off\" can be a power cut or a pulled plug: the router can't tell which. Its start can be up to 5 minutes early (15 on small routers).")) {
                     SwitchRow("Record outages", "Also how long the router itself was off, for example in a power cut", on: d["on"].bool) { on in
                         app.act(on ? "Recording outages" : "Stopped recording. The list stays") { try await app.api.post("outages_set", ["on": on]) }
-                    }.disabled(!app.canChange)
-                    if app.canChange && !list.isEmpty {
+                    }.disabled(!app.can("system"))
+                    if app.can("system") && !list.isEmpty {
                         TapRow("Clear log", "Deletes every entry on the router", danger: true) {
                             ui.ask("Clear the outage log?", "All \(list.count) entries are deleted on the router. This can't be undone.", "Clear", danger: true) {
                                 app.act("Log cleared") { try await app.api.post("outages_clear") }
@@ -207,7 +207,7 @@ struct PortCheckView: View {
                 if r["time"].int > 0 { result(r) } else {
                     Section { Note("The router tries to connect to 14 well-known risky ports on every device that is online at home. It only connects, it doesn't log in or change anything. This takes up to half a minute.") }
                 }
-                if app.canChange {
+                if app.can("tests") {
                     Button { Task { await scan() } } label: {
                         HStack { Text(r["time"].int > 0 ? "Check again" : "Check now"); Spacer(); if busy { ProgressView() } }
                     }.disabled(busy)
@@ -262,13 +262,13 @@ struct SchedulesView: View {
                         SwitchRow(Clock.show(s["time"].string) + "  " + s["title"].string, SchedulesView.days(s["days"].string), on: s["enabled"].bool) { on in
                             app.act(on ? "Schedule on" : "Schedule off") { try await app.api.post("schedule_set", ["id": s["id"].string, "enabled": on]) }
                         }
-                        .disabled(!app.canChange)
+                        .disabled(!app.can("system"))
                         .swipeActions {
-                            if app.canChange { Button("Remove", role: .destructive) { remove(s) } }
+                            if app.can("system") { Button("Remove", role: .destructive) { remove(s) } }
                         }
                     }
                 }
-                if app.canChange {
+                if app.can("system") {
                     TapRow("Add a schedule") { add(r["actions"]) }
                     if !list.isEmpty {
                         TapRow("Remove a schedule", danger: true) {
@@ -295,7 +295,7 @@ struct SchedulesView: View {
     private func add(_ actions: J) {
         ui.open {
             TaskForm(actions: actions.dict.map { ($0.key, $0.value.string) }.sorted { $0.1 < $1.1 }) { action, time, days in
-                func save() { app.act("Scheduled") { try await app.api.post("schedule_add", ["action": action, "time": time, "days": days]) } }
+                @MainActor func save() { app.act("Scheduled") { try await app.api.post("schedule_add", ["action": action, "time": time, "days": days]) } }
                 if action == "wifi_off" {
                     ui.ask("Turn all WiFi off?", "Every WiFi device disconnects, including extenders and mesh points that connect over WiFi. Add a \"Turn WiFi on\" schedule too, or WiFi stays off until the router restarts.", "Schedule") { save() }
                 } else { save() }
@@ -354,7 +354,7 @@ struct ActivityView: View {
         HStack {
             Text(e["text"].string.capitalizedFirst).subtitle(Clock.stamp(e["time"].int) + " · " + e["who"].string + (e["undone"].bool ? " · undone" : ""))
             Spacer()
-            if app.canChange && e["can_undo"].bool {
+            if !app.rights.none && e["can_undo"].bool {
                 Button("Undo") {
                     ui.ask("Undo this change?", "\"\(e["text"].string)\" is put back as it was. If the router stops answering, it undoes the undo within 90 seconds.", "Undo") {
                         app.act("Undone") { try await app.api.change("undo", ["id": e["id"].int]) }
@@ -452,20 +452,22 @@ struct DiagnosticsView: View {
     var body: some View {
         List {
             Section("Run on the router") {
-                tool("Ping", "Is a site or device answering?") { ask("Ping", "1.1.1.1") { try await app.api.post("ping", ["host": $0, "count": 10])["output"].string } }
-                tool("Traceroute", "Where along the way do packets get lost?") { ask("Traceroute", "8.8.8.8") { try await app.api.post("traceroute", ["host": $0])["output"].string } }
-                tool("Speed test", "Measured on the router itself, about 30 seconds") {
-                    run("Speed test") {
-                        let r = try await app.api.post("speedtest")
-                        return "Download  \(formatBits(r["down_bps"].double))\nUpload    " + (r["up_bps"].exists ? formatBits(r["up_bps"].double) : "needs curl on the router (Store)")
-                            + String(format: "\nPing      %.1f ms", r["ping_ms"].double) + "\nLoss      \(r["loss"].int)%"
+                if app.can("tests") {
+                    tool("Ping", "Is a site or device answering?") { ask("Ping", "1.1.1.1") { try await app.api.post("ping", ["host": $0, "count": 10])["output"].string } }
+                    tool("Traceroute", "Where along the way do packets get lost?") { ask("Traceroute", "8.8.8.8") { try await app.api.post("traceroute", ["host": $0])["output"].string } }
+                    tool("Speed test", "Measured on the router itself, about 30 seconds") {
+                        run("Speed test") {
+                            let r = try await app.api.post("speedtest")
+                            return "Download  \(formatBits(r["down_bps"].double))\nUpload    " + (r["up_bps"].exists ? formatBits(r["up_bps"].double) : "needs curl on the router (Store)")
+                                + String(format: "\nPing      %.1f ms", r["ping_ms"].double) + "\nLoss      \(r["loss"].int)%"
+                        }
                     }
                 }
-                if app.canChange { LinkRow("Open port check", "Risky services on your devices, and ports open to the internet") { PortCheckView() } }
+                if app.can("tests", "logs") { LinkRow("Open port check", "Risky services on your devices, and ports open to the internet") { PortCheckView() } }
             }
             Section("When something doesn't work") {
                 LinkRow("Router check", "Can this router run every Doorman feature? What to fix") { DoctorView() }
-                if app.canChange {
+                if app.can("logs") {
                     tool("Send diagnostics", "A report for the developer (no passwords)") {
                         busy = "Send diagnostics"
                         Task {

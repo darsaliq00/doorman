@@ -60,7 +60,8 @@ enum Keychain {
 final class AppState: ObservableObject {
     @Published var routers: [Router] = []
     @Published var currentId: String = ""
-    @Published var role: String = "owner"
+    /// What this person may do on the current router (Rights.swift).
+    @Published var rights = Rights()
     /// Bumped to make pages load again (after a change, or pull to refresh).
     @Published var reload = 0
     @Published var toast: String?
@@ -106,7 +107,7 @@ final class AppState: ObservableObject {
         if currentId == id { currentId = routers.first?.id ?? "" }
         persist()
     }
-    func pick(_ id: String) { currentId = id; persist(); reload += 1 }
+    func pick(_ id: String) { if id != currentId { rights = Rights() }; currentId = id; persist(); reload += 1 }
     private func persist() {
         if demo { return }
         if let d = try? JSONEncoder().encode(routers) { Keychain.set("routers", d) }

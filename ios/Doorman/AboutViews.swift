@@ -95,7 +95,7 @@ struct QuickSetupView: View {
             }
             Section(header: Text("Three steps"), footer: Text("Until protection is on, every device still gets internet. Turn it on in Devices when the list looks right.")) {
                 LinkRow("1. Internet connection", "Cable, PPPoE or WiFi", icon: "globe") { InternetView() }
-                if app.canChange { SlowRow("2. WiFi name and password", "The same for all your main WiFi networks") { try await wifi() } }
+                if app.can("wifi") { SlowRow("2. WiFi name and password", "The same for all your main WiFi networks") { try await wifi() } }
                 TapRow("3. Approve your devices", "The phones, computers and TVs that belong in your home") { app.tab = 1 }
             }
         }

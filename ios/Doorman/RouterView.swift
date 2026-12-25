@@ -2,17 +2,17 @@ import SwiftUI
 
 /// A page of the app: for the Router tab's menu, the search and the favourites on Home.
 struct Place: Identifiable {
-    enum Who { case anyone, change, owner }
     let id: String
     let sub: String
     let icon: String
     /// More words the search finds it by.
     let words: String
-    let who: Who
+    /// Any one of these permissions opens it (Rights). "owner" is only the owner; none is everyone.
+    let needs: [String]
     let page: @MainActor () -> AnyView
 
-    init<V: View>(_ title: String, _ sub: String, _ icon: String, _ words: String = "", _ who: Who = .anyone, @ViewBuilder page: @escaping @MainActor () -> V) {
-        id = title; self.sub = sub; self.icon = icon; self.words = words; self.who = who
+    init<V: View>(_ title: String, _ sub: String, _ icon: String, _ words: String = "", needs: [String] = [], @ViewBuilder page: @escaping @MainActor () -> V) {
+        id = title; self.sub = sub; self.icon = icon; self.words = words; self.needs = needs
         self.page = { AnyView(page()) }
     }
 }
@@ -35,11 +35,11 @@ enum Places {
         Place("Ad blocking", "Block ads and trackers with AdGuard Home", "hand.raised", "adblock adguard home dns ads trackers filter") { AdGuardView() },
     ]
     static let tools: [Place] = [
-        Place("Terminal", "Command line on the router", "terminal", "ssh shell command line root console", .change) { RouterTerminal() },
-        Place("Router settings (LuCI)", "Full OpenWrt settings", "slider.horizontal.3", "openwrt web advanced", .change) { RouterWebView(page: .luci) },
+        Place("Terminal", "Command line on the router", "terminal", "ssh shell command line root console", needs: ["terminal"]) { RouterTerminal() },
+        Place("Router settings (LuCI)", "Full OpenWrt settings", "slider.horizontal.3", "openwrt web advanced", needs: ["terminal"]) { RouterWebView(page: .luci) },
         Place("Diagnostics", "Ping, speed test, router check", "waveform.path.ecg", "ping traceroute speed test doctor bug report problem help send") { DiagnosticsView() },
-        Place("System log", "What the router notes, with a search", "doc.text.magnifyingglass", "syslog logread messages errors warnings kernel events", .change) { SystemLogView() },
-        Place("Open port check", "Risky services on your devices, and ports open to the internet", "exclamationmark.shield", "security risky telnet scan cameras vulnerable", .change) { PortCheckView() },
+        Place("System log", "What the router notes, with a search", "doc.text.magnifyingglass", "syslog logread messages errors warnings kernel events", needs: ["logs"]) { SystemLogView() },
+        Place("Open port check", "Risky services on your devices, and ports open to the internet", "exclamationmark.shield", "security risky telnet scan cameras vulnerable", needs: ["tests", "logs"]) { PortCheckView() },
         Place("Schedules", "Restart, guest WiFi, lag test", "calendar.badge.clock", "weekly restart timer night automatic") { SchedulesView() },
         Place("Weekly report", "Data, devices and outages", "chart.bar.doc.horizontal", "sunday summary data devices outages") { WeeklyView() },
         Place("Activity log", "Who changed what, with undo", "clock.arrow.circlepath", "history who changed undo") { ActivityView() },
@@ -47,9 +47,9 @@ enum Places {
     static let router: [Place] = [
         Place("Firmware and backup", "OpenWrt updates, save, restore", "square.and.arrow.down.on.square", "upgrade openwrt version owut sysupgrade save restore file configuration") { FirmwareView() },
         Place("Lights and USB", "Router lights, share a USB drive", "lightbulb", "led colour brightness night port drive disk file sharing samba media tv dlna") { LightsView() },
-        Place("People", "Who can use the app here", "person.2", "users admin viewer invite family share access", .owner) { PeopleView() },
+        Place("People", "Who can use the app here", "person.2", "users admin helper viewer invite family share access permission role", needs: ["owner"]) { PeopleView() },
         Place("Doorman on the router", "Browser version, package, remove", "shippingbox", "web app computer pc laptop doorman.lan apk ipk uninstall delete") { OnRouterView() },
-        Place("Quick setup", "Internet and WiFi, step by step", "wand.and.stars", "wizard start guide", .change) { QuickSetupView() },
+        Place("Quick setup", "Internet and WiFi, step by step", "wand.and.stars", "wizard start guide", needs: ["internet"]) { QuickSetupView() },
     ]
     static let app: [Place] = [
         Place("Theme", "Light, dark, colours, snow", "paintpalette", "mode night day pitch black oled colours colors look appearance style winter christmas") { LookView() },
@@ -69,14 +69,14 @@ enum Places {
         Place("Data use", "How much each device used", "chart.bar", "traffic month history gb usage") { DataView() },
         Place("Guest WiFi", "For visitors: internet only", "person.2.wave.2", "visitors friends timer isolate login page captive portal password qr") { GuestView() },
         Place("WiFi doctor", "Signal of every device", "stethoscope", "signal weak slow") { WifiDoctorView() },
-        Place("Best channel", "A quieter WiFi channel", "dial.low", "scan quiet interference neighbours slow", .change) { ChannelView() },
+        Place("Best channel", "A quieter WiFi channel", "dial.low", "scan quiet interference neighbours slow", needs: ["wifi"]) { ChannelView() },
         Place("Mesh WiFi", "More range with a second router", "point.3.connected.trianglepath.dotted", "second router extender repeater range 802.11s node coverage") { MeshView() },
     ]
 
     static func all(_ app: AppState) -> [Place] {
         [internet, home, tools, router, Places.app, elsewhere].flatMap { $0 }.filter { mine($0, app) }
     }
-    static func mine(_ p: Place, _ app: AppState) -> Bool { p.who == .anyone || app.isOwner || (p.who == .change && app.canChange) }
+    static func mine(_ p: Place, _ app: AppState) -> Bool { p.needs.isEmpty || app.rights.can(p.needs) }
 
     /// "Wi-Fi" and "WiFi" are the same. Words match from their start ("port" isn't in "report").
     private static func words(_ s: String) -> [String] {
@@ -143,7 +143,7 @@ struct RouterView: View {
         group("Home network", Places.home)
         group("Tools", Places.tools)
         group("This router", Places.router)
-        if app.canChange {
+        if app.can("restart") {
             Section {
                 TapRow("Restart the router", "The internet is off for about a minute", danger: true) { app.askReboot(ui) }
             }

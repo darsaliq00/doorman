@@ -50,9 +50,10 @@ struct Root: View {
         .tint(look.style.color)
         .animation(.default, value: app.toast)
         .sheet(isPresented: $settings) { NavigationStack { SettingsView() } }
+        // Again after every reload: the owner can change what someone may do at any time.
+        .task(id: "\(app.currentId)-\(app.reload)") { if !app.routers.isEmpty { await app.askRights() } }
         .task(id: app.currentId) {
             if app.routers.isEmpty { return }
-            if let w = try? await app.api.get("whoami") { app.role = w["role"].string.isEmpty ? "owner" : w["role"].string }
             PkgQueue.shared.watch(app)
             try? await Updates.shared.check(app)
         }

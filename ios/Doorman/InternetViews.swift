@@ -23,7 +23,7 @@ struct InternetView: View {
                         Note("Internet over WiFi (\"\(s["wifi"]["ssid"].string)\") is also set up and takes over when the cable has no internet.")
                     }
                 }
-                if app.canChange { choices(s) }
+                if app.can("internet") { choices(s) }
             }
         }
         .page("Internet connection", ui)
@@ -155,7 +155,7 @@ struct AccessPointView: View {
                     : "Access point mode: plug the main router into this router's WAN port (it becomes one more LAN port). Your WiFi stays the same; devices get their addresses from the main router. Doorman keeps working, device approval included, as long as the app can reach the router.")) {
                     Text(ap ? "Access point mode" : "Router mode").font(.headline).subtitle(text(s, ap))
                 }
-                if app.canChange {
+                if app.can("internet") {
                     if ap { TapRow("Back to router mode") { toRouter() } } else {
                         TapRow("Switch to access point") {
                             ui.open { AccessPointForm(direct: app.current?.direct ?? false) { confirm($0, $1) } }
@@ -270,7 +270,7 @@ struct UplinkView: View {
                         Text("Use another WiFi network for this router's internet, for example where there's no cable to the main router, or a phone's hotspot. Your own WiFi, devices and settings stay as they are.")
                     }
                 }
-                if app.canChange {
+                if app.can("internet") {
                     LinkRow(on ? "Choose another network" : "Find networks") { UplinkScanView() }
                     if on {
                         TapRow("Turn off", danger: true) {
@@ -358,7 +358,7 @@ struct FailoverView: View {
                     Text("This router has no internet (WAN) connection of its own, so there is nothing to back up.")
                 } else {
                     status(s)
-                    if app.canChange { actions(s) }
+                    if app.can("internet") { actions(s) }
                 }
             }
         }
@@ -466,7 +466,7 @@ struct DdnsView: View {
                 } else {
                     Section { Note("Dynamic DNS keeps a name like myhome.duckdns.org pointing at your home when the address changes. You need a free account at one of the services. The name alone opens nothing: that takes a port forward or a VPN server.") }
                 }
-                if app.canChange {
+                if app.can("internet") {
                     if shared == nil && !ip.isEmpty { TapRow(s["on"].bool ? "Change" : "Set up") { pick(s) } }
                     if s["on"].bool {
                         TapRow("Turn off", danger: true) { app.act("Dynamic DNS is off") { try await app.api.post("ddns_set", ["set": ["on": false]]) } }

@@ -30,7 +30,7 @@ struct VpnView: View {
                     Text("This router is an access point. The VPN has to run on the main router.")
                 } else if !s["installed"].bool {
                     Section { Text("Send some devices' internet through a VPN, while the others keep the normal internet. It needs WireGuard on the router, and a WireGuard config from your VPN provider.") }
-                    if app.canChange {
+                    if app.can("software") {
                         TapRow("Install WireGuard") {
                             let names = s["packages"].strings
                             PkgQueue.shared.run(app, "pkg_install", names.isEmpty ? ["wireguard-tools"] : names, done: "WireGuard installed. Now add your config.")
@@ -46,7 +46,7 @@ struct VpnView: View {
                             }
                         }
                     }
-                    if app.canChange { TapRow("Add VPN") { add() } }
+                    if app.can("internet") { TapRow("Add VPN") { add() } }
                 }
             }
         }
@@ -140,9 +140,9 @@ struct VpnProfileView: View {
                 Section("Devices on this VPN") {
                     if mine.isEmpty { Text("None").foregroundStyle(.secondary) }
                     ForEach(mine) { d in DotRow(d.online ? .green : .gray, d.label, d.ip.isEmpty ? d.mac : d.ip) }
-                    if app.canChange { TapRow("Choose devices") { pick(p, devices) } }
+                    if app.can("internet") { TapRow("Choose devices") { pick(p, devices) } }
                 }
-                if app.canChange { settings(p) }
+                if app.can("internet") { settings(p) }
             }
             .navigationTitle(p["name"].string)
         }

@@ -3,12 +3,6 @@ import SwiftUI
 // Parts that many pages share: rows, and one place for a page's questions,
 // forms and sheets.
 
-extension AppState {
-    /// This person may change things on the router.
-    var canChange: Bool { role != "viewer" }
-    var isOwner: Bool { role == "owner" }
-}
-
 extension Clock {
     /// "3 Jan, 14:10"
     static func stamp(_ t: Int) -> String {

@@ -87,7 +87,7 @@ struct FirmwareView: View {
         List {
             firmware
             Section(header: Text("Backup"), footer: Text("A backup holds all router settings, WiFi passwords too. Automatic ones are taken when you open the app, and stay on this phone.")) {
-                if app.canChange {
+                if app.can("system") {
                     SwitchRow("Automatic backup", "Every week and before each firmware upgrade", on: auto) { on in setAuto(on) }
                     if !saved.isEmpty {
                         LinkRow("Restore a saved backup", "\(saved.count) on this phone, newest \(AutoBackup.name(saved[0]))") { BackupsView() }
@@ -98,7 +98,7 @@ struct FirmwareView: View {
                         app.shareText(r["name"].text ?? "router-backup.tar.gz", d, ui)
                     }
                     TapRow("Restore settings from a file", "The router restarts afterwards") { picking = true }
-                } else { Note("Only the owner or an admin can save and restore settings.") }
+                } else { Note("Saving and restoring settings needs the permission \"Firmware and backups\".") }
             }
         }
         .page("Firmware and backup", ui)
@@ -133,7 +133,7 @@ struct FirmwareView: View {
             if let f = found {
                 if f["available"].bool { state(f) } else {
                     Text("Upgrade tool missing").subtitle("owut checks for new firmware and installs it.")
-                    if app.canChange { SlowRow("Install owut") { try await app.api.post("install", ["package": "owut"]); await check() } }
+                    if app.can("software") { SlowRow("Install owut") { try await app.api.post("install", ["package": "owut"]); await check() } }
                 }
             }
             Button { Task { await check() } } label: {
@@ -167,7 +167,7 @@ struct FirmwareView: View {
         if f["last_upgrade"]["state"].string == "failed" {
             DotRow(.red, "The last upgrade failed", "The router still runs its old firmware.\n" + f["last_upgrade"]["reason"].string)
         }
-        if !f["up_to_date"].bool && app.canChange {
+        if !f["up_to_date"].bool && app.can("system") {
             Button { ask(back, lost) } label: { HStack { Text("Upgrade now").bold(); Spacer(); if upgrading { ProgressView() } } }.disabled(upgrading)
         }
     }
@@ -261,61 +261,6 @@ struct BackupsView: View {
 
 // MARK: - People
 
-struct PeopleView: View {
-    @EnvironmentObject var app: AppState
-    @StateObject private var ui = Popups()
-
-    var body: some View {
-        Loader(load: { try await $0.need("users")["users"].array }) { users in
-            List {
-                Section(footer: Text("Everyone also needs a way to reach the router over Tailscale: invite them to your tailnet, or share just the router with them from the Tailscale admin page (Share node).")) {
-                    ForEach(users.indices, id: \.self) { i in row(users[i]) }
-                }
-                TapRow("Invite someone") { invite() }
-            }
-        }
-        .page("People", ui)
-    }
-
-    @ViewBuilder private func row(_ u: J) -> some View {
-        let id = u["id"].string, name = u["name"].string
-        HStack {
-            Text(id == "owner" ? "You (owner)" : name).subtitle(PeopleView.role(u["role"].string))
-            Spacer()
-            if id != "owner" {
-                Button("Remove", role: .destructive) {
-                    ui.ask("Remove \(name)?", "Their Doorman app stops working with this router at once.", "Remove", danger: true) {
-                        app.act("Removed") { try await app.api.post("user_del", ["id": id]) }
-                    }
-                }.buttonStyle(.bordered)
-            }
-        }
-    }
-
-    static func role(_ r: String) -> String {
-        switch r {
-        case "owner": return "Everything, including people"
-        case "admin": return "Admin: everything except managing people"
-        default: return "Viewer: can look, can't change anything"
-        }
-    }
-
-    private func invite() {
-        ui.choose("Invite as", [Option("Viewer", "Can look, can't change anything"), Option("Admin", "Can change settings")]) { pick in
-            ui.form("Their name", [Field("Name", needed: true)], button: "Invite") { v in
-                Task {
-                    do {
-                        let r = try await app.api.post("user_add", ["name": v[0], "role": pick == 1 ? "admin" : "viewer"])
-                        ui.open { QRView(title: "Invite " + r["name"].string, payload: r["pair_url"].string,
-                                         note: "In their Doorman app: Routers, Add a router, Scan the router's QR code.\nThis code is their own key to your router: only show it to them.") }
-                    } catch { app.show("Failed: " + error.localizedDescription) }
-                    app.reload += 1
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Doorman on the router
 
 /// Doorman's web app on the router (package doorman-web), at http://doorman.lan.
@@ -332,10 +277,12 @@ struct OnRouterView: View {
             Section(header: Text("Doorman in the browser"), footer: Text(how + " It works only at home, on the router's own network.")) {
                 SlowRow("Doorman web", "Install it on the router, or open it") { try await browser() }
             }
-            if app.isOwner {
+            if app.can("doorman") {
                 Section {
                     TapRow("Install router package from file", "Update Doorman on the router by hand with a .apk or .ipk") { picking = true }
                 }
+            }
+            if app.isOwner {
                 Section {
                     LinkRow("Remove Doorman from this router", "Every device gets normal internet again") { RemoveView() }
                 }
@@ -355,8 +302,8 @@ struct OnRouterView: View {
         }
         if p["installed"].bool {
             ui.ask("Doorman in the browser", how, "Open it here") { openURL(URL(string: OnRouterView.web)!) }
-        } else if !app.canChange {
-            ui.info("Doorman in the browser", "It isn't on this router yet. The owner or an admin can install it.")
+        } else if !app.can("software") {
+            ui.info("Doorman in the browser", "It isn't on this router yet. The owner can install it, or an admin.")
         } else {
             ui.ask("Install Doorman web?", "Puts Doorman's web app on the router, from its GitHub releases.\n\n" + how, "Install") {
                 PkgQueue.shared.run(app, "pkg_install", ["doorman-web"], done: "Installed: open doorman.lan")
@@ -461,7 +408,7 @@ struct UpdatesView: View {
                 if let r = updates.router { LabeledContent("On the router", value: r) }
                 LabeledContent("This iPhone app", value: Updates.mine)
             }
-            if updates.routerBehind && app.canChange { TapRow("Update the router") { updates.updateRouter(app, ui) } }
+            if updates.routerBehind && app.can("software") { TapRow("Update the router") { updates.updateRouter(app, ui) } }
             Section(footer: Text("The iPhone app has its own version number. It can't update itself: install a newer file the same way you installed this one.")) {
                 if !updates.notes.isEmpty { TapRow("What's new") { ui.output("What's new", updates.notes) } }
                 Link("Releases on GitHub", destination: URL(string: "https://github.com/darsaliq00/doorman/releases")!)

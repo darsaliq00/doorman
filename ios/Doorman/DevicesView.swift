@@ -24,7 +24,7 @@ struct DevicesView: View {
                         app.act(on ? "Protection on" : "Protection off") { try await app.api.post("enforce", ["on": on]) }
                     })) {
                         Text("Protection").subtitle(d.enforce ? "New devices get no internet until you approve them" : "Off: every device gets internet")
-                    }.disabled(app.role == "viewer")
+                    }.disabled(!app.can("devices"))
                     Button { macFilter = true } label: {
                         Label("MAC filter", systemImage: "list.bullet.rectangle")
                             .subtitle("Allowed \(d.devices.filter { $0.state == "approved" }.count) · blocked \(d.devices.filter { $0.state == "blocked" }.count) · add devices by MAC")
@@ -76,7 +76,7 @@ struct DevicesView: View {
                 ForEach(list) { dev in
                     NavigationLink { DeviceDetail(mac: dev.mac) } label: { DeviceRow(dev: dev, rate: speed[dev.mac]) }
                         .swipeActions(edge: .trailing) {
-                            if app.role != "viewer" {
+                            if app.can("devices") {
                                 if dev.state != "blocked" {
                                     Button("Block") { app.act("Blocked") { try await app.api.post("block", ["mac": dev.mac]) } }.tint(.red)
                                 }
@@ -138,7 +138,7 @@ struct MacFilterView: View {
                 Text("Allowed devices get internet. Blocked ones get none, and no access to your other devices. " +
                      (enforce ? "New devices wait for your approval." : "Protection is off, so devices on neither list get internet too."))
                     .font(.footnote).foregroundStyle(.secondary)
-                if app.role != "viewer" {
+                if app.can("devices") {
                     Toggle(isOn: Binding(get: { wifiBlock }, set: { on in
                         app.act(on ? "Blocked devices can't join the WiFi" : "Off") { try await app.api.post("wifi_block", ["on": on]) }
                     })) { Text("Keep blocked devices off the WiFi").subtitle("They can't even join (unblocking takes up to 2 minutes)") }
@@ -151,7 +151,7 @@ struct MacFilterView: View {
         .navigationTitle("MAC filter")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-            if app.role != "viewer" {
+            if app.can("devices") {
                 ToolbarItem(placement: .primaryAction) {
                     Menu { Button("Add one MAC") { adding = true }; Button("Add a list") { bulk = true } } label: { Image(systemName: "plus") }
                 }
@@ -187,7 +187,7 @@ struct MacFilterView: View {
             ForEach(l) { d in
                 Text(d.label).subtitle(d.mac + (d.privateMac ? " · private MAC" : "") + (d.online ? " · online" : ""))
                     .swipeActions {
-                        if app.role != "viewer" {
+                        if app.can("devices") {
                             Button("Remove", role: .destructive) { app.act("Removed") { try await app.api.post("forget", ["mac": d.mac]) } }
                             if state != "blocked" { Button("Block") { app.act("Blocked") { try await app.api.post("block", ["mac": d.mac]) } }.tint(.orange) }
                             if state != "approved" { Button("Allow") { app.act("Allowed") { try await app.api.post("approve", ["mac": d.mac]) } }.tint(.green) }

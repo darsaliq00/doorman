@@ -20,14 +20,14 @@ struct NetworksView: View {
             List {
                 Section(footer: Text("Keep smart-home gadgets, cameras or guests on a network of their own, and choose what each one may reach.")) {
                     ForEach(nets.indices, id: \.self) { i in
-                        if app.canChange {
+                        if app.can("internet") {
                             TapRow(name(nets[i]), text(nets[i])) { menu(nets[i], nets) }
                         } else {
                             Text(name(nets[i])).subtitle(text(nets[i]))
                         }
                     }
                 }
-                if app.canChange { TapRow("Add network") { ui.open { NetworkForm(ports: ports(vlans)) { add($0) } } } }
+                if app.can("internet") { TapRow("Add network") { ui.open { NetworkForm(ports: ports(vlans)) { add($0) } } } }
             }
         }
         .page("Networks", ui)
@@ -133,13 +133,13 @@ struct InterfacesView: View {
                 Section("Interfaces") {
                     ForEach(ifaces.indices, id: \.self) { i in
                         let f = ifaces[i]
-                        tappable(app.canChange && !f["loopback"].bool, f["up"].bool, f["name"].string + (f["current"].bool ? " (this app)" : ""), text(f)) { menu(f, r) }
+                        tappable(app.can("internet") && !f["loopback"].bool, f["up"].bool, f["name"].string + (f["current"].bool ? " (this app)" : ""), text(f)) { menu(f, r) }
                     }
-                    if app.canChange { TapRow("Add interface") { add(r) } }
+                    if app.can("internet") { TapRow("Add interface") { add(r) } }
                 }
                 Section("Devices") {
                     ForEach(devices.indices, id: \.self) { i in
-                        tappable(app.canChange, devices[i]["up"].bool, devices[i]["name"].string, deviceText(devices[i])) { deviceMenu(devices[i], devices) }
+                        tappable(app.can("internet"), devices[i]["up"].bool, devices[i]["name"].string, deviceText(devices[i])) { deviceMenu(devices[i], devices) }
                     }
                 }
                 if r["vlans"].exists { vlans(r["vlans"], r) }
@@ -297,7 +297,7 @@ struct InterfacesView: View {
             }
             ForEach(bv.indices, id: \.self) { i in vlanRow(bv[i], "VLAN \(bv[i]["vid"].int) on \(bv[i]["bridge"].string)", portsText(bv[i]), v) }
             ForEach(tv.indices, id: \.self) { i in vlanRow(tv[i], tv[i]["device"].string, "VLAN \(tv[i]["vid"].int) tagged on \(tv[i]["port"].string)", v) }
-            if app.canChange {
+            if app.can("internet") {
                 TapRow("Add VLAN", "On the LAN ports, or tagged on one port (e.g. an ISP VLAN on wan)") { addVlan(v, r) }
             }
         }
@@ -311,7 +311,7 @@ struct InterfacesView: View {
     @ViewBuilder private func vlanRow(_ x: J, _ title: String, _ text: String, _ v: J) -> some View {
         let used = x["interfaces"].strings
         let sub = text + (used.isEmpty ? "\nNo interface uses it yet" : "\nUsed by " + used.joined(separator: ", "))
-        if app.canChange { TapRow(title, sub) { vlanMenu(x, title, v) } } else { Text(title).subtitle(sub) }
+        if app.can("internet") { TapRow(title, sub) { vlanMenu(x, title, v) } } else { Text(title).subtitle(sub) }
     }
 
     private func vlanMenu(_ x: J, _ title: String, _ v: J) {
@@ -421,7 +421,7 @@ struct LanView: View {
                     edit("Address", r["ipaddr"].string + " · " + r["netmask"].string) { address(r) }
                 }
                 Section(header: Text("DHCP"), footer: Text("DHCP gives each device its address. Turn it off only when another device in your network does that.")) {
-                    if app.canChange {
+                    if app.can("internet") {
                         SwitchRow("Give out addresses", on: d["enabled"].bool) { on in
                             if on { app.act("DHCP on") { try await app.api.change("dhcp_server", ["on": true]) }; return }
                             ui.ask("Turn DHCP off?", "Devices that join get no address from this router any more. Do this only when another device in your network gives them out. " + undoShort, "Turn off", danger: true) {
@@ -443,7 +443,7 @@ struct LanView: View {
     }
 
     @ViewBuilder private func edit(_ title: String, _ sub: String, _ run: @escaping () -> Void) -> some View {
-        if app.canChange { TapRow(title, sub, run: run) } else { Text(title).subtitle(sub) }
+        if app.can("internet") { TapRow(title, sub, run: run) } else { Text(title).subtitle(sub) }
     }
 
     private func range(_ r: J) -> String {
@@ -514,7 +514,7 @@ struct ForwardsView: View {
                     if list.isEmpty { Text("No port forwards").foregroundStyle(.secondary) }
                     ForEach(list.indices, id: \.self) { i in row(list[i]) }
                 }
-                if app.canChange { TapRow("Add port forward") { ui.open { ForwardForm(old: J(nil)) { set in
+                if app.can("internet") { TapRow("Add port forward") { ui.open { ForwardForm(old: J(nil)) { set in
                     app.act("Port forward added") { try await app.api.post("forward_add", set) }
                 } } } }
             }
@@ -529,7 +529,7 @@ struct ForwardsView: View {
 
     @ViewBuilder private func row(_ f: J) -> some View {
         let id = f["id"].string
-        if app.canChange {
+        if app.can("internet") {
             HStack {
                 Button { menu(f) } label: { Text(f["name"].text ?? "Port forward").foregroundStyle(Color.primary).subtitle(text(f)) }.buttonStyle(.borderless)
                 Spacer()

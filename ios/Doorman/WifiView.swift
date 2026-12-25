@@ -25,9 +25,9 @@ struct WifiView: View {
                 }
                 Section("Tools") {
                     LinkRow("WiFi doctor", "Signal of every device", icon: "stethoscope") { WifiDoctorView() }
-                    if app.canChange { LinkRow("Best channel", "Listens to the WiFi around you and offers a quieter channel", icon: "chart.bar") { ChannelView() } }
+                    if app.can("wifi") { LinkRow("Best channel", "Listens to the WiFi around you and offers a quieter channel", icon: "chart.bar") { ChannelView() } }
                     LinkRow("Mesh WiFi", "More WiFi range with a second router", icon: "point.3.connected.trianglepath.dotted") { MeshView() }
-                    if app.canChange {
+                    if app.can("restart", "wifi") {
                         TapRow("Restart WiFi", "Fixes most WiFi hiccups; devices reconnect in seconds") {
                             ui.ask("Restart WiFi?", "Every WiFi device drops off for a few seconds, this phone too.", "Restart") {
                                 app.act("WiFi restarting") { try await app.api.post("wifi_restart") }
@@ -130,9 +130,9 @@ struct WifiNetworkView: View {
             List {
                 Section {
                     Text(n["ssid"].string).font(.headline).subtitle(band + " · \(n["clients"].array.count) connected")
-                    if app.canChange { TapRow("Share with QR") { app.shareWifi(id, ui) } }
+                    if app.can("wifi") { TapRow("Share with QR") { app.shareWifi(id, ui) } }
                 }
-                if app.canChange {
+                if app.can("wifi") {
                     Section {
                         SwitchRow("On", on: n["enabled"].bool) { on in
                             if on { set("WiFi on", ["enabled": true]); return }
@@ -174,13 +174,13 @@ struct GuestView: View {
             List {
                 if !g["exists"].bool {
                     Section { Text("A separate network for visitors: internet only, no access to your devices.") }
-                    if app.canChange { TapRow("Set up guest WiFi") { setup(nil) } }
+                    if app.can("guest") { TapRow("Set up guest WiFi") { setup(nil) } }
                 } else {
                     Section(footer: Text(g["off_at"].int > 0 ? "Turns off by itself at \(Clock.time(g["off_at"].int))." : "")) {
                         SwitchRow(first["ssid"].text ?? "Guest WiFi", g["enabled"].bool ? "On · \(nets.reduce(0) { $0 + $1["clients"].array.count }) connected" : "Off", on: g["enabled"].bool) { on in
                             app.act(on ? "Guest WiFi on" : "Guest WiFi off") { try await app.api.change("guest_enable", ["on": on]) }
-                        }.disabled(!app.canChange)
-                        if app.canChange {
+                        }.disabled(!app.can("guest"))
+                        if app.can("guest") {
                             TapRow("Share with QR") { app.shareWifi(first["id"].string, ui) }
                             TapRow("Name, password and timer") { setup(first["ssid"].string) }
                             if g["rotate"].exists { TapRow("New guest password", rotateText(g)) { rotate(first["id"].string) } }
@@ -240,7 +240,7 @@ struct PortalView: View {
                         ForEach(guests.indices, id: \.self) { i in
                             let g = guests[i], name = g["name"].text ?? g["mac"].string
                             let sub = "\(g["ip"].string) · \(formatDuration(g["left"].int)) left"
-                            if app.canChange {
+                            if app.can("guest") {
                                 TapRow(name, sub) {
                                     ui.ask("Log \(name) out?", "It has to use the login page again.", "Log out") {
                                         app.act("Logged out") { try await app.api.post("portal_kick", ["mac": g["mac"].string]) }
@@ -249,7 +249,7 @@ struct PortalView: View {
                             } else { Text(name).subtitle(sub) }
                         }
                     }
-                    if app.canChange {
+                    if app.can("guest") {
                         Section {
                             TapRow("Edit the page", "Title, text, code and time") { edit(s) }
                             TapRow("Turn off login page", "Guests get internet right away", danger: true) {
@@ -259,7 +259,7 @@ struct PortalView: View {
                     }
                 } else {
                     Section { Text("People on the guest WiFi see a page of yours first and tap Connect. Their phone opens it by itself. It's off now.") }
-                    if app.canChange { TapRow("Turn on") { edit(s) } }
+                    if app.can("guest") { TapRow("Turn on") { edit(s) } }
                 }
             }
         }
@@ -296,9 +296,9 @@ struct RadioView: View {
                     SwitchRow("Radio on", "When off, there is no WiFi on \(bandName(band))", on: r["enabled"].bool) { on in
                         if on { set("Radio on", ["enabled": true]); return }
                         ui.ask("Turn the \(bandName(band)) radio off?", "Every device on it moves to another band or loses WiFi.", "Turn off", danger: true) { set("Radio off", ["enabled": false]) }
-                    }.disabled(!app.canChange)
+                    }.disabled(!app.can("wifi"))
                     let now = channel + (live.isEmpty || live == channel ? "" : ", now on \(live)")
-                    if app.canChange {
+                    if app.can("wifi") {
                         TapRow("Channel", now) { pickChannel(band, channel) }
                         TapRow("Channel width", Wifi.width(r["htmode"].string)) { pickWidth(band, r["htmode"].string) }
                     } else {
@@ -345,7 +345,7 @@ struct SteerRow: View {
                 ui.ask("Separate names again?", "The networks get their old names back. Devices on the 5 GHz network have to join it again.", "Separate") {
                     app.act("Separate names again") { try await app.api.change("wifi_steer_set", ["on": false]) }
                 }
-            }.disabled(!app.canChange)
+            }.disabled(!app.can("wifi"))
         }
     }
 
@@ -419,7 +419,7 @@ struct WifiDoctorView: View {
                         DotRow(color(c["rating"].string), c["name"].text ?? c["mac"].string, text(c))
                     }
                 }
-                if app.canChange { LinkRow("Find the best channel") { ChannelView() } }
+                if app.can("wifi") { LinkRow("Find the best channel") { ChannelView() } }
             }
         }
         .navigationTitle("WiFi doctor")
@@ -470,7 +470,7 @@ struct ChannelView: View {
             VStack(spacing: 4) {
                 ForEach(chans.indices, id: \.self) { i in bar(chans[i], top, now, best) }
             }.padding(.vertical, 4)
-            if r["better"].bool && app.canChange {
+            if r["better"].bool && app.can("wifi") {
                 TapRow("Switch to channel \(best)") {
                     ui.ask("Switch to channel \(best)?", "WiFi on \(bandName(r["band"].string)) drops for a few seconds while it moves." + (r["band"].string == "5g" ? " Extenders and mesh points on this band reconnect by themselves." : ""), "Switch") {
                         app.act("Moved to channel \(best)") { try await app.api.change("radio_set", ["id": r["radio"].string, "channel": String(best)]) }

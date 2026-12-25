@@ -34,23 +34,23 @@ struct LightsView: View {
         let single = list.filter { !$0["port"].bool && !inGroups.contains($0["name"].string) }
         let ports = list.filter { $0["port"].bool }
         Section("Lights") {
-            if app.canChange {
+            if app.can("restart") {
                 TapRow("All lights on") { app.act("Lights on") { try await app.api.post("lights", ["on": true]) } }
                 TapRow("All lights off") { app.act("Lights off") { try await app.api.post("lights", ["on": false]) } }
             }
             ForEach(groups.indices, id: \.self) { i in
                 let g = groups[i]
-                LinkRow(LightsView.pretty(g["name"].string) + " colour", LightsView.now(g)) { LightColorView(group: g, rgb: d["rgb"]) }.disabled(!app.canChange)
+                LinkRow(LightsView.pretty(g["name"].string) + " colour", LightsView.now(g)) { LightColorView(group: g, rgb: d["rgb"]) }.disabled(!app.can("restart"))
             }
             ForEach(single.indices, id: \.self) { i in
                 let l = single[i]
                 SwitchRow(LightsView.pretty(l["name"].string), "Now: " + l["trigger"].string, on: l["brightness"].int > 0) { on in
                     app.act { try await app.api.post("led_set", ["name": l["name"].string, "brightness": on ? max(1, l["max"].int) : 0]) }
-                }.disabled(!app.canChange)
+                }.disabled(!app.can("restart"))
             }
         }
         Section(footer: Text(ports.isEmpty ? "This router's Ethernet port lights are wired to the switch chip and can't be switched by software." : "")) {
-            if !ports.isEmpty && app.canChange {
+            if !ports.isEmpty && app.can("restart") {
                 TapRow("Port lights on") { app.act("Port lights on") { try await app.api.post("port_lights", ["on": true]) } }
                 TapRow("Port lights off") { app.act("Port lights off") { try await app.api.post("port_lights", ["on": false]) } }
             }
@@ -72,7 +72,7 @@ struct LightsView: View {
         ForEach(drives.indices, id: \.self) { i in drive(drives[i], u, host) }
         Section(header: Text("USB"), footer: Text(!u["support"].bool ? "This router has USB, but can't read drives yet."
                                                   : drives.isEmpty ? "Plug a USB drive into the router to share it with computers, phones and TVs at home." : "")) {
-            if app.canChange {
+            if app.can("software") {
                 if !u["support"].bool {
                     TapRow("Install USB drive support") {
                         ui.ask("Install USB drive support?", "Installs the drivers for USB drives (FAT, exFAT, NTFS, ext4) and turns on automatic mounting. Then plug the drive in.", "Install") {
@@ -107,12 +107,12 @@ struct LightsView: View {
         let share = d["share_name"].text ?? name
         Section("USB drive") {
             Text(name).subtitle(size + d["fs"].string + (d["read_only"].bool ? " · read-only" : ""))
-            if u["smb"]["installed"].bool && app.canChange {
+            if u["smb"]["installed"].bool && app.can("system") {
                 SwitchRow("File sharing", d["shared"].bool ? "Files app: Connect to Server, smb://\(host)/\(share)\nWindows: \\\\\(host)\\\(share)" : "Share this drive with computers and phones at home", on: d["shared"].bool) { on in
                     app.act(on ? "Shared" : "Not shared") { try await app.api.post("usb_share", ["path": path, "on": on]) }
                 }
             }
-            if u["dlna"]["installed"].bool && app.canChange {
+            if u["dlna"]["installed"].bool && app.can("system") {
                 SwitchRow("Media for TVs", d["tv"].bool ? "TVs find it as \"\(u["dlna"]["name"].string)\" (DLNA)" : "Let smart TVs play videos, music and photos from this drive", on: d["tv"].bool) { on in
                     app.act(on ? "On for TVs" : "Off for TVs") { try await app.api.post("usb_tv", ["path": path, "on": on]) }
                 }

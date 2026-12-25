@@ -425,7 +425,7 @@ struct MeshView: View {
                     ForEach(list.indices, id: \.self) { i in node(list[i]) }
                 }
             }
-            if app.canChange {
+            if app.can("wifi") {
                 button("Add a mesh router") { startAdding(on) }
                 if on {
                     TapRow("Turn the mesh off", danger: true) {
@@ -442,7 +442,7 @@ struct MeshView: View {
         let word = dbm >= -60 ? "Strong" : dbm >= -70 ? "Good" : dbm >= -78 ? "Weak" : "Very weak"
         let info = r["linked"].bool ? "\(word) signal (\(dbm) dBm) · up to \(r["tx_mbit"].int) Mbit/s" : "Not connected"
         let row = DotRow(r["linked"].bool ? .green : .gray, label, info + (ip.isEmpty ? "" : "\n" + ip))
-        if app.canChange && !ip.isEmpty {
+        if app.can("wifi") && !ip.isEmpty {
             Button { menu(r, label) } label: { row.foregroundStyle(Color.primary).multilineTextAlignment(.leading) }.disabled(m.busy)
         } else { row }
     }

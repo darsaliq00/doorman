@@ -43,7 +43,9 @@ jobs:
           xcodebuild -project ios/Doorman.xcodeproj -scheme Doorman -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build > sim-build.log 2>&1 || {
-              grep -E "error:|: error" sim-build.log | sort -u | head -60; tail -5 sim-build.log; exit 1; }
+              grep -E "error:|: error" sim-build.log | sort -u | head -60 | tee errors.txt; tail -5 sim-build.log
+              # One annotation, so the errors can be read without signing in.
+              echo "::error::$(head -c 3500 errors.txt | awk '{printf "%s%%0A", $0}')"; exit 1; }
           test -d build/sim/Build/Products/Debug-iphonesimulator/Doorman.app
 
       - name: Screenshots (demo mode in the simulator)
@@ -60,7 +62,7 @@ jobs:
             sleep 6
             xcrun simctl io "$DEV" screenshot shots/tab$t.png
           done
-          for p in device usage family profile data speed blocks map internet vpn lag game networks forwards lan adguard outages weekly ports activity status firmware lights people guest channel mesh package theme alerts lock about terminal setup updates; do
+          for p in device usage family profile data speed blocks map internet vpn lag game networks forwards lan adguard outages weekly ports activity status firmware lights people access guest channel mesh package theme alerts lock about terminal setup updates; do
             xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
             xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -page $p
             sleep 4
@@ -76,7 +78,9 @@ jobs:
           xcodebuild -project ios/Doorman.xcodeproj -scheme Doorman -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dev \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > dev-build.log 2>&1 || {
-              grep -E "error:|: error" dev-build.log | sort -u | head -60; tail -5 dev-build.log; exit 1; }
+              grep -E "error:|: error" dev-build.log | sort -u | head -60 | tee errors.txt; tail -5 dev-build.log
+              # One annotation, so the errors can be read without signing in.
+              echo "::error::$(head -c 3500 errors.txt | awk '{printf "%s%%0A", $0}')"; exit 1; }
           mkdir -p Payload
           cp -R build/dev/Build/Products/Release-iphoneos/Doorman.app Payload/
           zip -qr Doorman-unsigned.ipa Payload

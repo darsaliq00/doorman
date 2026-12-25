@@ -173,7 +173,7 @@ extension Demo {
         case "usb":
             return ["support": true, "ports": true, "smb": ["installed": true], "dlna": ["installed": false],
                     "drives": [["path": "/mnt/sda1", "share_name": "Movies", "fs": "ext4", "size_kb": 976_000_000, "free_kb": 412_000_000, "shared": true, "tv": false, "read_only": false] as [String: Any]]]
-        case "users": return ["users": [["id": "u1", "name": "Sam", "role": "admin"], ["id": "u2", "name": "Grandma", "role": "viewer"]]]
+        case "users": return people
         case "networks":
             func access(_ net: Bool, _ router: Bool, _ reach: [String]) -> [String: Any] { ["internet": net, "router": router, "reach": reach] }
             let main: [String: Any] = ["name": "lan", "zone": "lan", "main": true, "address": "192.168.1.1/24", "ssids": [["ssid": "Home", "enabled": true] as [String: Any]], "access": access(true, true, [])]
@@ -207,6 +207,38 @@ extension Demo {
                                                                                                                       "storage": ["total_kb": 224_000, "free_kb": 167_000]] as [String: Any]) { a, _ in a }
         default: return nil
         }
+    }
+}
+
+extension Demo {
+    /// The same lists as in router/doorman/users.uc.
+    static var people: [String: Any] {
+        func p(_ id: String, _ title: String, _ text: String, _ strong: Bool = false) -> [String: Any] { ["id": id, "title": title, "text": text, "strong": strong] }
+        func r(_ id: String, _ title: String, _ text: String, _ perms: [String]) -> [String: Any] { ["id": id, "title": title, "text": text, "perms": perms] }
+        func u(_ id: String, _ name: String, _ role: String, _ perms: [String]) -> [String: Any] { ["id": id, "name": name, "role": role, "perms": perms] }
+        let list: [[String: Any]] = [
+            p("devices", "Approve and block devices", "Also rename, forget and wake them, and turn protection on or off"),
+            p("limits", "Pause and limit devices", "Bedtimes, speed and data limits, blocked sites, family profiles, more time"),
+            p("guest", "Guest WiFi", "On and off, timer, name, password and login page"),
+            p("tests", "Tests", "Speed test, lag test, ping and open port check"),
+            p("wifi", "WiFi settings", "Names, passwords, channels, mesh. A mistake can take every device offline"),
+            p("restart", "Restart and lights", "Restart the router or its WiFi, turn its lights on or off"),
+            p("adblock", "Ad blocking", "Set up, pause and change AdGuard Home"),
+            p("internet", "Internet and home network", "Internet connection, VPN, ports, addresses, networks, SQM and game mode"),
+            p("logs", "Logs", "System log, live connections and diagnostics"),
+            p("sites", "Sites people use", "The top sites and apps of every device, and counting them on or off"),
+            p("software", "Store", "Install, update and remove packages"),
+            p("system", "Firmware and backups", "Also schedules, USB sharing and the outage log. A backup holds every password", true),
+            p("terminal", "Terminal and LuCI", "Root on the router", true),
+            p("doorman", "Package files and web address", "Install a package from a file, allow package updates, open the web app away from home", true),
+        ]
+        let helper = ["devices", "limits", "guest", "tests"]
+        let admin = list.compactMap { $0["id"] as? String }.filter { $0 != "sites" && $0 != "doorman" }
+        return ["permissions": list,
+                "roles": [r("viewer", "Viewer", "Can look, can't change anything", []), r("helper", "Helper", "Devices, limits, guest WiFi and tests", helper),
+                          r("admin", "Admin", "Everything except people and the sites others use", admin)],
+                "users": [u("owner", "Owner", "owner", []), u("u_1", "Sam", "admin", admin), u("u_2", "Meera", "helper", helper),
+                          u("u_3", "Rohan", "custom", ["guest", "logs"]), u("u_4", "Grandma", "viewer", [])]]
     }
 }
 
@@ -253,6 +285,7 @@ struct DemoPage: View {
         case "firmware": FirmwareView()
         case "lights": LightsView()
         case "people": PeopleView()
+        case "access": NavigationStack { AccessView(access: Access(J(Demo.people)), person: J(["id": "u_3", "name": "Rohan", "role": "custom", "perms": ["guest", "logs"]] as [String: Any])) }
         case "guest": GuestView()
         default: rest
         }

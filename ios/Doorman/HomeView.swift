@@ -8,15 +8,17 @@ struct HomeView: View {
     @ObservedObject private var look = Look.shared
     @StateObject private var ui = Popups()
     @State private var bps: J?
+    /// Who is connected how. The router needs a moment for it, so Home doesn't wait.
+    @State private var links: J?
     @State private var open: Place?
     @State private var testing = false
 
     struct Snap {
         let info: J; let health: J; let game: J; let today: J
-        let enforce: Bool; let devices: [Device]; let events: [J]; let map: NetMap; let bps: J
+        let enforce: Bool; let devices: [Device]; let events: [J]; let bps: J
     }
 
-    private static func load(_ api: Api, _ name: String) async throws -> Snap {
+    private static func load(_ api: Api) async throws -> Snap {
         async let i = api.get("info")
         async let h = api.get("health", "hours=24&minutes=180")
         async let s = api.get("speed")
@@ -24,18 +26,15 @@ struct HomeView: View {
         async let g = api.get("game")
         async let t = api.get("today")
         async let e = api.get("events", "since=0")
-        async let m = api.get("netmap")
         let info = try await i, list = try await l
-        let devices = list["devices"].array.map { Device(j: $0) }, enforce = list["enforce"].bool
-        let map = NetMap(devices: devices, map: (try? await m) ?? J(nil), up: info["wan"]["up"].bool, name: name, protect: enforce)
+        let devices = list["devices"].array.map { Device(j: $0) }
         let events: [J] = Array(((try? await e)?["events"].array ?? []).suffix(3).reversed())
         return Snap(info: info, health: (try? await h) ?? J(nil), game: (try? await g) ?? J(nil), today: (try? await t) ?? J(nil),
-                    enforce: enforce, devices: devices, events: events, map: map, bps: (try? await s)?["bps"] ?? J(nil))
+                    enforce: list["enforce"].bool, devices: devices, events: events, bps: (try? await s)?["bps"] ?? J(nil))
     }
 
     var body: some View {
-        let name = app.current?.name ?? "Router"
-        Loader(load: { try await HomeView.load($0, name) }) { d in
+        Loader(load: { try await HomeView.load($0) }) { d in
             List {
                 Group {
                     update
@@ -43,7 +42,7 @@ struct HomeView: View {
                     if d.info["pending_change"].exists { pending }
                     waiting(d)
                     Section { tiles(d) }.listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
-                    if app.canChange { Section { PlaceRow(place: Places.tools[0]) } }
+                    if app.can("terminal") { Section { PlaceRow(place: Places.tools[0]) } }
                     favourites
                 }
                 Group {
@@ -51,7 +50,7 @@ struct HomeView: View {
                     connection(d.health)
                     Section { game(d.game) }
                     recent(d.events)
-                    if app.canChange { quick(d) }
+                    if app.can("restart", "wifi") { quick(d) }
                     SupportCard()
                 }
             }
@@ -60,11 +59,12 @@ struct HomeView: View {
         .popups(ui)
         .navigationDestination(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) { if let open { open.page() } }
         .task(id: app.currentId) { await live() }
+        .task(id: "\(app.currentId)-\(app.reload)") { if let m = try? await app.api.get("netmap") { links = m } }
     }
 
     /// The speeds, every few seconds while Home is on the screen.
     private func live() async {
-        bps = nil
+        bps = nil; links = nil
         let api = app.api
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -76,7 +76,7 @@ struct HomeView: View {
     // MARK: On top
 
     @ViewBuilder private var update: some View {
-        if updates.routerBehind && !updates.hidden && app.canChange {
+        if updates.routerBehind && !updates.hidden && app.can("software") {
             Section {
                 Text("Doorman \(updates.latest ?? "") for your router").subtitle("The router has \(updates.router ?? "an older version")")
                 TapRow("Update router") { updates.updateRouter(app, ui) }
@@ -117,7 +117,7 @@ struct HomeView: View {
     private var pending: some View {
         Section {
             Text("A change is waiting for confirmation").subtitle("The router undoes it by itself if the app can't confirm it.")
-            if app.canChange { TapRow("Keep the change") { app.act("Change kept") { try await app.api.post("confirm") } } }
+            if !app.rights.none { TapRow("Keep the change") { app.act("Change kept") { try await app.api.post("confirm") } } }
         }
     }
 
@@ -130,7 +130,7 @@ struct HomeView: View {
                     HStack {
                         Text(dev.label).subtitle(dev.mac)
                         Spacer()
-                        if app.canChange {
+                        if app.can("devices") {
                             Button("Block") { app.act("Blocked") { try await app.api.post("block", ["mac": dev.mac]) } }.buttonStyle(.bordered).tint(.red)
                             Button("Approve") { app.act("Approved") { try await app.api.post("approve", ["mac": dev.mac]) } }.buttonStyle(.borderedProminent)
                         }
@@ -171,7 +171,7 @@ struct HomeView: View {
     private func show(_ id: String) { open = Places.all(app).first { $0.id == id } }
 
     private func data(_ today: J) {
-        if today["available"].bool || !app.isOwner { show("Data use"); return }
+        if today["available"].bool || !app.can("software") { show("Data use"); return }
         ui.ask("Count data per device?", "Installs nlbwmon on the router (about 100 KB). It counts each device's download and upload, and keeps the numbers in the router's memory, so its flash isn't worn out (they start again after a restart).", "Install") {
             PkgQueue.shared.run(app, "pkg_install", ["nlbwmon"], done: "Data counting is on")
         }
@@ -219,12 +219,16 @@ struct HomeView: View {
         if !d.devices.isEmpty {
             Section(header: Text("Your network"), footer: Text("Tap to open the map.")) {
                 Button { show("Network map") } label: {
-                    NetMapCanvas(map: withRates(d)).frame(height: 240).frame(maxWidth: .infinity).contentShape(Rectangle())
+                    NetMapCanvas(map: map(d)).frame(height: 240).frame(maxWidth: .infinity).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Network map. Opens the full map.")
             }
         }
     }
-    private func withRates(_ d: Snap) -> NetMap { var m = d.map; m.rates(bps ?? d.bps); return m }
+    private func map(_ d: Snap) -> NetMap {
+        var m = NetMap(devices: d.devices, map: links ?? J(nil), up: d.info["wan"]["up"].bool, name: app.current?.name ?? "Router", protect: d.enforce)
+        m.rates(bps ?? d.bps)
+        return m
+    }
 
     @ViewBuilder private func connection(_ h: J) -> some View {
         let s = h["summary"], minutes = h["minutes"].array
@@ -280,7 +284,7 @@ struct HomeView: View {
                 let r = try await app.api.post("speedtest")
                 let up = r["up_bps"].exists ? formatBits(r["up_bps"].double) : "needs curl"
                 let text = "Download \(formatBits(r["down_bps"].double))\nUpload \(up)\n" + String(format: "Ping %.1f ms", r["ping_ms"].double) + ", loss \(r["loss"].int)%"
-                if r["upload_needs"].string == "curl" && app.canChange {
+                if r["upload_needs"].string == "curl" && app.can("software") {
                     ui.ask("Speed test", text + "\n\nInstall curl on the router to test upload?", "Install curl") { app.act("curl installed") { try await app.api.post("install", ["package": "curl"]) } }
                 } else { ui.info("Speed test", text) }
             } catch { app.show("Failed: " + error.localizedDescription) }
@@ -306,11 +310,15 @@ struct HomeView: View {
     private func quick(_ d: Snap) -> some View {
         let lit = d.info["lights_on"].bool || !d.info["lights_on"].exists
         return Section("Quick actions") {
-            TapRow("Restart WiFi") {
-                ui.ask("Restart WiFi?", "Every WiFi device drops off for a few seconds, this phone too.", "Restart") { app.act("WiFi restarting") { try await app.api.post("wifi_restart") } }
+            if app.can("restart", "wifi") {
+                TapRow("Restart WiFi") {
+                    ui.ask("Restart WiFi?", "Every WiFi device drops off for a few seconds, this phone too.", "Restart") { app.act("WiFi restarting") { try await app.api.post("wifi_restart") } }
+                }
             }
-            TapRow(lit ? "Router lights off" : "Router lights on") { app.act(lit ? "Lights off" : "Lights on") { try await app.api.post("lights", ["on": !lit]) } }
-            TapRow("Restart the router", danger: true) { app.askReboot(ui) }
+            if app.can("restart") {
+                TapRow(lit ? "Router lights off" : "Router lights on") { app.act(lit ? "Lights off" : "Lights on") { try await app.api.post("lights", ["on": !lit]) } }
+                TapRow("Restart the router", danger: true) { app.askReboot(ui) }
+            }
         }
     }
 }
