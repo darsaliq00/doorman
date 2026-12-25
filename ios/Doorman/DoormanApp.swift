@@ -88,7 +88,7 @@ struct Loader<T, Content: View>: View {
             } else if let error {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
-                    Text("Can't reach the router").font(.headline)
+                    Text(error.hasPrefix("Can't reach") ? "Can't reach the router" : "This page can't open").font(.headline)
                     Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Try again") { Task { await fetch() } }.buttonStyle(.borderedProminent)
                 }.padding()

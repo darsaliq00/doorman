@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,12 @@ var (
 // earlier setup (base64), or "" the first time; a different key is refused
 // before the password is sent. Returns the router's key (base64) to remember.
 func SSHConnect(host, user, password, knownKey string) (string, error) {
+	return SSHConnectKeys(host, 22, user, password, knownKey)
+}
+
+// SSHConnectKeys is SSHConnect on any port. keys are the only host keys to
+// accept (base64, separated by spaces); empty accepts the first one seen.
+func SSHConnectKeys(host string, port int, user, password, keys string) (string, error) {
 	sshMu.Lock()
 	defer sshMu.Unlock()
 	if sshCli != nil {
@@ -47,14 +54,20 @@ func SSHConnect(host, user, password, knownKey string) (string, error) {
 		},
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			seen = base64.StdEncoding.EncodeToString(key.Marshal())
-			if knownKey != "" && knownKey != seen {
+			known := strings.Fields(keys)
+			for _, k := range known {
+				if k == seen {
+					return nil
+				}
+			}
+			if len(known) > 0 {
 				return errors.New("hostkey-changed")
 			}
 			return nil
 		},
 		Timeout: 15 * time.Second,
 	}
-	c, err := ssh.Dial("tcp", net.JoinHostPort(host, "22"), cfg)
+	c, err := ssh.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)), cfg)
 	if err != nil {
 		msg := err.Error()
 		switch {
@@ -63,12 +76,35 @@ func SSHConnect(host, user, password, knownKey string) (string, error) {
 		case strings.Contains(msg, "unable to authenticate"):
 			return "", errors.New("Wrong username or password (or the router only allows SSH keys).")
 		case strings.Contains(msg, "timeout"), strings.Contains(msg, "refused"), strings.Contains(msg, "no route"):
-			return "", fmt.Errorf("Can't reach %s on port 22. Is the phone on the router's WiFi, and is the address right?", host)
+			return "", fmt.Errorf("Can't reach %s on port %d. Is the phone on the router's WiFi, and is the address right?", host, port)
 		}
 		return "", err
 	}
 	sshCli = c
+	go sshKeepAlive(c)
 	return seen, nil
+}
+
+// sshKeepAlive closes a session whose router went away, so that a command
+// waiting for it fails instead of hanging.
+func sshKeepAlive(c *ssh.Client) {
+	for {
+		time.Sleep(10 * time.Second)
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := c.SendRequest("keepalive@openssh.com", true, nil)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				return
+			}
+		case <-time.After(20 * time.Second):
+			c.Close()
+			return
+		}
+	}
 }
 
 // SSHFingerprint gives a key from SSHConnect as "SHA256:..." for showing.

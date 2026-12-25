@@ -5,6 +5,8 @@ import Foundation
 struct Api {
     let router: Router?
     let demo: Bool
+    /// Questions the router needs a while for; tests and changes always get a minute.
+    private static let slow: Set<String> = ["wait", "doctor", "diagnostics", "firmware", "backup", "game_ping", "selfcheck", "netmap", "pkg_updates", "pkg_search"]
 
     private func url(_ action: String, _ query: String) -> String {
         (router?.url ?? "http://192.168.1.1:8099") + "/cgi-bin/api?a=" + action + (query.isEmpty ? "" : "&" + query)
@@ -17,7 +19,7 @@ struct Api {
         let text: String
         var failed = false
         if r.direct {
-            var req = URLRequest(url: URL(string: url(action, query))!, timeoutInterval: action == "wait" ? 60 : 20)
+            var req = URLRequest(url: URL(string: url(action, query))!, timeoutInterval: method == "POST" || Api.slow.contains(action) ? 60 : 20)
             req.httpMethod = method
             req.setValue("Bearer " + r.token, forHTTPHeaderField: "Authorization")
             if let bodyText { req.httpBody = bodyText.data(using: .utf8); req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
@@ -51,10 +53,10 @@ struct Api {
     func get(_ action: String, _ query: String = "") async throws -> J { try await send("GET", action, query) }
 
     /// A page that can't show anything without this answer.
-    func need(_ action: String, _ query: String = "", since version: String) async throws -> J {
+    func need(_ action: String, _ query: String = "", since version: String? = nil) async throws -> J {
         let r = try await get(action, query)
         let e = r["error"].string
-        if e == "unknown action" { throw AppError("Update Doorman on the router first: this needs version \(version) or newer.") }
+        if e == "unknown action" { throw AppError("Update Doorman on the router first: this needs " + (version.map { "version \($0) or newer." } ?? "a newer version.")) }
         if !e.isEmpty { throw AppError(e) }
         return r
     }

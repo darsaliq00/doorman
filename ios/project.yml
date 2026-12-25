@@ -19,6 +19,8 @@ targets:
       - path: Doorman
       - path: ../android/app/src/main/assets/router-setup.sh
         buildPhase: resources
+      - path: ../router/doorman/mesh.sh
+        buildPhase: resources
     dependencies:
       - framework: Frameworks/Tsbridge.xcframework
         embed: false

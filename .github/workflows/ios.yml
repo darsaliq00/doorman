@@ -7,7 +7,7 @@ name: iOS
 on:
   push:
     branches: [main]
-    paths: ["ios/**", "tsbridge/**", ".github/workflows/ios.yml", "android/app/src/main/assets/router-setup.sh"]
+    paths: ["ios/**", "tsbridge/**", ".github/workflows/ios.yml", "android/app/src/main/assets/router-setup.sh", "router/doorman/mesh.sh"]
   workflow_dispatch:
 
 jobs:

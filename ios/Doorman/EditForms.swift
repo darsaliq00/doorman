@@ -8,6 +8,7 @@ struct FormBar: ViewModifier {
     @Environment(\.dismiss) var dismiss
     let title: String
     var ok = true
+    var button = "Save"
     let save: () -> Bool
     func body(content: Content) -> some View {
         content
@@ -15,13 +16,13 @@ struct FormBar: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { if save() { dismiss() } }.disabled(!ok) }
+                ToolbarItem(placement: .confirmationAction) { Button(button) { if save() { dismiss() } }.disabled(!ok) }
             }
     }
 }
 extension View {
-    func formBar(_ title: String, ok: Bool = true, save: @escaping () -> Bool) -> some View {
-        modifier(FormBar(title: title, ok: ok, save: save))
+    func formBar(_ title: String, ok: Bool = true, button: String = "Save", save: @escaping () -> Bool) -> some View {
+        modifier(FormBar(title: title, ok: ok, button: button, save: save))
     }
 }
 
