@@ -7,19 +7,24 @@ import Tsbridge
 struct SettingsView: View {
     @EnvironmentObject var app: AppState
     @Environment(\.dismiss) var dismiss
+    @Environment(\.isPresented) private var presented
     @State private var signingIn = false
+    @State private var edited: Router?
 
     var body: some View {
         Form {
-            Section("Routers") {
+            Section(header: Text("Routers"), footer: Text("Tap one to use it. Swipe left to remove it from this phone.")) {
                 ForEach(app.routers) { r in
-                    Button { app.pick(r.id) } label: {
-                        HStack {
-                            Text(r.name).subtitle(r.url + (r.direct ? " · direct" : " · built-in Tailscale"))
-                            Spacer()
-                            if r.id == app.current?.id { Image(systemName: "checkmark") }
-                        }
-                    }.foregroundStyle(.primary)
+                    HStack {
+                        Button { app.pick(r.id) } label: {
+                            HStack {
+                                Text(r.name).subtitle(r.url + (r.direct ? " · direct" : " · built-in Tailscale"))
+                                Spacer()
+                                if r.id == app.current?.id { Image(systemName: "checkmark") }
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button { edited = r } label: { Image(systemName: "pencil") }.buttonStyle(.borderless).accessibilityLabel("Change \(r.name)")
+                    }
                 }
                 .onDelete { idx in idx.map { app.routers[$0].id }.forEach(app.remove) }
                 NavigationLink("Add a router") { AddRouterView(first: false) }
@@ -35,11 +40,58 @@ struct SettingsView: View {
             }
             Section {
                 Link("Doorman on GitHub", destination: URL(string: "https://github.com/darsaliq00/doorman")!)
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                LabeledContent("Version", value: Updates.mine)
             } footer: { Text("Based on Doorman by Mohammad Saliq. Free software under the GNU GPL v3 or later.") }
         }
         .navigationTitle("Settings")
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { if presented { Button("Done") { dismiss() } } } }
+        .sheet(item: $edited) { r in NavigationStack { EditRouterView(router: r) } }
+    }
+}
+
+/// The name, address and token of a router that's already in the app.
+struct EditRouterView: View {
+    @EnvironmentObject var app: AppState
+    let router: Router
+    @State private var name: String
+    @State private var url: String
+    @State private var token = ""
+    @State private var direct: Bool
+
+    init(router: Router) {
+        self.router = router
+        _name = State(initialValue: router.name)
+        _url = State(initialValue: router.url)
+        _direct = State(initialValue: router.direct)
+    }
+
+    var body: some View {
+        Form {
+            Section(footer: Text("Leave the token empty to keep the one you have. A new one: run doorman pair on the router.")) {
+                FieldRow(field: Field("Name"), text: $name)
+                FieldRow(field: Field("Address", "", .address, hint: "http://192.168.1.1:8099"), text: $url)
+                FieldRow(field: Field("New token", "", .secret, hint: "Keep the old one"), text: $token)
+            }
+            Section(footer: Text("On: over this phone's own network, at home or with your own VPN app. Off: over the Tailscale built into Doorman, from anywhere.")) {
+                Toggle("Direct", isOn: $direct)
+            }
+            Section(footer: Text("After a reset or new firmware the router has a new SSH key, and Doorman refuses to send it your password. Forget the old key only if that was you.")) {
+                Button("Forget the router's SSH key") {
+                    if let h = URL(string: router.url)?.host { RouterSsh.forget(h) }
+                    app.show("Forgotten: the next setup asks the router again")
+                }
+            }
+        }
+        .formBar("Change router", ok: !name.trimmed.isEmpty && URL(string: url.trimmed)?.host != nil) {
+            var r = router
+            r.name = name.trimmed
+            r.url = url.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if !token.trimmed.isEmpty { r.token = token.trimmed }
+            r.direct = direct
+            app.save(r)
+            app.reload += 1
+            return true
+        }
     }
 }
 

@@ -54,13 +54,13 @@ jobs:
           xcrun simctl bootstatus "$DEV" -b
           xcrun simctl install "$DEV" build/sim/Build/Products/Debug-iphonesimulator/Doorman.app
           mkdir -p shots
-          for t in 0 1 2 3; do
+          for t in 0 1 2 3 4; do
             xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
             xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -tab $t
             sleep 6
             xcrun simctl io "$DEV" screenshot shots/tab$t.png
           done
-          for p in device usage family profile data speed blocks; do
+          for p in device usage family profile data speed blocks map internet vpn lag game networks forwards lan adguard outages weekly ports activity status firmware lights people guest channel mesh package theme alerts lock about terminal setup updates; do
             xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
             xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -page $p
             sleep 4

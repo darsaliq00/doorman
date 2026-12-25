@@ -219,7 +219,7 @@ struct DeviceDetail: View {
                 return list + [ChoiceForm.Choice(id: "", title: "None")]
             }, pick: { c in set("Saved", "profile", c.id.isEmpty ? NSNull() : c.id as Any) })
         case .vpn:
-            ChoiceForm(title: "Internet through", now: d.vpn, footer: "VPN profiles are added in the Android app or Doorman Web for now.", load: { api in
+            ChoiceForm(title: "Internet through", now: d.vpn, footer: "Add VPN profiles under Router, VPN.", load: { api in
                 let list = try await api.need("vpn", since: "3.6.0")["profiles"].array.map {
                     ChoiceForm.Choice(id: $0["id"].string, title: "VPN: " + $0["name"].string,
                                       detail: !$0["on"].bool ? "Off" : $0["connected"].bool ? "Connected" : "On, not connected right now")

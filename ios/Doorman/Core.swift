@@ -66,6 +66,21 @@ final class AppState: ObservableObject {
     @Published var toast: String?
 
     let demo = ProcessInfo.processInfo.arguments.contains("-demo")
+    /// The tab on screen; `-tab 2` opens on that one (used for screenshots).
+    @Published var tab: Int = {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: "-tab"), i + 1 < a.count else { return 0 }
+        return Int(a[i + 1]) ?? 0
+    }()
+    /// Pages on Home that the user picked, by their titles.
+    @Published var favourites: [String] = UserDefaults.standard.stringArray(forKey: "favourites") ?? [] {
+        didSet { UserDefaults.standard.set(favourites, forKey: "favourites") }
+    }
+
+    /// The routers saved on this phone.
+    nonisolated static func stored() -> [Router] {
+        Keychain.get("routers").flatMap { try? JSONDecoder().decode([Router].self, from: $0) } ?? []
+    }
 
     init() {
         if demo {
@@ -73,7 +88,8 @@ final class AppState: ObservableObject {
             currentId = "demo"
             return
         }
-        if let d = Keychain.get("routers"), let r = try? JSONDecoder().decode([Router].self, from: d) { routers = r }
+        routers = AppState.stored()
+        if UserDefaults.standard.double(forKey: "first_start") == 0 { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "first_start") }
         currentId = UserDefaults.standard.string(forKey: "current") ?? routers.first?.id ?? ""
     }
 
@@ -86,6 +102,7 @@ final class AppState: ObservableObject {
     }
     func remove(_ id: String) {
         routers.removeAll { $0.id == id }
+        AutoBackup.forget(id)
         if currentId == id { currentId = routers.first?.id ?? "" }
         persist()
     }

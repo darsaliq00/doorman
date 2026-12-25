@@ -6,7 +6,8 @@ struct Api {
     let router: Router?
     let demo: Bool
     /// Questions the router needs a while for; tests and changes always get a minute.
-    private static let slow: Set<String> = ["wait", "doctor", "diagnostics", "firmware", "backup", "game_ping", "selfcheck", "netmap", "pkg_updates", "pkg_search"]
+    private static let slow: Set<String> = ["wait", "doctor", "diagnostics", "firmware", "backup", "game_ping", "selfcheck", "netmap", "pkg_updates", "pkg_search",
+                                            "pkg_home", "pkg_category", "pkg_installed", "pkg_info", "adguard", "router_status", "agent_version", "firmware_log"]
 
     private func url(_ action: String, _ query: String) -> String {
         (router?.url ?? "http://192.168.1.1:8099") + "/cgi-bin/api?a=" + action + (query.isEmpty ? "" : "&" + query)
@@ -63,6 +64,7 @@ struct Api {
 
     @discardableResult
     func post(_ action: String, _ body: [String: Any] = [:]) async throws -> J {
+        if !demo { try await Lock.shared.check(action) }
         let r = try await send("POST", action, body: body)
         if r["error"].exists { throw AppError(r["error"].string) }
         return r

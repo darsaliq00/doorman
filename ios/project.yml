@@ -7,10 +7,15 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "3"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
+packages:
+  # The terminal. Newer versions need build plugins and Swift 6.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.10.0
 targets:
   Doorman:
     type: application
@@ -21,9 +26,12 @@ targets:
         buildPhase: resources
       - path: ../router/doorman/mesh.sh
         buildPhase: resources
+      - path: licenses.txt
+        buildPhase: resources
     dependencies:
       - framework: Frameworks/Tsbridge.xcframework
         embed: false
+      - package: SwiftTerm
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.msinfotech.doorman
@@ -35,6 +43,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSCameraUsageDescription: "Doorman scans the QR code your router shows to connect to it."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Doorman talks to your router on your home network."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Doorman can ask for Face ID before it opens or changes your router."
         OTHER_LDFLAGS: "-lresolv"
     info:
       path: Doorman/Info.plist
@@ -42,3 +51,6 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UILaunchScreen: {}
+        # Looking at the router's news now and then while the app is closed.
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.msinfotech.doorman.check]
