@@ -15,19 +15,33 @@ over your own tailnet; nothing is opened to the internet.
 
 ## Screenshots
 
-| Home | Devices | VPN for chosen devices | Device menu |
+### Android
+
+| Home | Devices | A phone with a new MAC | Device |
 |:-:|:-:|:-:|:-:|
-| <img src="docs/screenshots/01-home.jpeg" width="200"> | <img src="docs/screenshots/02-devices.jpeg" width="200"> | <img src="docs/screenshots/03-vpn.jpeg" width="200"> | <img src="docs/screenshots/04-device-menu.jpeg" width="200"> |
-| **WiFi** | **Router** | **Backup and diagnostics** | **Lag under load (bufferbloat)** |
-| <img src="docs/screenshots/05-wifi.jpeg" width="200"> | <img src="docs/screenshots/06-router.jpeg" width="200"> | <img src="docs/screenshots/07-backup-diagnostics.jpeg" width="200"> | <img src="docs/screenshots/08-bufferbloat.jpeg" width="200"> |
-| **Ad blocking (AdGuard Home)** | **More** | **LuCI in the app** | **Terminal** |
-| <img src="docs/screenshots/09-adguard.jpeg" width="200"> | <img src="docs/screenshots/10-more.jpeg" width="200"> | <img src="docs/screenshots/11-luci.jpeg" width="200"> | <img src="docs/screenshots/12-terminal.jpeg" width="200"> |
-| **Store** | **Package updates** | **Package details** | **Dark mode** |
-| <img src="docs/screenshots/13-packages.jpeg" width="200"> | <img src="docs/screenshots/14-package-updates.jpeg" width="200"> | <img src="docs/screenshots/15-package-details.jpeg" width="200"> | <img src="docs/screenshots/16-dark.jpeg" width="200"> |
+| <img src="docs/screenshots/01-home.jpeg" width="200" alt="Home"> | <img src="docs/screenshots/02-devices.jpeg" width="200" alt="Devices"> | <img src="docs/screenshots/25-new-mac.jpeg" width="200" alt="A phone with a new MAC"> | <img src="docs/screenshots/04-device-menu.jpeg" width="200" alt="Device"> |
+| **Permissions per person** | **People** | **WiFi** | **Router** |
+| <img src="docs/screenshots/26-permissions.jpeg" width="200" alt="Permissions per person"> | <img src="docs/screenshots/27-people.jpeg" width="200" alt="People"> | <img src="docs/screenshots/05-wifi.jpeg" width="200" alt="WiFi"> | <img src="docs/screenshots/06-router.jpeg" width="200" alt="Router"> |
+| **VPN for chosen devices** | **Lag under load (bufferbloat)** | **Ad blocking (AdGuard Home)** | **Router status** |
+| <img src="docs/screenshots/03-vpn.jpeg" width="200" alt="VPN for chosen devices"> | <img src="docs/screenshots/08-bufferbloat.jpeg" width="200" alt="Lag under load (bufferbloat)"> | <img src="docs/screenshots/09-adguard.jpeg" width="200" alt="Ad blocking (AdGuard Home)"> | <img src="docs/screenshots/28-router-status.jpeg" width="200" alt="Router status"> |
+| **Store** | **Package updates** | **Package details** | **Terminal** |
+| <img src="docs/screenshots/13-packages.jpeg" width="200" alt="Store"> | <img src="docs/screenshots/14-package-updates.jpeg" width="200" alt="Package updates"> | <img src="docs/screenshots/15-package-details.jpeg" width="200" alt="Package details"> | <img src="docs/screenshots/12-terminal.jpeg" width="200" alt="Terminal"> |
 | **Family** | **Blocked sites** | **Power cut and "more time" alerts** | **Usage hours** |
-| <img src="docs/screenshots/17-family.jpeg" width="200"> | <img src="docs/screenshots/18-blocked-sites.jpeg" width="200"> | <img src="docs/screenshots/19-alerts.jpeg" width="200"> | <img src="docs/screenshots/20-usage-hours.jpeg" width="200"> |
+| <img src="docs/screenshots/17-family.jpeg" width="200" alt="Family"> | <img src="docs/screenshots/18-blocked-sites.jpeg" width="200" alt="Blocked sites"> | <img src="docs/screenshots/19-alerts.jpeg" width="200" alt="Power cut and more time alerts"> | <img src="docs/screenshots/20-usage-hours.jpeg" width="200" alt="Usage hours"> |
 | **Outages** | **Weekly report** | **Open port check** | **Best channel** |
-| <img src="docs/screenshots/21-outages.jpeg" width="200"> | <img src="docs/screenshots/22-weekly-report.jpeg" width="200"> | <img src="docs/screenshots/23-open-ports.jpeg" width="200"> | <img src="docs/screenshots/24-best-channel.jpeg" width="200"> |
+| <img src="docs/screenshots/21-outages.jpeg" width="200" alt="Outages"> | <img src="docs/screenshots/22-weekly-report.jpeg" width="200" alt="Weekly report"> | <img src="docs/screenshots/23-open-ports.jpeg" width="200" alt="Open port check"> | <img src="docs/screenshots/24-best-channel.jpeg" width="200" alt="Best channel"> |
+| **Data use** | **Themes** | **Dark mode** | **LuCI in the app** |
+| <img src="docs/screenshots/29-data-use.jpeg" width="200" alt="Data use"> | <img src="docs/screenshots/30-theme.jpeg" width="200" alt="Themes"> | <img src="docs/screenshots/16-dark.jpeg" width="200" alt="Dark mode"> | <img src="docs/screenshots/11-luci.jpeg" width="200" alt="LuCI in the app"> |
+
+### iPhone
+
+Not released yet: see [iPhone app](#iphone-app).
+
+| Devices | Network map | A phone with a new MAC | Permissions per person |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/iphone/01-devices.jpeg" width="200" alt="Devices"> | <img src="docs/screenshots/iphone/02-network-map.jpeg" width="200" alt="Network map"> | <img src="docs/screenshots/iphone/03-new-mac.jpeg" width="200" alt="A phone with a new MAC"> | <img src="docs/screenshots/iphone/04-permissions.jpeg" width="200" alt="Permissions per person"> |
+| **Family** | **Data use** | **Router** | **Terminal** |
+| <img src="docs/screenshots/iphone/05-family.jpeg" width="200" alt="Family"> | <img src="docs/screenshots/iphone/06-data-use.jpeg" width="200" alt="Data use"> | <img src="docs/screenshots/iphone/07-router.jpeg" width="200" alt="Router"> | <img src="docs/screenshots/iphone/08-terminal.jpeg" width="200" alt="Terminal"> |
 
 The devices and numbers shown are examples.
 
@@ -154,6 +168,7 @@ server.
 | `router/doorman/` | The router agent (ucode): devices, WiFi, LAN, system, diagnostics, health, HTTP API |
 | `tsbridge/` | Go library embedding a Tailscale node (`tsnet`) plus the LuCI proxy; built into `android/app/libs/tsbridge.aar` |
 | `android/` | The Android app (Kotlin, Material 3) |
+| `ios/` | The iPhone app (SwiftUI, iOS 16 and newer) |
 
 ## Requirements
 
@@ -363,6 +378,14 @@ The GitHub build bundles the router packages of the same version from
 them from the release, like the F-Droid build.
 
 Set `sdk.dir` in `android/local.properties` (not committed).
+
+### iPhone app
+
+The iPhone app in `ios/` is new and hasn't been released or tried on a real
+iPhone yet; the screenshots come from the iOS simulator. GitHub Actions builds
+it (workflow **iOS**, `.github/workflows/ios.yml`) into an unsigned `.ipa`. To
+install that, sign it with your own Apple ID, for example with SideStore or
+AltStore. While the app is closed, its alerts can come late.
 
 **Router package** (`openwrt/doorman/Makefile`, architecture-independent):
 use the official OpenWrt SDK with this repo's `openwrt/` folder as a feed.
