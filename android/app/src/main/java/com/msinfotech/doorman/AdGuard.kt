@@ -10,13 +10,13 @@ import org.json.JSONObject
 object AdGuard {
     fun card(a: MainActivity, root: LinearLayout, g: JSONObject?) {
         g ?: return
-        val canChange = a.role != "viewer"
+        val canChange = a.can("adblock")
         root.sectionTitle("Ad blocking (AdGuard Home)")
         root.card {
             when {
                 !g.optBoolean("installed") -> {
                     note("AdGuard Home blocks ads and trackers for every device at home, using the router as the DNS server.")
-                    if (canChange) row("Install AdGuard Home", "Then pick a login, and Doorman sets up the rest") {
+                    if (canChange && a.can("software")) row("Install AdGuard Home", "Then pick a login, and Doorman sets up the rest") {
                         a.confirm("Install AdGuard Home?", "Installs the adguardhome package on the router (about 10 MB).", "Install") {
                             a.act("AdGuard Home installed") { a.api.post("install", JSONObject().put("package", "adguardhome")) }
                         }

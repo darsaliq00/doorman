@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.menu_search -> Search.open(this)
                 R.id.menu_luci -> when {
-                    role == "viewer" -> toast("View only: LuCI needs the owner or an admin")
+                    !can("terminal") -> toast("Not allowed: ask the owner for \"Terminal and LuCI\"")
                     else -> startActivity(Intent(this, RouterActivity::class.java))
                 }
                 R.id.menu_refresh -> refresh()
@@ -133,7 +133,7 @@ class MainActivity : AppCompatActivity() {
             val waiting = pending.filter { it.mac !in ignored }
             val next = waiting.firstOrNull { "$routerId/${it.mac}" !in askedThisOpen } ?: return@launch
             askedThisOpen += "$routerId/${next.mac}"
-            if (role == "viewer") return@launch
+            if (!can("devices")) return@launch
             val more = waiting.count { "$routerId/${it.mac}" !in askedThisOpen }
             val detail = listOf(next.ip, next.mac).filter { it.isNotEmpty() }.joinToString(" · ")
             MaterialAlertDialogBuilder(this@MainActivity)
@@ -148,9 +148,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** This person's role on the current router: owner, admin or viewer. */
-    var role = "owner"
+    /** What this person may do on the current router. */
+    var rights = Rights.OWNER
         private set
+
+    /** Any one of these permissions is enough (Rights). */
+    fun can(vararg any: String) = rights.can(*any)
+
+    /** For a row's tap: nothing to tap without the permission. */
+    fun may(vararg any: String, run: () -> Unit): (() -> Unit)? = if (can(*any)) run else null
 
     private fun makePages() = mapOf(
         R.id.tab_home to HomePage(this),
@@ -166,7 +172,7 @@ class MainActivity : AppCompatActivity() {
     fun switchRouter() {
         shownRouter = Prefs(this).current?.id
         api = Api(this)
-        role = "owner"
+        rights = Rights.OWNER
         pages = makePages()
         showRouterName()
         show(currentTab)
@@ -317,12 +323,12 @@ class MainActivity : AppCompatActivity() {
         swipe.isRefreshing = true
         lifecycleScope.launch {
             try {
-                role = try { api.get("whoami").optString("role", "owner").ifEmpty { "owner" } } catch (e: Exception) { role }
+                rights = try { Rights.ask(api) } catch (e: Exception) { rights }
                 page.load()
                 page.error = null
                 // Right after the app set up a router: offer Quick setup once.
                 val pr = Prefs(this@MainActivity)
-                if (pr.quickSetupPending && role != "viewer") { pr.quickSetupPending = false; QuickSetup.start(this@MainActivity) }
+                if (pr.quickSetupPending && can("internet") && can("wifi")) { pr.quickSetupPending = false; QuickSetup.start(this@MainActivity) }
             } catch (e: Exception) {
                 page.error = e.message ?: "unknown error"
             } finally {
@@ -348,8 +354,8 @@ class MainActivity : AppCompatActivity() {
             toolbar.title = page.title
         }
         content.removeAllViews()
-        if (role == "viewer") content.card(color(R.color.waiting_bg)) {
-            row("View only", "You can look, but changes need the router's owner or an admin.")
+        if (rights.none) content.card(color(R.color.waiting_bg)) {
+            row("View only", "You can look, but not change anything. The router's owner can allow you more.")
         }
         page.render(content)
         if (y > 0) scroller?.let { s -> s.post { s.scrollTo(0, y) } }
@@ -413,8 +419,9 @@ class MainActivity : AppCompatActivity() {
         intent.removeExtra("shortcut")
         if (!Prefs(this).configured) return
         lifecycleScope.launch {
-            role = try { api.get("whoami").optString("role", "owner").ifEmpty { "owner" } } catch (e: Exception) { toast("Can't reach router"); return@launch }
-            if (role == "viewer") { toast("View only: ask the owner to make this change"); return@launch }
+            rights = try { Rights.ask(api) } catch (e: Exception) { toast("Can't reach router"); return@launch }
+            val allowed = when (id) { "terminal" -> can("terminal"); "wifi" -> can("restart", "wifi"); else -> can("limits") }
+            if (!allowed) { toast("Not allowed: ask the owner"); return@launch }
             when (id) {
                 "terminal" -> confirm("Open the terminal?", "A command line on the router (root).", "Open") {
                     TerminalActivity.open(this@MainActivity)

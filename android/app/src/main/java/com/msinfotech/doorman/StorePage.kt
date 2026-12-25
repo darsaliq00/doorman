@@ -39,7 +39,7 @@ class StorePage(a: MainActivity) : Page(a) {
     private var categoryId = ""
     private var data: JSONObject? = null
 
-    private val canChange get() = a.role != "viewer"
+    private val canChange get() = a.can("software")
 
     // Live progress: views of each package row and of the queue card, updated
     // in place on every poll instead of redrawing the page.
@@ -372,7 +372,7 @@ class StorePage(a: MainActivity) : Page(a) {
             row("Package updates are off", "Updating packages one by one can leave a mix of versions that breaks the router " +
                 "(it happened on some routers). OpenWrt recommends a firmware upgrade instead: Router → Firmware and backup. " +
                 "Installing and removing packages still works.")
-            if (a.role == "owner") switchRow("Allow package updates (advanced)", "Only if you know you need a newer package", false) { on ->
+            if (a.can("doorman")) switchRow("Allow package updates (advanced)", "Only if you know you need a newer package", false) { on ->
                 if (on) a.confirm("Allow package updates?", "Mixing package versions can break the router so that it needs a reset. " +
                     "A firmware upgrade is the safe way to get updates. Turn this on anyway?", "Allow") {
                     a.act("Package updates allowed") { a.api.post("pkg_updates_set", JSONObject().put("on", true)) }

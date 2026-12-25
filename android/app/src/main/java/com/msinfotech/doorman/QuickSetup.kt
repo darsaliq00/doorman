@@ -11,7 +11,7 @@ import org.json.JSONObject
  */
 object QuickSetup {
     fun start(a: MainActivity) {
-        if (a.role == "viewer") { a.toast("Only the owner or an admin can change these settings."); return }
+        if (!a.can("internet") || !a.can("wifi")) { a.toast("Not allowed: it changes the internet and WiFi settings. Ask the owner"); return }
         MaterialAlertDialogBuilder(a).setTitle("Quick setup")
             .setMessage("Doorman runs on your router and this app talks to it.\n\n" +
                 "• New devices wait for your OK before they get internet (Devices tab).\n" +

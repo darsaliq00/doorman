@@ -24,7 +24,7 @@ object GameMode {
         if (g == null || g.has("error")) return
         val on = g.optBoolean("on")
         val needs = g.optString("needs_sqm").takeIf { it.isNotEmpty() && it != "null" }
-        val viewer = a.role == "viewer"
+        val viewer = !a.can("internet")
         root.sectionTitle("Game mode")
         root.card(if (on) a.color(R.color.approved_bg) else null) {
             val count = g.optJSONArray("gamers")?.length() ?: 0
@@ -32,7 +32,7 @@ object GameMode {
                 needs == "install" -> {
                     row("Game mode needs SQM", "SQM (smart queue) lets the router decide what goes first. " +
                         "Install it once, then set your line speed.")
-                    if (!viewer) buttons("Install SQM" to { installSqm(a) })
+                    if (!viewer && a.can("software")) buttons("Install SQM" to { installSqm(a) })
                 }
                 needs == "setup" -> {
                     row("Set your line speed", "SQM needs to know your internet speed to keep games smooth.")
@@ -41,7 +41,7 @@ object GameMode {
                 else -> {
                     switchRow("Game mode", if (on) "On: $count gaming device(s) go first, big downloads last"
                                            else "Off: all traffic treated the same", on) { v ->
-                        if (viewer) { a.toast("View only"); a.redraw(); return@switchRow }
+                        if (viewer) { a.toast("Not allowed: ask the owner"); a.redraw(); return@switchRow }
                         if (v && count == 0) { a.toast("Pick your gaming devices first"); a.redraw(); pickGamers(a, g); return@switchRow }
                         a.toast(if (v) "Turning game mode on…" else "Turning game mode off…")
                         a.act(if (v) "Game mode on" else "Game mode off") { a.api.post("game_set", JSONObject().put("on", v)) }
@@ -160,7 +160,7 @@ object WifiDoctor {
                     "ch %-4d %-10s %d nearby%s".format(ch, "▇".repeat(bars).ifEmpty { "·" },
                         c.optInt("networks"), if (ch == cur) "  ← now" else if (ch == best) "  ← best" else "")
                 })
-                if (r.optBoolean("better") && a.role != "viewer") buttons("Switch to channel $best" to {
+                if (r.optBoolean("better") && a.can("wifi")) buttons("Switch to channel $best" to {
                     a.confirm("Switch to channel $best?", "WiFi on $band drops for a few seconds while it moves. " +
                         (if (r.optString("band") == "5g") "Extenders and mesh points on this band reconnect by themselves." else ""), "Switch") {
                         a.act("Moved to channel $best") { a.api.change("radio_set", JSONObject().put("id", r.optString("radio")).put("channel", "$best")) }
@@ -199,19 +199,20 @@ object Schedules {
             val sw = box.switchRow("${s.optString("time")}  ${s.optString("title")}", days(s.optString("days")), s.optBoolean("enabled")) { on ->
                 a.act(if (on) "Schedule on" else "Schedule off") { a.api.post("schedule_set", JSONObject().put("id", id).put("enabled", on)) }
             }
+            sw.isEnabled = a.can("system")
             (sw.parent as View).setOnClickListener {
-                if (a.role == "viewer") return@setOnClickListener
+                if (!a.can("system")) return@setOnClickListener
                 a.confirm("Remove this schedule?", "${s.optString("time")} ${s.optString("title")}, ${days(s.optString("days"))}.", "Remove") {
                     dialog.dismiss()
                     a.act("Removed") { a.api.post("schedule_del", JSONObject().put("id", id)) }
                 }
             }
         }
-        if (list.isNotEmpty()) box.note("Tap a schedule to remove it. ")
+        if (list.isNotEmpty() && a.can("system")) box.note("Tap a schedule to remove it. ")
         box.note("Runs on the router, so it works even when your phone is off. Times are the router's clock.")
         dialog = MaterialAlertDialogBuilder(a).setTitle("Schedules")
             .setView(ScrollView(a).apply { addView(box) })
-            .apply { if (a.role != "viewer") setPositiveButton("Add") { _, _ -> add(a, r.optJSONObject("actions") ?: JSONObject()) } }
+            .apply { if (a.can("system")) setPositiveButton("Add") { _, _ -> add(a, r.optJSONObject("actions") ?: JSONObject()) } }
             .setNegativeButton("Close", null).show()
     }
 

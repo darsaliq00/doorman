@@ -38,7 +38,7 @@ class WifiPage(a: MainActivity) : Page(a) {
     override fun render(root: LinearLayout) {
         errorCard(root)
         val d = data ?: run { root.card { row("Loading WiFi…") }; return }
-        val change = a.role != "viewer"
+        val change = a.can("wifi")
 
         root.sectionTitle("Your WiFi")
         root.card {
@@ -62,7 +62,7 @@ class WifiPage(a: MainActivity) : Page(a) {
             row("Mesh WiFi", "More WiFi range with a second router, no cable needed") {
                 a.startActivity(android.content.Intent(a, MeshActivity::class.java))
             }
-            if (change) row("Restart WiFi", "Fixes most WiFi hiccups; devices reconnect in seconds", icon = R.drawable.ic_refresh) { a.restartWifi() }
+            if (a.can("restart", "wifi")) row("Restart WiFi", "Fixes most WiFi hiccups; devices reconnect in seconds", icon = R.drawable.ic_refresh) { a.restartWifi() }
         }
 
         root.sectionTitle(RADIOS)
@@ -79,7 +79,7 @@ class WifiPage(a: MainActivity) : Page(a) {
 
     private fun network(id: String): SubPage = Part({ networks.firstOrNull { it.optString("id") == id }?.optString("ssid") ?: "WiFi" }) { root ->
         val n = networks.firstOrNull { it.optString("id") == id } ?: run { root.card { row("This WiFi is gone") }; return@Part }
-        val change = a.role != "viewer"
+        val change = a.can("wifi")
         root.card {
             row(n.optString("ssid"), "${bandOf(n)} · ${clients(n)} connected", icon = R.drawable.ic_wifi)
             if (change) buttons("Share with QR" to { shareQr(id) })
@@ -106,24 +106,25 @@ class WifiPage(a: MainActivity) : Page(a) {
 
     private fun guestPart(root: LinearLayout) {
         val g = data?.optJSONObject("guest") ?: JSONObject()
+        val change = a.can("guest")
         root.card {
             if (!g.optBoolean("exists")) {
                 row("Guest WiFi", "A separate network for visitors: internet only, no access to your devices.")
-                if (a.role != "viewer") buttons("Set up guest WiFi" to { setupGuest(null) })
+                if (change) buttons("Set up guest WiFi" to { setupGuest(null) })
             } else {
                 val gn = g.optJSONArray("networks")?.objects().orEmpty()
                 val ssid = gn.firstOrNull()?.optString("ssid").orEmpty()
                 switchRow(ssid.ifEmpty { "Guest WiFi" }, if (g.optBoolean("enabled")) "On · ${gn.sumOf { clients(it) }} connected" else "Off", g.optBoolean("enabled")) { on ->
                     a.act(if (on) "Guest WiFi on" else "Guest WiFi off") { a.api.change("guest_enable", JSONObject().put("on", on)) }
-                }
+                }.isEnabled = change
                 if (g.optLong("off_at") > 0) note("Turns off by itself at " +
                     java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(g.optLong("off_at") * 1000)))
-                if (a.role != "viewer") row("Name, password and timer") { setupGuest(ssid) }
-                if (g.has("rotate") && a.role != "viewer") row("New guest password", GuestPassword.text(g)) {
+                if (change) row("Name, password and timer") { setupGuest(ssid) }
+                if (g.has("rotate") && change) row("New guest password", GuestPassword.text(g)) {
                     GuestPassword.open(a) { gn.firstOrNull()?.optString("id")?.let { shareQr(it) } }
                 }
                 row("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { Portal.open(a) }
-                if (a.role != "viewer") gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
+                if (change) gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
             }
         }
     }
@@ -133,11 +134,10 @@ class WifiPage(a: MainActivity) : Page(a) {
         root.card {
             switchRow("Radio on", "When off, there is no WiFi on ${band(r.optString("band"))}", r.optBoolean("enabled")) { on ->
                 a.act("Saved") { a.api.change("radio_set", JSONObject().put("id", id).put("enabled", on)) }
-            }
-            row("Channel", r.optString("channel") + r.optString("live_channel").let { if (it.isEmpty() || it == r.optString("channel")) "" else ", now on $it" }) {
-                pickChannel(id, r.optString("band"))
-            }
-            row("Channel width", width(r.optString("htmode"))) { pickWidth(id, r.optString("htmode"), r.optString("band")) }
+            }.isEnabled = a.can("wifi")
+            row("Channel", r.optString("channel") + r.optString("live_channel").let { if (it.isEmpty() || it == r.optString("channel")) "" else ", now on $it" },
+                onClick = a.may("wifi") { pickChannel(id, r.optString("band")) })
+            row("Channel width", width(r.optString("htmode")), onClick = a.may("wifi") { pickWidth(id, r.optString("htmode"), r.optString("band")) })
         }
     }
 
@@ -176,7 +176,7 @@ class WifiPage(a: MainActivity) : Page(a) {
                 }
                 // The switch follows the router after it answers.
                 a.redraw()
-            }
+            }.isEnabled = a.can("wifi")
         }
     }
 

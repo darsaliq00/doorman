@@ -129,7 +129,7 @@ class MeshActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 mesh = api.get("mesh")
-                viewer = try { api.get("whoami").optString("role") == "viewer" } catch (e: Exception) { false }
+                viewer = try { !Rights.ask(api).can("wifi") } catch (e: Exception) { false }
                 loadError = mesh?.optString("error")?.takeIf { it.isNotEmpty() }?.let {
                     if (it == "unknown action") "Doorman on your router is older than this app. Update it first (Router page), then come back." else it
                 }

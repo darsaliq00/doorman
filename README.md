@@ -73,7 +73,7 @@ The devices and numbers shown are examples.
 - **Theme**: light, dark, pitch black for AMOLED screens, or like the phone, in
   six colours.
 - **System log** in the app, with a search and only the problems if you want.
-  Not shown to viewers.
+  Only for people who have the permission "Logs".
 - **Connection health**: every minute the router checks for packet loss to
   your ISP's gateway and to the internet; you get an **alert when your ISP is
   dropping packets** and a one-tap **report to send them**.
@@ -110,9 +110,11 @@ The devices and numbers shown are examples.
 **Several routers and people**
 - Manage **several routers** from one app (home, parents, office): tap the
   title bar to switch or add one. Alerts say which router they're about.
-- **People with roles**: invite someone as **Admin** (everything except
-  managing people) or **Viewer** (look only). Each person gets their own key
-  (a QR code); remove anyone with one tap.
+- **People and permissions**: invite someone as **Viewer** (look only),
+  **Helper** (devices, limits, guest WiFi and tests) or **Admin** (everything
+  except managing people), or pick exactly what they may do from 14
+  permissions. Change it at any time, it counts at once. Each person gets
+  their own key (a QR code); remove anyone with one tap.
 - **Activity log**: who changed what and when, with **Undo** for setting
   changes (offered while nothing has changed those settings since).
 
@@ -207,9 +209,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.3.1-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.3.1-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.3.1-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.4.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.4.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.4.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -288,7 +290,8 @@ doorman doctor                   # can this router run Doorman? what to fix
 doorman doctor --report          # one line for docs/ROUTERS.md
 doorman bufferbloat              # lag-under-load test (about 30 s)
 doorman small on|off|auto        # small-router mode
-doorman users                    # people; add NAME admin|viewer, del ID
+doorman users                    # people; add NAME ROLE, set ID ROLE, del ID
+                                 # ROLE: admin, helper, viewer, or permissions like devices+guest
 doorman log                      # activity log
 doorman undo ID                  # undo a change from the log
 ```
@@ -307,7 +310,7 @@ or `/etc/init.d/doorman stop` (stopping the service removes its rules).
 ## API
 
 `http://<router>:8099/cgi-bin/api?a=<action>`, header
-`Authorization: Bearer <token>` (the owner's, or a person's from `doorman users add`; a Viewer may only use GET). Reads are GET; changes are POST with a JSON
+`Authorization: Bearer <token>` (the owner's, or a person's from `doorman users add`; each person may only do what the owner allowed). Reads are GET; changes are POST with a JSON
 body. Actions that return `confirm_within` must be followed by `a=confirm`,
 or the router undoes them.
 
@@ -321,7 +324,7 @@ or the router undoes them.
 | Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
-| People / log | `whoami`, `users`, `user_add` (owner), `user_del` (owner), `log`, `undo` |
+| People / log | `whoami`, `users`, `user_add` (owner), `user_set` (owner), `user_del` (owner), `log`, `undo` |
 | Diagnostics | `syslog&n=500`, `ping`, `traceroute`, `speedtest`, `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
 
 ## Limits

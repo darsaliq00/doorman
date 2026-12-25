@@ -97,7 +97,7 @@ class HomePage(a: MainActivity) : Page(a) {
             Tile("${devs.count { it.online }}", "devices online of ${devs.size}") { a.openTab(R.id.tab_devices, R.id.chipOnline) },
             if (snap?.enforce == false) Tile("${devs.count { it.state == "pending" }}", "new, not approved yet") { a.openTab(R.id.tab_devices, R.id.chipWaiting) }
             else Tile("$waiting", "waiting for approval", if (waiting > 0) a.color(R.color.waiting) else null) { a.openTab(R.id.tab_devices, R.id.chipWaiting) },
-            if (today != null && !today!!.optBoolean("available") && a.role == "owner")
+            if (today != null && !today!!.optBoolean("available") && a.can("software"))
                 Tile("Off", "data per device: tap to turn on") {
                     a.confirm("Count data per device?", "Installs nlbwmon on the router (about 100 KB). It counts each device's download " +
                         "and upload, and keeps the numbers in the router's memory, so its flash isn't worn out (they start again after a reboot).", "Install") {
@@ -111,7 +111,7 @@ class HomePage(a: MainActivity) : Page(a) {
                 if (!i.isNull("temperature")) "router, up ${formatDuration(i.optLong("uptime"))}" else "router uptime"),
             Tile(mem?.let { formatBytes(it.optLong("available")) } ?: "–", "memory free"),
         ))
-        if (a.role != "viewer") root.card { row("Terminal", "Command line on the router") { TerminalActivity.open(a) } }
+        if (a.can("terminal")) root.card { row("Terminal", "Command line on the router") { TerminalActivity.open(a) } }
         Favourites.row(a, root)
         quickButtons(root)
 
@@ -162,19 +162,18 @@ class HomePage(a: MainActivity) : Page(a) {
     }
 
     private fun quickButtons(root: LinearLayout) {
-        if (a.role != "viewer") {
-            val lightsOn = info?.optBoolean("lights_on", this@HomePage.lightsOn) ?: this@HomePage.lightsOn
-            root.buttons(
-                "Restart WiFi" to { a.restartWifi() },
-                "Reboot" to { a.reboot() },
-                (if (lightsOn) "Lights off" else "Lights on") to {
-                    val on = !lightsOn
-                    this@HomePage.lightsOn = on
-                    a.act(if (on) "Lights on" else "Lights off") { a.api.post("lights", JSONObject().put("on", on)) }
-                },
-                outlined = true,
-            )
+        val lightsOn = info?.optBoolean("lights_on", this@HomePage.lightsOn) ?: this@HomePage.lightsOn
+        val some = buildList<Pair<String, () -> Unit>> {
+            if (a.can("restart", "wifi")) add("Restart WiFi" to { a.restartWifi() })
+            if (!a.can("restart")) return@buildList
+            add("Reboot" to { a.reboot() })
+            add((if (lightsOn) "Lights off" else "Lights on") to {
+                val on = !lightsOn
+                this@HomePage.lightsOn = on
+                a.act(if (on) "Lights on" else "Lights off") { a.api.post("lights", JSONObject().put("on", on)) }
+            })
         }
+        if (some.isNotEmpty()) root.buttons(*some.toTypedArray(), outlined = true)
     }
 
     /** Recent events: the last few; the activity log has the rest. */

@@ -58,7 +58,7 @@ const UNDOABLE = {
 
 // Changes worth recording that can't be undone.
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
-	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_del', 'speedtest', 'bloat_test',
+	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_set', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
 	'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
@@ -150,6 +150,7 @@ function describe(a, b, q, res) {
 	case 'install':     return 'installed ' + (b.package ?? 'a package');
 	case 'wake':        return 'woke ' + device_name(mac);
 	case 'user_add':    return sprintf('invited %s (%s)', res?.name ?? b.name ?? '', res?.role ?? b.role ?? '');
+	case 'user_set':    return sprintf('changed what %s may do (%s)', res?.name ?? '', res?.role ?? '');
 	case 'user_del':    return 'removed ' + (res?.name ?? 'a person');
 	case 'speedtest':   return 'ran a speed test';
 	case 'bloat_test':  return 'ran a lag test (' + (res?.grade ?? '?') + ')';
@@ -264,7 +265,7 @@ function record(who, a, b, q, res, saved) {
 	core.ensure_dir(DIR);
 	let entries = load();
 	let id = length(entries) ? (entries[length(entries) - 1].id ?? 0) + 1 : 1;
-	let e = { id, time: core.now(), who: who.name, role: who.role, action: a, text: describe(a, b ?? {}, q ?? {}, res) };
+	let e = { id, time: core.now(), who: who.name, role: who.role, action: a, text: describe(a, b ?? {}, q ?? {}, res), needs: require('doorman.users').needs(a, b ?? {}) };
 
 	if (saved) {
 		let changed = {}, any = false;
@@ -301,14 +302,21 @@ function can_undo(e) {
 	return true;
 }
 
-function list(n) {
+// Undoing a change needs the same permissions as making it.
+function may_undo(e, who) {
+	let users = require('doorman.users');
+	for (let p in (e.needs ?? users.needs(e.action, null))) if (!users.has(who, p)) return false;
+	return true;
+}
+
+function list(n, who) {
 	let entries = load();
 	n = min(max(int(n ?? 100), 1), 500);
 	let out = [];
 	for (let i = length(entries) - 1; i >= 0 && length(out) < n; i--) {
 		let e = entries[i];
 		push(out, { id: e.id, time: e.time, who: e.who, role: e.role, action: e.action, text: e.text,
-			undone: !!e.undone, can_undo: can_undo(e) });
+			undone: !!e.undone, can_undo: (!who || may_undo(e, who)) && can_undo(e) });
 	}
 	return { entries: out };
 }
@@ -318,6 +326,7 @@ function undo(id, who) {
 	let e = null;
 	for (let x in entries) if (x.id == +id) e = x;
 	if (!e) return { error: 'no such entry' };
+	if (!may_undo(e, who)) return { error: 'you may not make this change, so you can\'t undo it' };
 	if (!can_undo(e)) return { error: 'this change can\'t be undone any more (something changed since)' };
 	let a = UNDOABLE[e.action];
 	let files = {};

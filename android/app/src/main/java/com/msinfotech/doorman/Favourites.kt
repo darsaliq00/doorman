@@ -18,7 +18,7 @@ object Favourites {
     private const val MAX = 6
 
     fun row(a: MainActivity, root: LinearLayout) {
-        val known = Search.titles(a.role)
+        val known = Search.titles(a.rights)
         val mine = Prefs(a).favourites.filter { it in known }
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; tag = TAG }
         val tiles = mine.map { t -> tile(a, t, Search.icon(t)) { Search.run(a, t) } }.toMutableList()
@@ -61,7 +61,7 @@ object Favourites {
     }
 
     private fun edit(a: MainActivity) {
-        val known = Search.titles(a.role)
+        val known = Search.titles(a.rights)
         val saved = Prefs(a).favourites
         val picked = saved.filter { it in known }.toMutableList()
         // The ones in use first, in their order.

@@ -79,7 +79,7 @@ class RouterPage(a: MainActivity) : Page(a) {
 
     override fun render(root: LinearLayout) {
         errorCard(root)
-        val change = a.role != "viewer"; val owner = a.role == "owner"
+        val owner = a.rights.owner
 
         val s = status; val on = s?.optJSONObject("features")
         s?.let { RouterStatus.card(a, root, it) { part(STATUS)?.let { p -> a.openSub(p) } } }
@@ -126,16 +126,16 @@ class RouterPage(a: MainActivity) : Page(a) {
 
         root.sectionTitle("Tools")
         root.card {
-            if (change) row("Terminal", "Command line on the router") { TerminalActivity.open(a) }
-            if (change) row("Router settings (LuCI)", "Full OpenWrt settings", icon = R.drawable.ic_tune) {
+            if (a.can("terminal")) row("Terminal", "Command line on the router") { TerminalActivity.open(a) }
+            if (a.can("terminal")) row("Router settings (LuCI)", "Full OpenWrt settings", icon = R.drawable.ic_tune) {
                 a.startActivity(Intent(a, RouterActivity::class.java))
             }
             part(DIAGNOSTICS, "Ping, speed test, router check")
-            if (change) part(LOG, "What the router notes, with a search")
+            if (a.can("logs")) part(LOG, "What the router notes, with a search")
             row("Schedules", on?.takeIf { !it.isNull("schedules") }?.optInt("schedules")?.let { n -> if (n == 0) "None on" else "$n on" }
                 ?: "Restart, guest WiFi, lag test") { Schedules.open(a) }
             row("Weekly report", "Data, devices and outages") { Weekly.open(a) }
-            row("Activity log", if (change) "Who changed what, with undo" else "Who changed what") { Manage.activity(a) }
+            row("Activity log", if (!a.rights.none) "Who changed what, with undo" else "Who changed what") { Manage.activity(a) }
         }
 
         root.sectionTitle("This router")
@@ -144,7 +144,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             part(LIGHTS, "Router lights, share a USB drive")
             if (owner) row("People", on?.takeIf { !it.isNull("people") }?.optInt("people")?.let { n ->
                 if (n == 0) "Only you use the app here" else "You and $n more"
-            } ?: "Who can use the app here") { Manage.people(a) }
+            } ?: "Who can use the app here") { a.openSub(PeoplePage(a)) }
             part(ON_ROUTER, if (owner) "Browser version, package, remove" else "Browser version")
             row("Quick setup", "Internet and WiFi, step by step") { QuickSetup.start(a) }
         }
@@ -173,25 +173,25 @@ class RouterPage(a: MainActivity) : Page(a) {
         val l = lan ?: run { root.card { row("Loading…") }; return }
         val dhcp = l.optJSONObject("dhcp") ?: JSONObject()
         root.card {
-            if (a.role != "viewer") switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"
+            if (a.can("internet")) switchRow("DHCP server", if (dhcp.optBoolean("enabled", true)) "This router gives devices their addresses"
                     else "Off: another router gives devices their addresses", dhcp.optBoolean("enabled", true)) { on ->
                 a.act(if (on) "DHCP server on" else "DHCP server off") { a.api.change("dhcp_server", JSONObject().put("on", on)) }
             }
-            row("Router address", "${l.optString("ipaddr")} / ${l.optString("netmask")}") {
+            row("Router address", "${l.optString("ipaddr")} / ${l.optString("netmask")}", onClick = a.may("internet") {
                 a.formDialog("Router address", listOf(Triple("Address", l.optString("ipaddr"), IP)),
                     message = "Devices get new addresses after this. If the router can't be reached afterwards, it undoes the change by itself within 90 seconds.") { (ip) ->
                     a.act("Address changed") { a.api.change("lan_set", JSONObject().put("ipaddr", ip)) }
                 }
-            }
+            })
             val base = l.optString("ipaddr").substringBeforeLast('.')
-            row("Addresses given out", "$base.${dhcp.optInt("start")} – $base.${dhcp.optInt("start") + dhcp.optInt("limit") - 1} · lease ${dhcp.optString("leasetime")}") {
+            row("Addresses given out", "$base.${dhcp.optInt("start")} – $base.${dhcp.optInt("start") + dhcp.optInt("limit") - 1} · lease ${dhcp.optString("leasetime")}", onClick = a.may("internet") {
                 a.formDialog("Address range", listOf(
                     Triple("First (last number)", "${dhcp.optInt("start")}", NUMBER),
                     Triple("How many", "${dhcp.optInt("limit")}", NUMBER),
                     Triple("Lease time (e.g. 12h)", dhcp.optString("leasetime"), TEXT))) { (s, n, t) ->
                     a.act("Saved") { a.api.change("lan_set", JSONObject().put("start", s.toInt()).put("limit", n.toInt()).put("leasetime", t)) }
                 }
-            }
+            })
         }
 
         root.sectionTitle("Fixed addresses")
@@ -199,11 +199,11 @@ class RouterPage(a: MainActivity) : Page(a) {
             val fixed = l.optJSONArray("fixed")?.objects().orEmpty()
             if (fixed.isEmpty()) note("Devices that always get the same address. Add one from a device's menu in the Devices tab.")
             fixed.forEach { f ->
-                row(f.optString("name").ifEmpty { f.optString("mac") }, "${f.optString("ip")} · ${f.optString("mac")}") {
+                row(f.optString("name").ifEmpty { f.optString("mac") }, "${f.optString("ip")} · ${f.optString("mac")}", onClick = a.may("internet") {
                     a.confirm("Remove fixed address?", "${f.optString("name")} gets a normal address next time.", "Remove") {
                         a.act("Removed") { a.api.post("fixed_del", JSONObject().put("id", f.optString("id"))) }
                     }
-                }
+                })
             }
         }
     }
@@ -217,9 +217,9 @@ class RouterPage(a: MainActivity) : Page(a) {
                 switchRow("${f.optString("name")}", "${f.optString("proto")} ${f.optString("ext_port")} → ${f.optString("ip")}:${f.optString("port")}",
                     f.optBoolean("enabled")) { on ->
                     a.act("Saved") { a.api.post("forward_set", JSONObject().put("id", f.optString("id")).put("enabled", on)) }
-                }
+                }.isEnabled = a.can("internet")
             }
-            buttons("Add port forward" to { addForward() }, *(if (fw.isNotEmpty()) arrayOf<Pair<String, () -> Unit>>(
+            if (a.can("internet")) buttons("Add port forward" to { addForward() }, *(if (fw.isNotEmpty()) arrayOf<Pair<String, () -> Unit>>(
                 "Edit…" to { pickForward(fw, "Edit which?") { editForward(it) } }, "Remove…" to { removeForward(fw) }) else arrayOf()))
         }
     }
@@ -229,7 +229,8 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.sectionTitle("Lights")
         root.card {
             val list = leds?.optJSONArray("leds")?.objects().orEmpty()
-            buttons("All lights on" to { a.act("Lights on") { a.api.post("lights", JSONObject().put("on", true)) } },
+            val change = a.can("restart")
+            if (change) buttons("All lights on" to { a.act("Lights on") { a.api.post("lights", JSONObject().put("on", true)) } },
                     "All lights off" to { a.act("Lights off") { a.api.post("lights", JSONObject().put("on", false)) } })
             // Colour lights (red + green + blue LEDs of one light) get a colour picker.
             val rgb = leds?.optJSONObject("rgb")
@@ -240,16 +241,17 @@ class RouterPage(a: MainActivity) : Page(a) {
                 val now = if (mode == "auto") "Automatic (showing ${g.optString("showing")})"
                           else if (mode == "status") "Internet status (now ${g.optString("showing")})"
                           else mode.replaceFirstChar { it.uppercase() } + if (g.optBoolean("blink")) ", blinking" else ""
-                row("${prettyLed(g.optString("name")).removeSuffix(" light")} light colour", now) { pickColor(g, rgb) }
+                row("${prettyLed(g.optString("name")).removeSuffix(" light")} light colour", now, onClick = a.may("restart") { pickColor(g, rgb) })
             }
             list.filter { !it.optBoolean("port") && it.optString("name") !in inGroups }.forEach { led ->
                 val name = led.optString("name")
                 switchRow(prettyLed(name), "Now: ${led.optString("trigger")}", led.optInt("brightness") > 0) { on ->
                     a.act { a.api.post("led_set", JSONObject().put("name", name).put("brightness", if (on) led.optInt("max", 1) else 0)) }
-                }
+                }.isEnabled = change
             }
             val ports = list.filter { it.optBoolean("port") }
-            if (ports.isNotEmpty()) buttons("Port lights on" to { a.act("Port lights on") { a.api.post("port_lights", JSONObject().put("on", true)) } },
+            if (ports.isNotEmpty() && !change) { }
+            else if (ports.isNotEmpty()) buttons("Port lights on" to { a.act("Port lights on") { a.api.post("port_lights", JSONObject().put("on", true)) } },
                                             "Port lights off" to { a.act("Port lights off") { a.api.post("port_lights", JSONObject().put("on", false)) } })
             else note("This router's Ethernet port lights are wired to the switch chip and can't be switched by software.")
         }
@@ -260,9 +262,9 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.card {
             val f = firmware
             if (f == null) row("Check for new firmware", "Upgrades keep your settings and packages (owut)") { checkFirmware() }
-            else if (!f.optBoolean("available")) row("Upgrade tool missing", "Install owut to check and upgrade") {
+            else if (!f.optBoolean("available")) row("Upgrade tool missing", "Install owut to check and upgrade", onClick = a.may("software") {
                 a.act("owut installed") { a.api.post("install", JSONObject().put("package", "owut")) }
-            } else {
+            }) else {
                 row(if (f.optBoolean("up_to_date")) "Up to date" else "Update available",
                     "Installed ${f.optString("current")}" + (if (f.optString("latest").isNotEmpty()) " · latest ${f.optString("latest")}" else ""))
                 // Packages from outside OpenWrt's repositories: left out of the new
@@ -289,7 +291,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                 val upMsg = "The router builds and installs the new version, keeping settings and packages, then reboots. This takes several minutes. Don't unplug it." +
                     (if (back.isNotEmpty()) "\n\nPut back automatically after the restart: ${back.joinToString(", ")}." else "") +
                     (if (lost.isNotEmpty()) "\n\nNot kept: ${lost.joinToString(", ")}." else "")
-                if (!f.optBoolean("up_to_date")) buttons("Upgrade now" to {
+                if (!f.optBoolean("up_to_date") && a.can("system")) buttons("Upgrade now" to {
                     a.confirm("Upgrade firmware?", upMsg, "Upgrade") {
                         AutoBackup.beforeUpgrade(a) { startUpgrade() }
                     }
@@ -299,30 +301,31 @@ class RouterPage(a: MainActivity) : Page(a) {
         }
 
         // Backup
+        if (!a.can("system")) return
         root.sectionTitle("Backup")
         root.card {
-            if (a.role != "viewer") AutoBackup.rows(a, this)
+            AutoBackup.rows(a, this)
             row("Save settings to this phone", "All router settings in one file") { backup() }
             row("Restore settings from a file", "The router restarts afterwards") { restore() }
         }
     }
 
     private fun diagnostics(root: LinearLayout) {
-        root.sectionTitle("Run on the router")
-        root.card {
-            row("Ping", "Is a site or device answering?") {
+        if (a.can("tests", "logs")) root.sectionTitle("Run on the router")
+        if (a.can("tests", "logs")) root.card {
+            if (a.can("tests")) row("Ping", "Is a site or device answering?") {
                 a.formDialog("Ping from router", listOf(Triple("Address or name", "1.1.1.1", TEXT)), ok = "Ping") { (h) ->
                     a.act { val r = a.api.post("ping", JSONObject().put("host", h).put("count", 10)); result("Ping $h", r.optString("output")) }
                 }
             }
-            if (a.role != "viewer") row("Open port check", "Risky services on your devices, and ports open to the internet") { Ports.open(a) }
-            row("Traceroute", "Where along the way do packets get lost?") {
+            row("Open port check", "Risky services on your devices, and ports open to the internet") { Ports.open(a) }
+            if (a.can("tests")) row("Traceroute", "Where along the way do packets get lost?") {
                 a.formDialog("Traceroute from router", listOf(Triple("Address or name", "8.8.8.8", TEXT)), ok = "Run") { (h) ->
                     a.toast("Running traceroute…")
                     a.act { val r = a.api.post("traceroute", JSONObject().put("host", h)); result("Traceroute $h", r.optString("output")) }
                 }
             }
-            row("Speed test", "Measured on the router itself") {
+            if (a.can("tests")) row("Speed test", "Measured on the router itself") {
                 a.toast("Speed test running (about 30 s)…")
                 a.act {
                     val r = a.api.post("speedtest")
@@ -335,21 +338,21 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.sectionTitle("When something doesn't work")
         root.card {
             row("Router check", "Can this router run every Doorman feature? What to fix") { doctor() }
-            if (a.role != "viewer") row("Send diagnostics", "A report for the developer when something doesn't work (no passwords)") { sendDiagnostics() }
+            if (a.can("logs")) row("Send diagnostics", "A report for the developer when something doesn't work (no passwords)") { sendDiagnostics() }
         }
     }
 
     private fun onRouter(root: LinearLayout) {
         root.card {
             row("Doorman in the browser", "Install Doorman web on the router, or open it: doorman.lan on any computer at home") { WebApp.open(a) }
-            if (a.role == "owner" && Updater.carriesPackage(a)) switchRow("Update the router with the app",
+            if (a.can("doorman") && Updater.carriesPackage(a)) switchRow("Update the router with the app",
                 "When this app is newer, it sends its own router package. No internet needed", Prefs(a).routerFollowsApp) { on ->
                 Prefs(a).routerFollowsApp = on
                 if (on) Updater.checkInBackground(a, false)
             }
-            if (a.role == "owner") row("Install router package from file", "Update Doorman on the router by hand with a .apk or .ipk") { Updater.installFromFile(a) }
+            if (a.can("doorman")) row("Install router package from file", "Update Doorman on the router by hand with a .apk or .ipk") { Updater.installFromFile(a) }
         }
-        if (a.role == "owner") root.card {
+        if (a.rights.owner) root.card {
             row("Remove Doorman from this router", "Takes Doorman off the router; every device gets normal internet again") { removeDoorman() }
         }
     }
@@ -422,9 +425,9 @@ class RouterPage(a: MainActivity) : Page(a) {
                 row("Idle ping", "%.0f ms".format(b.optDouble("idle_ms")))
                 if (down != null) row("While downloading", loadText(down))
                 if (up != null) row("While uploading", loadText(up))
-                else if (b.optString("upload_needs") == "curl") row("Upload test needs curl", "Tap to install it on the router") {
+                else if (b.optString("upload_needs") == "curl") row("Upload test needs curl", "Tap to install it on the router", onClick = a.may("software") {
                     a.act("curl installed") { a.api.post("install", JSONObject().put("package", "curl")) }
-                }
+                })
                 b.optString("note").takeIf { it.isNotEmpty() && it != "null" }?.let { note(it) }
             }
             if (bloatHistory.size >= 2) {
@@ -442,12 +445,12 @@ class RouterPage(a: MainActivity) : Page(a) {
                         ?.ifEmpty { null } ?: listOf("sqm-scripts")
                     val partly = "sqm-scripts" !in missing
                     row(if (partly) "SQM is missing parts" else "SQM not installed",
-                        (if (partly) "Needs: " + missing.joinToString(", ") else "SQM (cake) is the fix for bufferbloat") + ". Tap to install") {
+                        (if (partly) "Needs: " + missing.joinToString(", ") else "SQM (cake) is the fix for bufferbloat") + ". Tap to install", onClick = a.may("software") {
                         val pkgs = (missing + "luci-app-sqm").distinct()
                         a.confirm("Install SQM?", "Installs ${pkgs.joinToString(", ")} on the router. Nothing changes until you turn it on.", "Install") {
                             PkgJob.run(a, "pkg_install", pkgs, "Installing SQM", "SQM installed")
                         }
-                    }
+                    })
                 }
                 // Installed, but only sqm-scripts' example queue (on "eth1",
                 // with made-up speeds) or no speeds yet: ask for the real ones.
@@ -457,7 +460,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                             if (sqm.optBoolean("enabled") && sqm.has("running") && !sqm.optBoolean("running")) "\nOn, but not shaping yet: set the speed again" else "",
                         sqm.optBoolean("enabled")) { on ->
                         a.act(if (on) "SQM on" else "SQM off") { a.api.change("sqm_set", JSONObject().put("enabled", on)) }
-                    }.also { if (canChange) buttons("Change speed" to { askSqmSpeed() }, outlined = true) }
+                    }.also { it.isEnabled = canChange; if (canChange) buttons("Change speed" to { askSqmSpeed() }, outlined = true) }
                 else -> row("SQM is installed but not set up", "Tap to enter your internet speed and turn it on") { if (canChange) askSqmSpeed() }
             }
             b.optJSONObject("suggest")?.let { s ->
@@ -518,7 +521,7 @@ class RouterPage(a: MainActivity) : Page(a) {
 
     private fun kbit(k: Long) = if (k >= 1000) "%.1f Mbit/s".format(k / 1000.0) else "$k kbit/s"
 
-    private val canChange get() = a.role != "viewer"
+    private val canChange get() = a.can("internet")
 
     /** Ask the line's real speed and turn SQM on at 90% of it. */
     private fun askSqmSpeed() {
@@ -665,7 +668,7 @@ class RouterPage(a: MainActivity) : Page(a) {
     private fun usbCard(root: LinearLayout) {
         val u = usb ?: return
         if (!u.optBoolean("ports")) return
-        val admin = a.role != "viewer"
+        val admin = a.can("system"); val install = a.can("software")
         val smb = u.optJSONObject("smb") ?: JSONObject()
         val dlna = u.optJSONObject("dlna") ?: JSONObject()
         val drives = u.optJSONArray("drives")?.objects().orEmpty()
@@ -675,7 +678,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             if (drives.isEmpty()) {
                 if (!u.optBoolean("support")) {
                     note("This router has USB, but can't read drives yet.")
-                    if (admin) buttons("Install USB drive support" to {
+                    if (install) buttons("Install USB drive support" to {
                         a.confirm("Install USB drive support?", "Installs the drivers for USB drives (FAT, exFAT, NTFS, ext4) and turns on " +
                             "automatic mounting. Then plug the drive in.", "Install") {
                             PkgJob.run(a, "pkg_install", listOf("kmod-usb-storage", "block-mount", "kmod-fs-vfat", "kmod-fs-exfat", "kmod-fs-ntfs3", "kmod-fs-ext4"),
@@ -700,7 +703,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                     a.act(if (on) "On for TVs" else "Off for TVs") { a.api.post("usb_tv", JSONObject().put("path", path).put("on", on)) }
                 }
             }
-            if (admin && u.optBoolean("support")) {
+            if (install && u.optBoolean("support")) {
                 val missing = buildList {
                     if (!smb.optBoolean("installed")) add("Install file sharing" to { installUsbApp("ksmbd-server", "file sharing (ksmbd)",
                         "Lets computers and phones at home open the drive like a shared folder (Windows, Mac, Android, iPhone Files).") })

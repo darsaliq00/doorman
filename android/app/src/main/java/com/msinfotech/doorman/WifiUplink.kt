@@ -17,7 +17,7 @@ object WifiUplink {
     }
 
     private fun show(a: MainActivity, s: JSONObject) {
-        val canChange = a.role == "owner" || a.role == "admin"
+        val canChange = a.can("internet")
         val on = s.optBoolean("on")
         val msg = if (on) "The router gets its internet from the WiFi network \"${s.optString("ssid")}\".\n\n" +
                 (if (s.optBoolean("up")) "Connected: address ${s.optString("address")}, via ${s.optString("gateway")}."

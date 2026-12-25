@@ -87,7 +87,7 @@ object Ports {
         }
         box.note("Devices that were off, or that hide from the router, aren't in this list.")
         MaterialAlertDialogBuilder(a).setTitle("Open port check").setView(ScrollView(a).apply { addView(box) })
-            .setPositiveButton("Close", null).apply { if (a.role != "viewer") setNeutralButton("Check again") { _, _ -> ask(a) } }.show()
+            .setPositiveButton("Close", null).apply { if (a.can("tests")) setNeutralButton("Check again") { _, _ -> ask(a) } }.show()
     }
 }
 
@@ -101,7 +101,7 @@ object Ddns {
     private fun title(s: JSONObject, id: String) = s.optJSONArray("providers")?.objects().orEmpty().firstOrNull { it.optString("id") == id }?.optString("title") ?: id
 
     private fun show(a: MainActivity, s: JSONObject) {
-        val change = a.role != "viewer"
+        val change = a.can("internet")
         val shared = s.optString("shared").takeIf { !s.isNull("shared") }
         val ip = s.optString("wan_ip")
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }

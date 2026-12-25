@@ -74,7 +74,7 @@ object Notify {
     }
 
     /** A child asks for more time, with Allow / No. */
-    fun moreTime(context: Context, routerId: String, title: String, text: String, mac: String, viewer: Boolean) {
+    fun moreTime(context: Context, routerId: String, title: String, text: String, mac: String, buttons: Boolean) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
@@ -86,7 +86,7 @@ object Notify {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setTimeoutAfter(3_600_000)
-            .apply { if (!viewer) {
+            .apply { if (buttons) {
                 addAction(0, "Allow", button(context, routerId, mac, "more_yes", id * 4 + 1))
                 addAction(0, "No", button(context, routerId, mac, "more_no", id * 4 + 2))
             } }
@@ -95,7 +95,7 @@ object Notify {
     }
 
     /** "New device wants to join" with Approve / Block buttons. */
-    fun newDevice(context: Context, routerId: String, prefix: String, d: Device) {
+    fun newDevice(context: Context, routerId: String, prefix: String, d: Device, buttons: Boolean) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
@@ -111,8 +111,10 @@ object Notify {
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(0, "Approve", action("approve", 1))
-            .addAction(0, "Block", action("block", 2))
+            .apply { if (buttons) {
+                addAction(0, "Approve", action("approve", 1))
+                addAction(0, "Block", action("block", 2))
+            } }
             .build()
         NotificationManagerCompat.from(context).notify(id, n)
     }

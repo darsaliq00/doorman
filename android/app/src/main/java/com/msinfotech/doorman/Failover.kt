@@ -50,7 +50,7 @@ object Failover {
                 "and back once the main one works again. Calls and games drop for a moment at each switch.")
         } else box.note("Add a second way online: another cable, a USB modem, a phone with USB tethering, or a WiFi network. " +
             "The router switches to it by itself when the main connection has no internet.")
-        if (a.role != "viewer") {
+        if (a.can("internet")) {
             if (wifi && !on) box.row("Use the WiFi uplink", "\"${backup?.optString("device")}\" becomes the backup", onClick = go {
                 a.confirm("Use \"${backup?.optString("device")}\" as backup?", UNDO, "Turn on") { save(a, JSONObject().put("on", true)) }
             })

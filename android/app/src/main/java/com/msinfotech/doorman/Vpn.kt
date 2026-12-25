@@ -49,7 +49,7 @@ object Vpn {
     private fun devices(n: Int) = when (n) { 0 -> "no devices"; 1 -> "1 device"; else -> "$n devices" }
 
     private fun show(a: MainActivity, s: JSONObject) {
-        val canChange = a.role != "viewer"
+        val canChange = a.can("internet")
         val list = profiles(s)
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         when {
@@ -58,7 +58,7 @@ object Vpn {
             !s.optBoolean("installed") -> {
                 box.note("Send some devices' internet through a VPN, while the others keep the normal internet. " +
                     "It needs WireGuard on the router, and a WireGuard config from your VPN provider.")
-                if (canChange) box.buttons("Install WireGuard" to { dismiss?.invoke(); install(a, s) })
+                if (canChange && a.can("software")) box.buttons("Install WireGuard" to { dismiss?.invoke(); install(a, s) })
             }
             list.isEmpty() ->
                 box.note("Add the WireGuard config from your VPN provider, then pick which devices use it in the Devices tab, under VPN.")
@@ -195,8 +195,8 @@ object Vpn {
         val here = all.count { it.vpn == id }
         root.card {
             row(p.optString("name"), listOfNotNull(state(p), p.optString("server").ifEmpty { null }, devices(here)).joinToString(" · "),
-                icon = R.drawable.ic_shield) { profile(a, p, a.role != "viewer") }
-            if (a.role != "viewer") buttons("＋  Add device" to { addDevices(a, p, all) })
+                icon = R.drawable.ic_shield) { profile(a, p, a.can("internet")) }
+            if (a.can("internet")) buttons("＋  Add device" to { addDevices(a, p, all) })
         }
     }
 
