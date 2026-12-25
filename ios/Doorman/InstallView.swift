@@ -98,7 +98,9 @@ struct InstallView: View {
             if have.isEmpty || have == "old" || newer(latest.version, have) {
                 if info["online"] != "1" { throw AppError("The router has no internet. It needs it once to download what Doorman uses.") }
                 step(have.isEmpty ? "Getting Doorman \(latest.version) for the router" : "Updating Doorman on the router (\(have) → \(latest.version))")
-                guard let asset = latest.assets.first(where: { ext == "apk" ? ($0.0.hasPrefix("doorman-") && $0.0.hasSuffix(".apk")) : $0.0.hasSuffix("_all.ipk") })
+                // The release also has the web app's package (doorman-web), so match the version too.
+                let prefix = (ext == "apk" ? "doorman-" : "doorman_") + latest.version + "-"
+                guard let asset = latest.assets.first(where: { $0.0.hasPrefix(prefix) && $0.0.hasSuffix("." + ext) })
                 else { throw AppError("No router package for this router in the latest release") }
                 let (pkg, _) = try await URLSession.shared.data(from: URL(string: asset.1)!)
                 let f = "/tmp/doorman-setup." + ext
