@@ -45,7 +45,7 @@ struct DevicesView: View {
                     default: return true
                     }
                 }.sorted { ($0.online ? 0 : 1, $0.label.lowercased()) < ($1.online ? 0 : 1, $1.label.lowercased()) }
-                group(d.enforce ? "Waiting for approval" : "New, not approved yet", shown.filter { $0.state == "pending" }, d.speed)
+                group(d.enforce ? "Waiting for approval" : "New, not approved yet", shown.filter { $0.state == "pending" }, d.speed, d.devices)
                 group("Paused", shown.filter { $0.state == "approved" && $0.pausedNow }, d.speed)
                 group("Approved", shown.filter { $0.state == "approved" && !$0.pausedNow }, d.speed)
                 group("Blocked", shown.filter { $0.state == "blocked" }, d.speed)
@@ -70,11 +70,15 @@ struct DevicesView: View {
         }
     }
 
-    @ViewBuilder private func group(_ title: String, _ list: [Device], _ speed: J) -> some View {
+    private func name(_ mac: String, _ all: [Device]) -> String? {
+        mac.isEmpty ? nil : all.first { $0.mac == mac }?.label
+    }
+
+    @ViewBuilder private func group(_ title: String, _ list: [Device], _ speed: J, _ all: [Device] = []) -> some View {
         if !list.isEmpty {
             Section("\(title) · \(list.count)") {
                 ForEach(list) { dev in
-                    NavigationLink { DeviceDetail(mac: dev.mac) } label: { DeviceRow(dev: dev, rate: speed[dev.mac]) }
+                    NavigationLink { DeviceDetail(mac: dev.mac) } label: { DeviceRow(dev: dev, rate: speed[dev.mac], before: name(dev.sameAs, all)) }
                         .swipeActions(edge: .trailing) {
                             if app.can("devices") {
                                 if dev.state != "blocked" {
@@ -94,12 +98,15 @@ struct DevicesView: View {
 struct DeviceRow: View {
     let dev: Device
     let rate: J
+    /// What a new device probably was before it changed its MAC.
+    var before: String?
     var body: some View {
         HStack(spacing: 12) {
             Circle().fill(dev.online ? Color.green : Color.gray.opacity(0.4)).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 2) {
                 Text(dev.label)
                 Text(detail).font(.footnote).foregroundStyle(.secondary)
+                if let before { Text("Maybe \(before) with a new MAC").font(.footnote).foregroundStyle(.orange) }
             }
         }
     }

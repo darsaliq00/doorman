@@ -4,6 +4,9 @@ import SwiftUI
 /// without a router). Nothing here talks to a network.
 enum Demo {
     static let kid = "5c:aa:fd:43:dd:04"
+    /// A phone that changed its MAC, and its entry from before.
+    static let newPhone = "da:a1:19:65:ff:06"
+    static let oldPhone = "7a:0c:4e:18:d2:91"
 
     static func answer(_ action: String, _ body: [String: Any]?) -> J {
         let now = Int(Date().timeIntervalSince1970)
@@ -18,7 +21,10 @@ enum Demo {
             func d(_ mac: String, _ name: String, _ state: String, _ online: Bool, ip: String = "", paused: Bool = false) -> [String: Any] {
                 var o: [String: Any] = ["mac": mac, "name": name, "hostname": "", "state": state, "online": online, "ip": ip, "paused": paused,
                                         "paused_now": paused, "last_seen": online ? now : now - 7200, "first_seen": now - 900_000,
-                                        "speed": NSNull(), "presence": false, "blocks": ["apps": [String](), "sites": [String]()]]
+                                        "speed": NSNull(), "presence": false, "same_as": NSNull(), "blocks": ["apps": [String](), "sites": [String]()]]
+                if mac == newPhone {
+                    o["hostname"] = "Galaxy-A54"; o["same_as"] = oldPhone; o["first_seen"] = now - 600
+                }
                 if mac == kid {
                     o["speed"] = ["down": 5000, "up": 2000, "on": true, "until": 0,
                                   "schedule": ["from": "20:00", "to": "23:00", "days": "1234567"]] as [String: Any]
@@ -34,7 +40,8 @@ enum Demo {
                 d("f0:18:98:32:cc:03", "Work laptop", "approved", true, ip: "192.168.1.140"),
                 d(kid, "Kids' tablet", "approved", true, ip: "192.168.1.152", paused: true),
                 d("b8:27:eb:54:ee:05", "Printer", "approved", false),
-                d("da:a1:19:65:ff:06", "", "pending", true, ip: "192.168.1.177"),
+                d(newPhone, "", "pending", true, ip: "192.168.1.177"),
+                d(oldPhone, "Sara's phone", "approved", false),
                 d("00:1a:2b:76:00:07", "Old camera", "blocked", false),
             ]] as [String: Any])
         case "speed":
@@ -257,6 +264,8 @@ struct DemoPage: View {
     var body: some View {
         switch name {
         case "device": DeviceDetail(mac: Demo.kid)
+        case "newmac": DeviceDetail(mac: Demo.newPhone)
+        case "same": DemoSame()
         case "usage": DemoUsage()
         case "family": FamilyView()
         case "profile": ProfileView(id: "p_1")
@@ -307,6 +316,14 @@ struct DemoPage: View {
         case "updates": UpdatesView()
         default: Text("No page called \(name)")
         }
+    }
+}
+
+/// Which device a new one was before.
+private struct DemoSame: View {
+    var body: some View {
+        let all = Demo.answer("list", nil)["devices"].array.map(Device.init)
+        if let d = all.first(where: { $0.mac == Demo.newPhone }) { SameDeviceForm(dev: d, all: all) }
     }
 }
 

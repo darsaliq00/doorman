@@ -8,6 +8,7 @@ struct DeviceDetail: View {
 
     struct Snap {
         let device: Device?
+        let all: [Device]
         let enforce: Bool
         /// The router offloads connections, which then skip the speed limits.
         let offloading: Bool
@@ -17,7 +18,7 @@ struct DeviceDetail: View {
         let month: Double?
         let today: Double?
     }
-    enum Edit: String, Identifiable { case name, speed, day, month, schedule, blocks, profile, vpn; var id: String { rawValue } }
+    enum Edit: String, Identifiable { case name, speed, day, month, schedule, blocks, profile, vpn, same; var id: String { rawValue } }
 
     @State private var daily = false
     @State private var speed = J(nil)
@@ -38,7 +39,8 @@ struct DeviceDetail: View {
             let list = try await l
             let used = ((try? await u) ?? J(nil))["bytes"][m]
             let day = ((try? await t) ?? J(nil))["devices"][m]
-            return Snap(device: list["devices"].array.map(Device.init).first { $0.mac == m },
+            let all = list["devices"].array.map(Device.init)
+            return Snap(device: all.first { $0.mac == m }, all: all,
                         enforce: list["enforce"].bool, offloading: list["offloading"].bool,
                         history: (try? await h) ?? J(nil), online: ((try? await o) ?? J(nil))["days"].array,
                         family: (try? await f) ?? J(nil),
@@ -105,6 +107,9 @@ struct DeviceDetail: View {
                 }
             }.padding(.vertical, 4)
             buttons(d)
+            if app.can("devices"), !d.sameAs.isEmpty, let old = s.all.first(where: { $0.mac == d.sameAs }) {
+                Button("Is it \(old.label) with a new MAC?") { edit = .same }
+            }
         }
     }
 
@@ -155,7 +160,7 @@ struct DeviceDetail: View {
             }
         }
         if app.can("internet", "devices") { networkSection(d) }
-        if app.can("devices") { deviceSection(d) }
+        if app.can("devices") { deviceSection(d, s) }
     }
 
     @ViewBuilder private func networkSection(_ d: Device) -> some View {
@@ -170,15 +175,20 @@ struct DeviceDetail: View {
         }
     }
 
-    private func deviceSection(_ d: Device) -> some View {
-        Section("Device") {
+    private func deviceSection(_ d: Device, _ s: Snap) -> some View {
+        Section {
             row("Name", d.label, .name)
             if d.state == "approved", let on = d.presence {
                 Toggle(isOn: Binding(get: { on }, set: { if $0 { presence = true } else { set("Alerts off", "presence", false) } })) {
                     Text("Home or away alerts").subtitle("They come if alerts are on in Router, Alerts")
                 }
             }
+            if d.canMove && !SameDeviceForm.choices(d, s.all).isEmpty {
+                Button { edit = .same } label: { Text("It had another MAC before").subtitle("Take over the settings and data use of an old entry") }
+            }
             Button("Forget this device", role: .destructive) { forget = true }
+        } header: { Text("Device") } footer: {
+            if d.privateMac { Text("This device made up its MAC address. If it changes it, Doorman sees a new device.\n\n" + SameDeviceForm.keep) }
         }
     }
 
@@ -200,6 +210,7 @@ struct DeviceDetail: View {
 
     @ViewBuilder private func form(_ e: Edit, _ d: Device, _ s: Snap) -> some View {
         switch e {
+        case .same: SameDeviceForm(dev: d, all: s.all)
         case .name:
             NameForm(title: "Rename device", now: d.name) { n in
                 app.act("Renamed") { try await app.api.post("rename", ["mac": mac, "name": n]) }
