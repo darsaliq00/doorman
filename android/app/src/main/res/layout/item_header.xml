@@ -85,17 +85,24 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:id="@+id/waitingLabel"
                         android:text="waiting"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="@android:color/white" />
                 </LinearLayout>
             </LinearLayout>
 
+            <com.msinfotech.doorman.SpeedView
+                android:id="@+id/speed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp" />
+
             <TextView
                 android:id="@+id/connection"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:alpha="0.75"
                 android:text="Connecting…"
                 android:textAppearance="?attr/textAppearanceBodySmall"

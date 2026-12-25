@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colours a look can change (see Look.kt). dmBar: the bar with the tabs. -->
+<resources>
+    <attr name="dmPage" format="color" />
+    <attr name="dmTile" format="color" />
+    <attr name="dmDialog" format="color" />
+    <attr name="dmLine" format="color" />
+    <attr name="dmBrand" format="color" />
+    <attr name="dmBrandContainer" format="color" />
+    <attr name="dmBrandOnContainer" format="color" />
+    <attr name="dmOnBrand" format="color" />
+    <attr name="dmSoft" format="color" />
+    <attr name="dmOnSoft" format="color" />
+    <attr name="dmHeroFrom" format="color" />
+    <attr name="dmHeroTo" format="color" />
+    <attr name="dmBar" format="color" />
+</resources>

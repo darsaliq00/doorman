@@ -19,89 +19,145 @@ class WifiPage(a: MainActivity) : Page(a) {
         steer = try { a.api.get("wifi_steer") } catch (e: Exception) { null }   // routers before 2.9.8
     }
 
+    private val radios get() = data?.optJSONArray("radios")?.objects().orEmpty()
+    private val networks get() = data?.optJSONArray("networks")?.objects().orEmpty().filter { !it.optBoolean("guest") }
+    private fun bandOf(n: JSONObject) = radios.firstOrNull { it.optString("id") == n.optString("radio") }?.let { band(it.optString("band")) }.orEmpty()
+    private fun clients(n: JSONObject) = n.optJSONArray("clients")?.length() ?: 0
+
+    /** One WiFi, the guest WiFi or a radio, on a screen of its own. */
+    private inner class Part(private val name: () -> String, private val draw: (LinearLayout) -> Unit) : SubPage(a) {
+        override val title get() = name()
+        override suspend fun load() = this@WifiPage.load()
+        override fun render(root: LinearLayout) {
+            errorCard(root)
+            if (data == null) { if (error == null) root.card { row("Loading WiFi…") } } else draw(root)
+        }
+    }
+
+    /** The menu: a row for each WiFi, with what's behind it on a screen of its own. */
     override fun render(root: LinearLayout) {
         errorCard(root)
         val d = data ?: run { root.card { row("Loading WiFi…") }; return }
-        val radios = d.optJSONArray("radios")?.objects().orEmpty()
-        val bandOf = radios.associate { it.optString("id") to band(it.optString("band")) }
+        val change = a.role != "viewer"
 
+        root.sectionTitle("Your WiFi")
+        root.card {
+            networks.forEach { n ->
+                row(n.optString("ssid"), if (n.optBoolean("enabled")) "${bandOf(n)} · On · ${clients(n)} connected" else "${bandOf(n)} · Off",
+                    icon = R.drawable.ic_wifi) { a.openSub(network(n.optString("id"))) }
+            }
+            val g = d.optJSONObject("guest") ?: JSONObject()
+            row(GUEST, when {
+                !g.optBoolean("exists") -> "For visitors: internet only"
+                !g.optBoolean("enabled") -> "Off"
+                else -> "On · ${g.optJSONArray("networks")?.objects().orEmpty().sumOf { clients(it) }} connected"
+            }) { a.openSub(guest()) }
+        }
+        steer?.let { s -> oneName(root, s) }
+
+        root.sectionTitle("Tools")
         root.card {
             row("WiFi doctor", "Signal of every device, and the quietest channel", icon = R.drawable.ic_wifi) { WifiDoctor.open(a) }
-            if (a.role != "viewer") row("Best channel", "Listens to the WiFi around you and offers a quieter channel") { WifiDoctor.scan(a) }
+            if (change) row("Best channel", "Listens to the WiFi around you and offers a quieter channel") { WifiDoctor.scan(a) }
             row("Mesh WiFi", "More WiFi range with a second router, no cable needed") {
                 a.startActivity(android.content.Intent(a, MeshActivity::class.java))
             }
-        }
-        root.sectionTitle("Your WiFi")
-        steer?.let { s -> oneName(root, s) }
-        d.optJSONArray("networks")?.objects().orEmpty().filter { !it.optBoolean("guest") }.forEach { n ->
-            val id = n.optString("id")
-            val clients = n.optJSONArray("clients")?.length() ?: 0
-            root.card {
-                row(n.optString("ssid"), "${bandOf[n.optString("radio")] ?: ""} · $clients connected", icon = R.drawable.ic_wifi)
-                switchRow("On", null, n.optBoolean("enabled")) { on ->
-                    a.act(if (on) "WiFi on" else "WiFi off") { a.api.change("wifi_set", JSONObject().put("id", id).put("enabled", on)) }
-                }
-                row("Change name", n.optString("ssid")) {
-                    a.formDialog("WiFi name", listOf(Triple("Name", n.optString("ssid"), TEXT))) { (s) ->
-                        a.act("Name changed") { a.api.change("wifi_set", JSONObject().put("id", id).put("ssid", s)) }
-                    }
-                }
-                row("Change password", "Devices must reconnect with the new password") {
-                    a.formDialog("New WiFi password", listOf(Triple("Password (8–63 characters)", "", PASSWORD))) { (k) ->
-                        a.act("Password changed") { a.api.change("wifi_set", JSONObject().put("id", id).put("key", k)) }
-                    }
-                }
-                switchRow("Hidden", "Doesn't show up in WiFi lists", n.optBoolean("hidden")) { on ->
-                    a.act("Saved") { a.api.change("wifi_set", JSONObject().put("id", id).put("hidden", on)) }
-                }
-                buttons("Share with QR" to { shareQr(id) })
-            }
+            if (change) row("Restart WiFi", "Fixes most WiFi hiccups; devices reconnect in seconds", icon = R.drawable.ic_refresh) { a.restartWifi() }
         }
 
-        // Guest WiFi
-        val g = d.optJSONObject("guest") ?: JSONObject()
-        root.sectionTitle("Guest WiFi")
+        root.sectionTitle(RADIOS)
+        root.card {
+            radios.forEach { r ->
+                row("${band(r.optString("band"))} radio", if (r.optBoolean("enabled"))
+                    "Channel ${r.optString("live_channel", r.optString("channel"))} · ${width(r.optString("htmode"))}" else "Off",
+                    icon = R.drawable.ic_m_tune) { a.openSub(radio(r.optString("id"))) }
+            }
+        }
+    }
+
+    fun guest(): SubPage = Part({ GUEST }, ::guestPart)
+
+    private fun network(id: String): SubPage = Part({ networks.firstOrNull { it.optString("id") == id }?.optString("ssid") ?: "WiFi" }) { root ->
+        val n = networks.firstOrNull { it.optString("id") == id } ?: run { root.card { row("This WiFi is gone") }; return@Part }
+        val change = a.role != "viewer"
+        root.card {
+            row(n.optString("ssid"), "${bandOf(n)} · ${clients(n)} connected", icon = R.drawable.ic_wifi)
+            if (change) buttons("Share with QR" to { shareQr(id) })
+        }
+        if (change) root.card {
+            switchRow("On", null, n.optBoolean("enabled")) { on ->
+                a.act(if (on) "WiFi on" else "WiFi off") { a.api.change("wifi_set", JSONObject().put("id", id).put("enabled", on)) }
+            }
+            row("Change name", n.optString("ssid")) {
+                a.formDialog("WiFi name", listOf(Triple("Name", n.optString("ssid"), TEXT))) { (s) ->
+                    a.act("Name changed") { a.api.change("wifi_set", JSONObject().put("id", id).put("ssid", s)) }
+                }
+            }
+            row("Change password", "Devices must reconnect with the new password") {
+                a.formDialog("New WiFi password", listOf(Triple("Password (8–63 characters)", "", PASSWORD))) { (k) ->
+                    a.act("Password changed") { a.api.change("wifi_set", JSONObject().put("id", id).put("key", k)) }
+                }
+            }
+            switchRow("Hidden", "Doesn't show up in WiFi lists", n.optBoolean("hidden")) { on ->
+                a.act("Saved") { a.api.change("wifi_set", JSONObject().put("id", id).put("hidden", on)) }
+            }
+        }
+    }
+
+    private fun guestPart(root: LinearLayout) {
+        val g = data?.optJSONObject("guest") ?: JSONObject()
         root.card {
             if (!g.optBoolean("exists")) {
                 row("Guest WiFi", "A separate network for visitors: internet only, no access to your devices.")
-                buttons("Set up guest WiFi" to { setupGuest(null) })
+                if (a.role != "viewer") buttons("Set up guest WiFi" to { setupGuest(null) })
             } else {
                 val gn = g.optJSONArray("networks")?.objects().orEmpty()
                 val ssid = gn.firstOrNull()?.optString("ssid").orEmpty()
-                val count = gn.sumOf { it.optJSONArray("clients")?.length() ?: 0 }
-                switchRow(ssid.ifEmpty { "Guest WiFi" }, if (g.optBoolean("enabled")) "On · $count connected" else "Off", g.optBoolean("enabled")) { on ->
+                switchRow(ssid.ifEmpty { "Guest WiFi" }, if (g.optBoolean("enabled")) "On · ${gn.sumOf { clients(it) }} connected" else "Off", g.optBoolean("enabled")) { on ->
                     a.act(if (on) "Guest WiFi on" else "Guest WiFi off") { a.api.change("guest_enable", JSONObject().put("on", on)) }
                 }
                 if (g.optLong("off_at") > 0) note("Turns off by itself at " +
                     java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(g.optLong("off_at") * 1000)))
-                row("Name, password and timer") { setupGuest(ssid) }
+                if (a.role != "viewer") row("Name, password and timer") { setupGuest(ssid) }
                 if (g.has("rotate") && a.role != "viewer") row("New guest password", GuestPassword.text(g)) {
                     GuestPassword.open(a) { gn.firstOrNull()?.optString("id")?.let { shareQr(it) } }
                 }
                 row("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { Portal.open(a) }
-                gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
+                if (a.role != "viewer") gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
             }
         }
+    }
 
-        // Radios
-        root.sectionTitle("Radios")
-        radios.forEach { r ->
-            val id = r.optString("id")
-            root.card {
-                row(band(r.optString("band")), "Channel ${r.optString("live_channel", r.optString("channel"))} · width ${width(r.optString("htmode"))}")
-                row("Channel", r.optString("channel")) { pickChannel(id, r.optString("band")) }
-                row("Channel width", width(r.optString("htmode"))) { pickWidth(id, r.optString("htmode"), r.optString("band")) }
-                switchRow("Radio on", null, r.optBoolean("enabled")) { on ->
-                    a.act("Saved") { a.api.change("radio_set", JSONObject().put("id", id).put("enabled", on)) }
-                }
-            }
-        }
+    private fun radio(id: String): SubPage = Part({ radios.firstOrNull { it.optString("id") == id }?.let { "${band(it.optString("band"))} radio" } ?: "Radio" }) { root ->
+        val r = radios.firstOrNull { it.optString("id") == id } ?: run { root.card { row("This radio is gone") }; return@Part }
         root.card {
-            row("Restart WiFi", "Fixes most WiFi hiccups; devices reconnect in seconds", icon = R.drawable.ic_refresh) {
-                a.act("WiFi restarting") { a.api.post("wifi_restart") }
+            switchRow("Radio on", "When off, there is no WiFi on ${band(r.optString("band"))}", r.optBoolean("enabled")) { on ->
+                a.act("Saved") { a.api.change("radio_set", JSONObject().put("id", id).put("enabled", on)) }
             }
+            row("Channel", r.optString("channel") + r.optString("live_channel").let { if (it.isEmpty() || it == r.optString("channel")) "" else ", now on $it" }) {
+                pickChannel(id, r.optString("band"))
+            }
+            row("Channel width", width(r.optString("htmode"))) { pickWidth(id, r.optString("htmode"), r.optString("band")) }
         }
+    }
+
+    /** From the search: the setting that starts with [at], of the WiFi or radio it's about. Asks which one if there are more. */
+    fun find(at: String, ofRadio: Boolean = false) = a.act {
+        if (data == null) load()
+        val all = if (ofRadio) radios.map { "${band(it.optString("band"))} radio" to it.optString("id") }
+            else networks.map { "${it.optString("ssid")}\n${bandOf(it)}" to it.optString("id") }
+        a.runOnUiThread {
+            fun open(id: String) = a.openPart(R.id.tab_wifi, if (ofRadio) radio(id) else network(id), at)
+            if (all.size == 1) open(all[0].second)
+            else if (all.isEmpty()) a.openTab(R.id.tab_wifi)
+            else MaterialAlertDialogBuilder(a).setTitle(if (ofRadio) "Which radio?" else "Which WiFi?")
+                .setTiles(all.map { it.first }.toTypedArray()) { _, i -> open(all[i].second) }.show()
+        }
+    }
+
+    companion object {
+        const val GUEST = "Guest WiFi"
+        const val RADIOS = "Radios"
     }
 
     /** One name for 2.4 and 5 GHz; the router moves each device to the better band. */

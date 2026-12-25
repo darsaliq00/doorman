@@ -56,8 +56,8 @@ object Failover {
             })
             box.row(if (on) "Change the backup" else "Cable or USB", "A second cable, USB modem or phone",
                 icon = R.drawable.ic_m_settings_ethernet, onClick = go { pick(a, s) })
-            if (!wifi && !on) box.row("A WiFi network", "Another router's WiFi or a phone's hotspot. Join it here, then open Backup internet again",
-                icon = R.drawable.ic_wifi, onClick = go { WifiUplink.open(a) })
+            if (!wifi && !on) box.row("Search WiFi networks", "2.4 and 5 GHz. Join another router's WiFi or a phone's hotspot as the backup",
+                icon = R.drawable.ic_wifi, onClick = go { WifiUplink.scan(a) { open(a) } })
             if (on) box.row("Turn off backup internet", "Only the main connection is used", onClick = go {
                 a.confirm("Turn off backup internet?", "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off") {
                     save(a, JSONObject().put("on", false))

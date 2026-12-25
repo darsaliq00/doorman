@@ -209,7 +209,7 @@ case 'watch':
 	alerts.boot_check();
 	require('doorman.rgb').reapply();       // a fixed light colour survives restarts
 	require('doorman.portal').apply_rules();
-	let extra = ['outages', 'history', 'online', 'sites', 'failover', 'block', 'ddns', 'weekly'], extras_at = core.now() + 120;
+	let extra = ['outages', 'history', 'online', 'presence', 'sites', 'failover', 'block', 'ddns', 'weekly'], extras_at = core.now() + 120;
 	while (true) {
 		for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
 		dev.refresh_pauses();

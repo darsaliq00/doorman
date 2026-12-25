@@ -79,6 +79,7 @@ let health = () => require('doorman.health');
 let routes = {
 	// "Inform": status and events
 	info:            ['GET',  () => sys().info()],
+	router_status:   ['GET',  () => require('doorman.status').status(who, q.full == '1')],
 	wait:            ['GET',  () => {
 		let since = +(q.since ?? 0);
 		for (let i = 0; i < 25 && core.seq() <= since; i++) system('sleep 1');
@@ -88,7 +89,7 @@ let routes = {
 	confirm:         ['POST', () => core.confirm()],
 
 	// Devices
-	list:            ['GET',  () => ({ enforce: core.settings().enforce, wifi_block: dev().wifi_block_on(), seq: core.seq(), devices: dev().list() })],
+	list:            ['GET',  () => ({ enforce: core.settings().enforce, wifi_block: dev().wifi_block_on(), offloading: dev().offloading(), seq: core.seq(), devices: dev().list() })],
 	speed:           ['GET',  () => dev().speed()],
 	usage:           ['GET',  () => dev().usage()],
 	approve:         ['POST', () => dev().set_state(q.mac ?? body.mac, 'approved')],
@@ -99,6 +100,7 @@ let routes = {
 	wifi_block:      ['POST', () => dev().set_wifi_block(!!body.on)],
 	rename:          ['POST', () => dev().set_fields(q.mac ?? body.mac, { name: q.name ?? body.name })],
 	device_set:      ['POST', () => dev().set_fields(body.mac, body)],
+	offload_off:     ['POST', () => require('doorman.slow').offload_off()],
 	enforce:         ['POST', () => dev().set_enforce((q.on ?? ('' + body.on)) in ['1', 'true'])],
 	wake:            ['POST', () => dev().wake(body.mac ?? q.mac)],
 
@@ -288,6 +290,7 @@ let routes = {
 	usb_share:       ['POST', () => require('doorman.usb').share(body.path, !!body.on)],
 	usb_tv:          ['POST', () => require('doorman.usb').tv(body.path, !!body.on)],
 	pkg_upload:      ['POST', () => require('doorman.pkgs').upload(body.name, body.data)],
+	syslog:          ['GET',  () => require('doorman.report').syslog(+(q.n ?? 500))],
 	diagnostics:     ['POST', () => require('doorman.report').bundle()],
 	selfcheck:       ['GET',  () => require('doorman.report').last_selfcheck() ?? {}],
 	agent_version:   ['GET',  () => require('doorman.pkgs').self_version(q.fresh == '1')],

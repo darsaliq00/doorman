@@ -31,6 +31,7 @@ const UNDOABLE = {
 	lan_set: [['network', 'dhcp'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload']],
 	fixed_add: [['dhcp'], ['/etc/init.d/dnsmasq reload']],
 	fixed_del: [['dhcp'], ['/etc/init.d/dnsmasq reload']],
+	offload_off: [['firewall'], ['/etc/init.d/firewall reload']],
 	forward_add: [['firewall'], ['/etc/init.d/firewall reload']],
 	forward_set: [['firewall'], ['/etc/init.d/firewall reload']],
 	forward_del: [['firewall'], ['/etc/init.d/firewall reload']],
@@ -110,8 +111,11 @@ function describe(a, b, q, res) {
 		if ('name' in b) return sprintf('renamed %s to "%s"', device_name(mac, true), b.name);
 		if ('blocks' in b) return 'changed the blocked sites of ' + device_name(mac);
 		if ('profile' in b) return sprintf('changed the family profile of %s', device_name(mac));
+		if ('speed' in b) return (!b.speed ? 'removed the speed limit of ' : b.speed.on === false ? 'turned off the speed limit of ' : 'set a speed limit for ') + device_name(mac);
+		if ('presence' in b) return sprintf('turned home or away alerts %s for %s', on_off(!!b.presence), device_name(mac));
 		if ('vpn' in b) return sprintf(b.vpn ? 'sent %s through a VPN' : 'took %s off the VPN', device_name(mac));
 		return 'changed ' + device_name(mac);
+	case 'offload_off': return 'turned flow offloading off';
 	case 'enforce':     return 'turned protection ' + on_off((q.on ?? ('' + b.on)) in ['1', 'true']);
 	case 'wifi_set': {
 		let what = [];

@@ -219,7 +219,7 @@ object Updater {
             MaterialAlertDialogBuilder(a).setTitle("Update the router?")
                 .setMessage("This app sends Doorman ${appVersion(a)} to the router and installs it there. No internet needed. " +
                     "The app may lose the router for a few seconds while Doorman restarts." +
-                    if (auto) "" else "\n\n\"Always\" also does it by itself after future app updates (Router → Update the router with the app).")
+                    if (auto) "" else "\n\n\"Always\" also does it by itself after future app updates (Router → Doorman on the router).")
                 .setPositiveButton("Update") { _, _ -> sendPackage(a) }
                 .setNegativeButton("Cancel", null)
                 .apply { if (!auto) setNeutralButton("Always") { _, _ -> Prefs(a).routerFollowsApp = true; sendPackage(a) } }

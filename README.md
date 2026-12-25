@@ -44,7 +44,12 @@ The devices and numbers shown are examples.
 - **Blocked sites** per device or profile: YouTube, TikTok, Instagram, games or
   any site. A VPN or mobile data gets around it.
 - **Usage hours**: when a device was online, for the last 7 days.
-- **Live speed** per device and **data used**.
+- **Speed limit** per device, or one that a family profile's devices share:
+  separate download and upload, always, for an hour or three, or at set times.
+- **Home or away alerts** for the devices you choose: when they join your
+  network, and about 10 minutes after they left. Off until you turn it on.
+- **Live speed** per device, with its last minute as a wave behind the number, and
+  **data used**.
 - **Data per device**: graphs per hour and per day, and the top sites and apps if
   the owner turns that on.
 - **VPN per device**: send chosen devices' internet through a WireGuard VPN
@@ -63,7 +68,12 @@ The devices and numbers shown are examples.
 - Channel and channel width per radio, restart WiFi.
 
 **Router**
-- Status: internet up/down, WAN address, uptime, temperature, memory, live speed.
+- **Router status**: "all good" or what needs a look (storage, memory, heat, load,
+  internet), how full everything is, and which programs keep the router busy.
+- **Theme**: light, dark, pitch black for AMOLED screens, or like the phone, in
+  six colours.
+- **System log** in the app, with a search and only the problems if you want.
+  Not shown to viewers.
 - **Connection health**: every minute the router checks for packet loss to
   your ISP's gateway and to the internet; you get an **alert when your ISP is
   dropping packets** and a one-tap **report to send them**.
@@ -157,7 +167,7 @@ updates), `curl` (upload speed and bufferbloat upload test), `sqm-scripts`
 (bufferbloat fix), `etherwake` (Wake-on-LAN), `nlbwmon` (data used),
 `mdio-tools` (port lights on MediaTek switches), `qrencode` (pairing QR).
 
-Run `doorman doctor` (or **Router → Router check** in the app) to see what
+Run `doorman doctor` (or **Router → Diagnostics → Router check** in the app) to see what
 your router supports. The installer runs the same check first and stops if
 something needed is missing. Tested routers are listed in
 [docs/ROUTERS.md](docs/ROUTERS.md).
@@ -197,9 +207,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.2.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.2.0-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.2.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.3.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.3.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.3.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -303,8 +313,8 @@ or the router undoes them.
 
 | Area | Actions |
 |---|---|
-| Status / events | `info`, `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
-| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`), `enforce`, `wake` |
+| Status / events | `info`, `router_status` (`full=1` adds the busiest programs), `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
+| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`, `speed`), `offload_off`, `enforce`, `wake` |
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `weekly`, `ports`, `ports_scan` |
@@ -312,7 +322,7 @@ or the router undoes them.
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
 | People / log | `whoami`, `users`, `user_add` (owner), `user_del` (owner), `log`, `undo` |
-| Diagnostics | `ping`, `traceroute`, `speedtest`, `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
+| Diagnostics | `syslog&n=500`, `ping`, `traceroute`, `speedtest`, `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
 
 ## Limits
 
@@ -367,6 +377,8 @@ keystore; use your own signing config for anything beyond personal use.
 - Device maker names: derived from Wireshark's `manuf` list
   (`android/app/src/main/assets/oui.tsv`, GPL-2.0-or-later).
 - [ZXing / zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) (Apache-2.0) for QR codes.
+- [Termux](https://github.com/termux/termux-app) (`terminal-view` and `terminal-emulator`, Apache-2.0)
+  for the terminal.
 
 ## Community
 

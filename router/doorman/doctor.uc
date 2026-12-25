@@ -132,10 +132,10 @@ function checks() {
 	}
 
 	// Offloaded connections skip the forward chain, so Doorman's block,
-	// pause and data counting can miss traffic that was already flowing.
+	// pause, speed limits and data counting can miss traffic that was already flowing.
 	if (sh("uci -q show firewall | grep -E \"\\.flow_offloading(_hw)?='1'\"") != '')
 		add('offload', 'warn', 'Flow offloading is on',
-			'Connections that are already running can skip Doorman\'s block, pause and data counting. Turn it off under Network > Firewall if that matters to you.', '');
+			'Connections that are already running can skip Doorman\'s block, pause, speed limits and data counting. Turn it off under Network > Firewall if that matters to you.', '');
 
 	if (has('/usr/bin/hexdump', '/bin/hexdump') || system('busybox hexdump --help >/dev/null 2>&1') == 0)
 		add('tools', 'ok', 'Basic tools (hexdump, ping, uclient-fetch)');

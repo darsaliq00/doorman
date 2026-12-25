@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
         toolbar = findViewById(R.id.toolbar)
         onBackPressedDispatcher.addCallback(this, subBack)
         pages = makePages()
+        shownRouter = Prefs(this).current?.id
         val nav = findViewById<BottomNavigationView>(R.id.nav)
         makeShortcuts()
         nav.setOnItemSelectedListener { show(it.itemId); true }
@@ -124,7 +125,11 @@ class MainActivity : AppCompatActivity() {
     private fun askAboutWaiting() {
         val routerId = Prefs(this).current?.id ?: return
         lifecycleScope.launch {
-            val waiting = try { api.list().devices.filter { it.state == "pending" } } catch (e: Exception) { return@launch }
+            // With "Protect network" off nothing waits: every device has internet.
+            val pending = try { api.list().waiting } catch (e: Exception) { return@launch }
+            val prefs = Prefs(this@MainActivity)
+            val ignored = prefs.ignored(routerId)
+            val waiting = pending.filter { it.mac !in ignored }
             val next = waiting.firstOrNull { "$routerId/${it.mac}" !in askedThisOpen } ?: return@launch
             askedThisOpen += "$routerId/${next.mac}"
             if (role == "viewer") return@launch
@@ -132,11 +137,12 @@ class MainActivity : AppCompatActivity() {
             val detail = listOf(next.ip, next.mac).filter { it.isNotEmpty() }.joinToString(" · ")
             MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("New device: ${next.label}")
-                .setMessage("$detail\n\nIt wants to join your network. It has no internet until you approve it." +
+                .setMessage("$detail\n\nIt wants to join your network. It has no internet until you approve it.\n\n" +
+                    "Ignore: don't ask about it again. It stays without internet, in Devices under Waiting. Tap outside this message to decide later." +
                     if (more > 0) "\n\n$more more waiting after this one." else "")
                 .setPositiveButton("Approve") { _, _ -> act("Approved") { api.approve(next.mac); askAboutWaiting() } }
                 .setNegativeButton("Block") { _, _ -> act("Blocked") { api.block(next.mac); askAboutWaiting() } }
-                .setNeutralButton("Later", null)
+                .setNeutralButton("Ignore") { _, _ -> prefs.setIgnored(routerId, ignored + next.mac); askAboutWaiting() }
                 .show()
         }
     }
@@ -179,6 +185,10 @@ class MainActivity : AppCompatActivity() {
 
     // --- Where the search goes (Search) ---
 
+    val wifiPage get() = pages[R.id.tab_wifi] as? WifiPage
+
+    val routerPage get() = pages[R.id.tab_router] as? RouterPage
+
     val devicesPage get() = pages[R.id.tab_devices] as? DevicesPage
 
     fun openDevice(mac: String) {
@@ -197,9 +207,20 @@ class MainActivity : AppCompatActivity() {
         openTab(R.id.tab_store)
     }
 
-    /** Open a tab and bring the row, heading or button starting with [text] into view. */
-    fun goTo(tab: Int, text: String) {
+    /** Open a tab (or a [part] of the Router tab) and bring the row, heading or button starting with [text] into view. */
+    fun goTo(tab: Int, text: String, part: String = "") {
+        val page = if (part.isEmpty()) null else (pages[tab] as? RouterPage)?.part(part)
+        if (page != null) { openPart(tab, page, text); return }
         openTab(tab)
+        showWhenLoaded = text
+        reveal(text)
+    }
+
+    /** Open a tab and a [page] on top of it, and bring the row starting with [text] into view. */
+    fun openPart(tab: Int, page: SubPage, text: String) {
+        openTab(tab)
+        openSub(page)
+        if (text.isEmpty()) return
         showWhenLoaded = text
         reveal(text)
     }
@@ -268,6 +289,7 @@ class MainActivity : AppCompatActivity() {
         showWhenLoaded = null
         subBack.isEnabled = false
         toolbar.navigationIcon = null
+        toolbar.setTitleTextAppearance(this, com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
         toolbar.title = "Doorman"
         currentTab = tab
         current = pages[tab]
@@ -280,6 +302,13 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("tab", currentTab)
+        outState.putBoolean("look", current is LookPage)
+    }
+
+    /** Picking a look draws the app again: stay on that page. Only here, as the bar with the tabs picks its tab again first. */
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        if (savedInstanceState.getBoolean("look")) openSub(LookPage(this))
     }
 
     fun refresh() {
@@ -312,7 +341,11 @@ class MainActivity : AppCompatActivity() {
         // Keep the scroll position when the same page is drawn again.
         val y = if (page === drawnPage) scroller?.scrollY ?: 0 else 0
         drawnPage = page
-        if (page is SubPage) toolbar.title = page.title
+        if (page is SubPage) {
+            // Smaller than "Doorman", so a device's or screen's name fits beside the buttons.
+            toolbar.setTitleTextAppearance(this, com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+            toolbar.title = page.title
+        }
         content.removeAllViews()
         if (role == "viewer") content.card(color(R.color.waiting_bg)) {
             row("View only", "You can look, but changes need the router's owner or an admin.")

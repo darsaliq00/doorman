@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The other colours to pick from in Theme; Doorman blue is in colors.xml. -->
+<resources>
+    <!-- Teal -->
+    <color name="teal_brand">#7CD4E6</color>
+    <color name="teal_brand_container">#004E5C</color>
+    <color name="teal_brand_on_container">#C9EEF5</color>
+    <color name="teal_on_brand">#00363F</color>
+    <color name="teal_soft">#12404A</color>
+    <color name="teal_on_soft">#C4EEF6</color>
+    <color name="teal_hero_from">#0B7083</color>
+    <color name="teal_hero_to">#00404C</color>
+
+    <!-- Green -->
+    <color name="green_brand">#8EDB93</color>
+    <color name="green_brand_container">#17512A</color>
+    <color name="green_brand_on_container">#CDEFCF</color>
+    <color name="green_on_brand">#00390E</color>
+    <color name="green_soft">#1F4527</color>
+    <color name="green_on_soft">#CFF2D1</color>
+    <color name="green_hero_from">#2C7536</color>
+    <color name="green_hero_to">#15471F</color>
+
+    <!-- Violet -->
+    <color name="violet_brand">#CBBDFF</color>
+    <color name="violet_brand_container">#4E31A8</color>
+    <color name="violet_brand_on_container">#E7DEFF</color>
+    <color name="violet_on_brand">#321A80</color>
+    <color name="violet_soft">#362A5C</color>
+    <color name="violet_on_soft">#E4DBFF</color>
+    <color name="violet_hero_from">#6747CC</color>
+    <color name="violet_hero_to">#3B2489</color>
+
+    <!-- Rose -->
+    <color name="rose_brand">#FFB0CD</color>
+    <color name="rose_brand_container">#7E1149</color>
+    <color name="rose_brand_on_container">#FFD9E6</color>
+    <color name="rose_on_brand">#5E0E37</color>
+    <color name="rose_soft">#51223A</color>
+    <color name="rose_on_soft">#FFD7E5</color>
+    <color name="rose_hero_from">#A02D67</color>
+    <color name="rose_hero_to">#62113E</color>
+
+    <!-- Graphite -->
+    <color name="graphite_brand">#C6CFDD</color>
+    <color name="graphite_brand_container">#3A4454</color>
+    <color name="graphite_brand_on_container">#DCE2EC</color>
+    <color name="graphite_on_brand">#1C2430</color>
+    <color name="graphite_soft">#2A323F</color>
+    <color name="graphite_on_soft">#DDE3ED</color>
+    <color name="graphite_hero_from">#3D485A</color>
+    <color name="graphite_hero_to">#222A36</color>
+</resources>

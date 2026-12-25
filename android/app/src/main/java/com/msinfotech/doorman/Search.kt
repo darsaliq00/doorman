@@ -27,11 +27,11 @@ object Search {
 
     /**
      * One thing to find. Picking it runs [open], or goes to [tab] and shows
-     * the row, heading or button that starts with [at].
+     * the row, heading or button that starts with [at], in this [part] of the Router tab.
      */
     private class Item(
         val title: String, val tab: Int, val words: String, val who: Int = 0,
-        val at: String = title, val popular: Boolean = false, val open: ((MainActivity) -> Unit)? = null,
+        val at: String = title, val popular: Boolean = false, val part: String = "", val open: ((MainActivity) -> Unit)? = null,
     )
 
     private fun tabName(tab: Int) = when (tab) {
@@ -42,6 +42,7 @@ object Search {
         val home = R.id.tab_home; val devices = R.id.tab_devices; val wifi = R.id.tab_wifi; val router = R.id.tab_router
         listOf(
             Item("Connection health", home, "ping latency packet loss drops graph isp", at = "Connection"),
+            Item("Network map", home, "topology live speed devices routers mesh cable") { it.openSub(NetMapPage(it)) },
             Item("Outages", home, "internet down log power cut history provider isp downtime", popular = true) { it.openSub(OutagesPage(it)) },
             Item("Report for ISP", home, "packet loss complaint provider"),
             Item("Game mode", home, "gaming lag ping console priority"),
@@ -58,15 +59,15 @@ object Search {
             Item("Mesh WiFi", wifi, "second router extender repeater range 802.11s add node coverage", popular = true) {
                 it.startActivity(Intent(it, MeshActivity::class.java))
             },
-            Item("Change WiFi name", wifi, "ssid rename network", CHANGE, at = "Change name"),
-            Item("Change WiFi password", wifi, "key wpa security", CHANGE, at = "Change password", popular = true),
-            Item("Share WiFi with QR", wifi, "code guest scan connect", at = "Share with QR"),
-            Item("Hidden WiFi", wifi, "hide ssid invisible", CHANGE, at = "Hidden"),
-            Item("Guest WiFi", wifi, "visitors friends timer isolate", popular = true),
+            Item("Change WiFi name", wifi, "ssid rename network", CHANGE) { it.wifiPage?.find("Change name") },
+            Item("Change WiFi password", wifi, "key wpa security", CHANGE, popular = true) { it.wifiPage?.find("Change password") },
+            Item("Share WiFi with QR", wifi, "code guest scan connect", CHANGE) { it.wifiPage?.find("Share with QR") },
+            Item("Hidden WiFi", wifi, "hide ssid invisible", CHANGE) { it.wifiPage?.find("Hidden") },
+            Item("Guest WiFi", wifi, "visitors friends timer isolate", popular = true) { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "") } },
             Item("Login page for guests", wifi, "captive portal hotspot code welcome voucher") { Portal.open(it) },
             Item("Best channel", wifi, "scan quiet interference neighbours slow", CHANGE) { WifiDoctor.scan(it) },
-            Item("New guest password", wifi, "automatic change rotate weekly monthly", CHANGE),
-            Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", CHANGE, at = "Channel"),
+            Item("New guest password", wifi, "automatic change rotate weekly monthly", CHANGE) { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "New guest password") } },
+            Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", CHANGE) { it.wifiPage?.find("Channel", ofRadio = true) },
             Item("One WiFi name for 2.4 and 5 GHz", wifi, "band steering roaming merge same ssid"),
             Item("Restart WiFi", wifi, "reset radio", CHANGE) { it.restartWifi() },
 
@@ -76,44 +77,52 @@ object Search {
             Item("Backup internet", router, "failover dual wan second usb modem phone hotspot 4g 5g lte", popular = true) { Failover.open(it) },
             Item("VPN", router, "wireguard tunnel privacy country kill switch", popular = true) { Vpn.open(it) },
             Item("Quick setup", router, "wizard start guide") { QuickSetup.start(it) },
-            Item("DHCP server", router, "ip addresses give out", CHANGE),
-            Item("Router address", router, "ip lan 192.168 netmask subnet"),
-            Item("Addresses given out", router, "dhcp range pool lease time"),
-            Item("Fixed addresses", router, "static lease reserve ip dhcp"),
-            Item("Port forwarding", router, "open port nat game server upnp", popular = true),
-            Item("Lights", router, "led colour brightness night port"),
-            Item("Firmware", router, "upgrade openwrt version owut sysupgrade"),
-            Item("Backup settings", router, "save restore file configuration", at = "Save settings"),
-            Item("Automatic backup", router, "weekly save restore settings upgrade", CHANGE),
+            Item("DHCP server", router, "ip addresses give out", CHANGE, part = RouterPage.ADDRESSES),
+            Item("Router address", router, "ip lan 192.168 netmask subnet", part = RouterPage.ADDRESSES),
+            Item("Addresses given out", router, "dhcp range pool lease time", part = RouterPage.ADDRESSES),
+            Item("Fixed addresses", router, "static lease reserve ip dhcp", part = RouterPage.ADDRESSES),
+            Item("Port forwarding", router, "open port nat game server upnp", at = "Add port forward", popular = true, part = RouterPage.PORTS),
+            Item("Lights", router, "led colour brightness night port", part = RouterPage.LIGHTS),
+            Item("Firmware", router, "upgrade openwrt version owut sysupgrade", part = RouterPage.FIRMWARE),
+            Item("Backup settings", router, "save restore file configuration", at = "Save settings", part = RouterPage.FIRMWARE),
+            Item("Automatic backup", router, "weekly save restore settings upgrade", CHANGE, part = RouterPage.FIRMWARE),
             Item("Dynamic DNS", router, "ddns duckdns no-ip name address cgnat public ip") { Ddns.open(it) },
             Item("Open port check", router, "security risky telnet scan cameras vulnerable", CHANGE) { Ports.open(it) },
             Item("Weekly report", router, "sunday summary data devices outages") { Weekly.open(it) },
-            Item("Ping", router, "test site answer latency"),
-            Item("Traceroute", router, "path hops"),
-            Item("Speed test", router, "bandwidth mbps fast slow", popular = true),
-            Item("Lag under load", router, "bufferbloat grade test ping games calls"),
-            Item("SQM", router, "smart queue cake qos speed limit bufferbloat"),
-            Item("Ad blocking", router, "adblock adguard home dns ads trackers filter", at = "Ad blocking"),
-            Item("USB", router, "drive disk file sharing samba media tv dlna"),
+            Item("Ping", router, "test site answer latency", part = RouterPage.DIAGNOSTICS),
+            Item("Speed limit for a device", router, "slow throttle temporary evening hour bandwidth cap download upload mbps per device") { it.openTab(R.id.tab_devices, R.id.chipAll) },
+            Item("Traceroute", router, "path hops", part = RouterPage.DIAGNOSTICS),
+            Item("Speed test", router, "bandwidth mbps fast slow", popular = true, part = RouterPage.DIAGNOSTICS),
+            Item("Lag under load", router, "bufferbloat grade test ping games calls", at = "Bufferbloat", part = RouterPage.LAG),
+            Item("SQM", router, "smart queue cake qos speed limit bufferbloat", part = RouterPage.LAG),
+            Item("Ad blocking", router, "adblock adguard home dns ads trackers filter", at = "Ad blocking (", part = RouterPage.ADBLOCK),
+            Item("USB", router, "drive disk file sharing samba media tv dlna", part = RouterPage.LIGHTS),
             Item("People", router, "users admin viewer invite family share access", OWNER) { Manage.people(it) },
             Item("Schedules", router, "weekly restart timer night automatic") { Schedules.open(it) },
             Item("Activity log", router, "history who changed undo") { Manage.activity(it) },
             Item("Background alerts", router, "notifications battery instant") { it.backgroundAlerts() },
             Item("Alerts", router, "notifications sound mute") { Manage.alerts(it) },
+            Item("Home or away alerts", devices, "presence came home left arrived notification phone") { it.openTab(devices, R.id.chipAll) },
+            Item("Theme", router, "light dark mode night day pitch black amoled oled system colours colors look appearance style") { a -> a.openTab(router); a.openSub(LookPage(a)) },
             Item("Routers", router, "switch add another") { Routers.pick(it) },
-            Item("Router check", router, "doctor missing support problems fix"),
+            Item("Router status", router, "processor cpu memory ram storage disk temperature hot uptime load busy health", popular = true) { a ->
+                a.openTab(router); a.openSub(StatusPage(a))
+            },
+            Item("System log", router, "syslog logread messages errors warnings kernel events", CHANGE) { a -> a.openTab(router); a.openSub(LogPage(a)) },
+            Item("Router check", router, "doctor missing support problems fix", part = RouterPage.DIAGNOSTICS),
             Item("Terminal", router, "ssh shell command line root console", CHANGE) { TerminalActivity.open(it) },
             Item("Doorman in the browser", router, "web app computer pc laptop doorman.lan console install") { WebApp.open(it) },
             Item("Router settings (LuCI)", router, "openwrt web advanced", CHANGE),
             Item("App lock", router, "fingerprint face pin security"),
             Item("App settings", router, "token address tailscale connection install doorman web") { it.startActivity(Intent(it, SetupActivity::class.java)) },
             Item("Check for updates", router, "doorman new version upgrade app") { Updater.checkNow(it) },
-            Item("Update the router with the app", router, "automatic update package offline", OWNER),
-            Item("Install router package from file", router, "apk ipk manual update", OWNER),
-            Item("Send diagnostics", router, "bug report problem help", CHANGE),
+            Item("Update the router with the app", router, "automatic update package offline", OWNER, part = RouterPage.ON_ROUTER),
+            Item("Install router package from file", router, "apk ipk manual update", OWNER, part = RouterPage.ON_ROUTER),
+            Item("Send diagnostics", router, "bug report problem help", CHANGE, part = RouterPage.DIAGNOSTICS),
+            Item("Community", router, "telegram discord chat group help contact") { Support.community(it) },
             Item("Support Doorman", router, "donate coffee upi") { Support.pick(it) },
             Item("About Doorman", router, "version licenses what's new changelog") { it.startActivity(Intent(it, AboutActivity::class.java)) },
-            Item("Remove Doorman from this router", router, "uninstall delete", OWNER),
+            Item("Remove Doorman from this router", router, "uninstall delete", OWNER, part = RouterPage.ON_ROUTER),
         )
     }
 
@@ -129,7 +138,7 @@ object Search {
     fun icon(title: String): Int = ITEMS.firstOrNull { it.title == title }?.let(::iconOf) ?: R.drawable.ic_router
 
     fun run(a: MainActivity, title: String) {
-        allowed(a.role).firstOrNull { it.title == title }?.let { it.open?.invoke(a) ?: a.goTo(it.tab, it.at) }
+        allowed(a.role).firstOrNull { it.title == title }?.let { it.open?.invoke(a) ?: a.goTo(it.tab, it.at, it.part) }
     }
 
     /** For items that no settings row with an icon stands for. */
@@ -168,6 +177,7 @@ object Search {
 
     fun open(a: MainActivity) {
         val dlg = Dialog(a, R.style.Theme_DeviceGuard)
+        Look.apply(dlg.context)
         val results = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(12), 0, a.dp(12), a.dp(24))
@@ -195,7 +205,7 @@ object Search {
                 results.card {
                     items.take(12).forEach { i ->
                         row(i.title, tabName(i.tab), icon = iconOf(i),
-                            onClick = go { i.open?.invoke(a) ?: a.goTo(i.tab, i.at) })
+                            onClick = go { i.open?.invoke(a) ?: a.goTo(i.tab, i.at, i.part) })
                     }
                 }
             }
@@ -239,8 +249,7 @@ object Search {
             addView(NestedScrollView(a).apply { addView(results) }, LinearLayout.LayoutParams(match, 0, 1f))
         })
         dlg.window?.let { w ->
-            val night = a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
-            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars = !night
+            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars = !Look.dark(a)
         }
         dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         // Gone when the app goes to the background, so the app lock covers everything.

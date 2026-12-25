@@ -39,7 +39,7 @@ object Favourites {
 
     private fun tile(a: MainActivity, title: String, icon: Int, onClick: () -> Unit) = MaterialCardView(a).apply {
         radius = a.dp(20).toFloat(); strokeWidth = 0; cardElevation = 0f
-        setCardBackgroundColor(a.attrColor(com.google.android.material.R.attr.colorSurfaceContainer))
+        setCardBackgroundColor(a.color(R.color.tile))
         setOnClickListener { onClick() }
         setOnLongClickListener { edit(a); true }
         addView(LinearLayout(a).apply {

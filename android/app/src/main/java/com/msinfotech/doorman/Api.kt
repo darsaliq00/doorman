@@ -9,6 +9,21 @@ import org.json.JSONObject
 import tsbridge.Tsbridge
 import java.net.URLEncoder
 
+/**
+ * Internet speed limit in kbit/s; 0 = no limit that way. [on] false: kept, but not used.
+ * [until]: when it ends by itself, or 0. [schedule]: it only counts between these times.
+ * [active]: it counts right now.
+ */
+data class SpeedCap(val down: Long, val up: Long, val on: Boolean, val until: Long = 0,
+    val schedule: Schedule? = null, val active: Boolean = on) {
+    companion object {
+        fun of(o: JSONObject?): SpeedCap? = o?.let {
+            val on = it.optBoolean("on", true)
+            SpeedCap(it.optLong("down"), it.optLong("up"), on, it.optLong("until"), Family.schedule(it.optJSONObject("schedule")), it.optBoolean("active", on))
+        }
+    }
+}
+
 data class Schedule(val from: String, val to: String, val days: String)
 
 data class Device(
@@ -36,11 +51,22 @@ data class Device(
     val bonusUntil: Long = 0,
     /** Its own blocked sites; null when the router's Doorman is older than 4.1.0. */
     val blocks: JSONObject? = null,
+    /** Its speed limit, or null for none. */
+    val speed: SpeedCap? = null,
+    /** The router's Doorman can limit speed (4.3.0 or newer). */
+    val canLimitSpeed: Boolean = false,
+    /** Tell when it comes home or leaves; null when the router's Doorman is older than 4.3.0. */
+    val presence: Boolean? = null,
 ) {
     val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
 }
 
-data class Snapshot(val enforce: Boolean, val seq: Long, val devices: List<Device>)
+data class Snapshot(val enforce: Boolean, val seq: Long, val devices: List<Device>,
+    /** The router offloads connections, which then skip the speed limits. */
+    val offloading: Boolean = false) {
+    /** Devices held back until someone approves them. With protection off nothing is held back. */
+    val waiting: List<Device> get() = if (enforce) devices.filter { it.state == "pending" } else emptyList()
+}
 
 data class Rate(val down: Long, val up: Long)
 
@@ -101,7 +127,7 @@ class Api(private val context: Context, private val routerId: String? = null) {
         val t = text.trim()
         if (t.contains("Bad Gateway") || t.contains("Gateway Timeout") || t.contains("timed out"))
             throw IllegalStateException("The router gave no answer: it either took longer than 60 s or Doorman hit an error there. " +
-                "Check again in a minute; if it keeps happening, use Router → Send diagnostics.")
+                "Check again in a minute; if it keeps happening, use Router → Diagnostics → Send diagnostics.")
         notDoorman(t)?.let { throw IllegalStateException(it) }
         val plain = t.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
         throw IllegalStateException("The router sent an unexpected answer: " + plain.take(100))
@@ -190,9 +216,12 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 profileName = if (d.isNull("profile_name")) null else d.optString("profile_name"),
                 bonusUntil = d.optLong("bonus_until"),
                 blocks = d.optJSONObject("blocks"),
+                speed = SpeedCap.of(d.optJSONObject("speed")),
+                canLimitSpeed = d.has("speed"),
+                presence = if (d.has("presence")) d.optBoolean("presence") else null,
             )
         }
-        return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices)
+        return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices, o.optBoolean("offloading"))
     }
 
     suspend fun speed(): Map<String, Rate> {
@@ -200,7 +229,7 @@ class Api(private val context: Context, private val routerId: String? = null) {
         return bps.keys().asSequence().associateWith { k ->
             val r = bps.getJSONObject(k)
             Rate(r.optLong("down"), r.optLong("up"))
-        }
+        }.also { SpeedLog.add(router?.id, it) }
     }
 
     suspend fun usage(): Map<String, Rate> {

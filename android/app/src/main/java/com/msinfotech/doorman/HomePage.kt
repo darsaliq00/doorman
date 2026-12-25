@@ -38,19 +38,17 @@ class HomePage(a: MainActivity) : Page(a) {
 
     override suspend fun tick(): Boolean {
         rates = try { a.api.speed() } catch (e: Exception) { return false }
-        // While game mode is on, ping is measured live (every ~20 s).
-        val down = rates.values.sumOf { it.down }; val upr = rates.values.sumOf { it.up }
-        speedText?.text = "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}"
+        speed?.show(null)
         miniMap?.setRates(rates)
-        // Only the live ping needs a full redraw; speed is updated in place.
+        // While game mode is on, ping is measured live (every ~20 s). Only that needs a full redraw; speed is updated in place.
         if (game?.optBoolean("on") == true && ticks++ % 5 == 0) try { GameMode.pingNow(a); return true } catch (e: Exception) {}
-        return speedText == null
+        return speed == null
     }
 
-    private var speedText: TextView? = null
+    private var speed: SpeedView? = null
 
     override fun render(root: LinearLayout) {
-        speedText = null
+        speed = null
         miniMap = null
         errorCard(root)
         val i = info ?: run { root.card { row("Connecting to your router…", if (a.api.direct) "Over this phone's own network" else "Through the app's own Tailscale connection") }; return }
@@ -76,14 +74,9 @@ class HomePage(a: MainActivity) : Page(a) {
                 setPadding(a.dp(10), 0, 0, 0)
             })
             addView(line)
-            val down = rates.values.sumOf { it.down }; val upr = rates.values.sumOf { it.up }
-            speedText = TextView(context).apply {
-                text = "↓ ${formatBits(down)}   ↑ ${formatBits(upr)}"
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
-                setTextColor(android.graphics.Color.WHITE)
-                setPadding(a.dp(16), a.dp(2), a.dp(16), 0)
-            }
-            addView(speedText)
+            speed = SpeedView(context).apply { onBlue = true; size = SpeedView.Size.HOME; show(null) }
+            addView(speed, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(a.dp(16), a.dp(8), a.dp(16), a.dp(2)) })
             note(listOfNotNull(
                 if (up) "${wan.optString("proto").uppercase()} ${wan.optString("ip")} · up ${formatDuration(wan.optLong("uptime"))}" else null,
                 i.optString("model").ifEmpty { null },
@@ -95,16 +88,15 @@ class HomePage(a: MainActivity) : Page(a) {
             buttons("Keep change" to { a.act("Change kept") { a.api.post("confirm") } })
         }
 
-        if (a.role != "viewer") root.card { row("Terminal", "Command line on the router") { TerminalActivity.open(a) } }
-
         // Tiles: the numbers at a glance; tap for details.
         val devs = snap?.devices.orEmpty()
-        val waiting = devs.count { it.state == "pending" }
+        val waiting = snap?.waiting?.size ?: 0
         val bad = hs?.optInt("bad_minutes") ?: 0
         val mem = i.optJSONObject("memory")
         root.tiles(listOf(
             Tile("${devs.count { it.online }}", "devices online of ${devs.size}") { a.openTab(R.id.tab_devices, R.id.chipOnline) },
-            Tile("$waiting", "waiting for approval", if (waiting > 0) a.color(R.color.waiting) else null) { a.openTab(R.id.tab_devices, R.id.chipWaiting) },
+            if (snap?.enforce == false) Tile("${devs.count { it.state == "pending" }}", "new, not approved yet") { a.openTab(R.id.tab_devices, R.id.chipWaiting) }
+            else Tile("$waiting", "waiting for approval", if (waiting > 0) a.color(R.color.waiting) else null) { a.openTab(R.id.tab_devices, R.id.chipWaiting) },
             if (today != null && !today!!.optBoolean("available") && a.role == "owner")
                 Tile("Off", "data per device: tap to turn on") {
                     a.confirm("Count data per device?", "Installs nlbwmon on the router (about 100 KB). It counts each device's download " +
@@ -119,14 +111,17 @@ class HomePage(a: MainActivity) : Page(a) {
                 if (!i.isNull("temperature")) "router, up ${formatDuration(i.optLong("uptime"))}" else "router uptime"),
             Tile(mem?.let { formatBytes(it.optLong("available")) } ?: "–", "memory free"),
         ))
+        if (a.role != "viewer") root.card { row("Terminal", "Command line on the router") { TerminalActivity.open(a) } }
         Favourites.row(a, root)
+        quickButtons(root)
 
         // The network as a picture, moving with the live traffic; tap for the full map.
         if (devs.isNotEmpty()) {
             root.sectionTitle("Your network")
             root.card {
                 val v = NetMapView(context, interactive = false).apply {
-                    setData(devs, netmap, rates, up, NetMapPage.routerName(a))
+                    showSpeeds = Prefs(a).mapSpeeds
+                    setData(devs, netmap, rates, up, NetMapPage.routerName(a), snap?.enforce == true)
                     setOnClickListener { a.openSub(NetMapPage(a)) }
                     contentDescription = "Network map. Opens the full map."
                 }
@@ -162,11 +157,11 @@ class HomePage(a: MainActivity) : Page(a) {
             }
         }
         GameMode.card(a, root, game, GameMode.lastPing)
-        renderQuickActions(root)
+        recent(root)
         Support.card(a, root)
     }
 
-    private fun renderQuickActions(root: LinearLayout) {
+    private fun quickButtons(root: LinearLayout) {
         if (a.role != "viewer") {
             val lightsOn = info?.optBoolean("lights_on", this@HomePage.lightsOn) ?: this@HomePage.lightsOn
             root.buttons(
@@ -180,7 +175,10 @@ class HomePage(a: MainActivity) : Page(a) {
                 outlined = true,
             )
         }
-        // Recent events: the last few; the activity log has the rest.
+    }
+
+    /** Recent events: the last few; the activity log has the rest. */
+    private fun recent(root: LinearLayout) {
         if (events.isNotEmpty()) {
             root.sectionTitle("Recent")
             root.card {
