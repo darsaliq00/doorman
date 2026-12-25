@@ -38,21 +38,21 @@ struct DevicesView: View {
                     default: return true
                     }
                 }.sorted { ($0.online ? 0 : 1, $0.label.lowercased()) < ($1.online ? 0 : 1, $1.label.lowercased()) }
-                group("Waiting for approval", shown.filter { $0.state == "pending" }, d.speed)
-                group("Paused", shown.filter { $0.state == "approved" && $0.pausedNow }, d.speed)
-                group("Approved", shown.filter { $0.state == "approved" && !$0.pausedNow }, d.speed)
-                group("Blocked", shown.filter { $0.state == "blocked" }, d.speed)
+                group(d.enforce ? "Waiting for approval" : "New, not approved yet", shown.filter { $0.state == "pending" }, d.speed, d.enforce)
+                group("Paused", shown.filter { $0.state == "approved" && $0.pausedNow }, d.speed, d.enforce)
+                group("Approved", shown.filter { $0.state == "approved" && !$0.pausedNow }, d.speed, d.enforce)
+                group("Blocked", shown.filter { $0.state == "blocked" }, d.speed, d.enforce)
             }
             .sheet(isPresented: $macFilter) { NavigationStack { MacFilterView(devices: d.devices, wifiBlock: d.wifiBlock, enforce: d.enforce) } }
         }
         .navigationTitle("Devices")
     }
 
-    @ViewBuilder private func group(_ title: String, _ list: [Device], _ speed: J) -> some View {
+    @ViewBuilder private func group(_ title: String, _ list: [Device], _ speed: J, _ enforce: Bool) -> some View {
         if !list.isEmpty {
             Section("\(title) · \(list.count)") {
                 ForEach(list) { dev in
-                    NavigationLink { DeviceDetail(dev: dev) } label: { DeviceRow(dev: dev, rate: speed[dev.mac]) }
+                    NavigationLink { DeviceDetail(dev: dev, enforce: enforce) } label: { DeviceRow(dev: dev, rate: speed[dev.mac]) }
                         .swipeActions(edge: .trailing) {
                             if app.role != "viewer" {
                                 if dev.state != "blocked" {
@@ -97,6 +97,7 @@ struct DeviceDetail: View {
     @EnvironmentObject var app: AppState
     @Environment(\.dismiss) var dismiss
     let dev: Device
+    let enforce: Bool
     @State private var name = ""
     @State private var forget = false
 
@@ -106,7 +107,7 @@ struct DeviceDetail: View {
                 LabeledContent("MAC", value: dev.mac + (dev.privateMac ? " (private)" : ""))
                 if !dev.ip.isEmpty { LabeledContent("Address", value: dev.ip) }
                 if !dev.hostname.isEmpty { LabeledContent("Calls itself", value: dev.hostname) }
-                LabeledContent("Status", value: dev.state == "pending" ? "Waiting for approval" : dev.state.capitalized)
+                LabeledContent("Status", value: dev.state == "pending" ? (enforce ? "Waiting for approval" : "New, not approved yet") : dev.state.capitalized)
             }
             if app.role != "viewer" {
                 Section("Name") {
@@ -165,7 +166,7 @@ struct MacFilterView: View {
             }
             section("Allowed", "approved")
             section("Blocked", "blocked")
-            if devices.contains(where: { $0.state == "pending" }) { section("Waiting for approval", "pending") }
+            if devices.contains(where: { $0.state == "pending" }) { section(enforce ? "Waiting for approval" : "New, not approved yet", "pending") }
         }
         .navigationTitle("MAC filter")
         .toolbar {

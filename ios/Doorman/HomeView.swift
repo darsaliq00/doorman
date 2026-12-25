@@ -3,7 +3,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject var app: AppState
 
-    struct Snap { let info: J; let health: J; let speed: J; let devices: [Device] }
+    struct Snap { let info: J; let health: J; let speed: J; let enforce: Bool; let devices: [Device] }
 
     var body: some View {
         Loader(load: { api in
@@ -11,12 +11,14 @@ struct HomeView: View {
             async let h = api.get("health", "hours=24&minutes=10")
             async let s = api.get("speed")
             async let l = api.get("list")
+            let list = try await l
             return Snap(info: try await i, health: (try? await h) ?? J(nil), speed: (try? await s) ?? J(nil),
-                        devices: (try await l)["devices"].array.map(Device.init))
+                        enforce: list["enforce"].bool, devices: list["devices"].array.map(Device.init))
         }) { d in
             List {
                 status(d)
-                let waiting = d.devices.filter { $0.state == "pending" }
+                // With protection off new devices already have internet: nothing waits.
+                let waiting = d.enforce ? d.devices.filter { $0.state == "pending" } : []
                 if !waiting.isEmpty {
                     Section("Waiting for approval") {
                         ForEach(waiting) { dev in
