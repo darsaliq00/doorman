@@ -34,7 +34,7 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
         errorCard(root)
         val d = data ?: run { if (error == null) root.card { row("Loading…") }; return }
         if (d.has("error")) { root.card { row("Update the router for family profiles", NEEDS_410) }; return }
-        val change = a.role != "viewer"
+        val change = a.can("limits")
 
         d.optJSONArray("requests")?.objects().orEmpty().forEach { r ->
             val mac = r.optString("mac")

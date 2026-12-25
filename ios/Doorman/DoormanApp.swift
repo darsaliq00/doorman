@@ -8,43 +8,77 @@ struct DoormanApp: App {
         WindowGroup {
             Root().environmentObject(app)
         }
+        .backgroundTask(.appRefresh(Alerts.task)) { await Alerts.shared.background() }
     }
 }
 
 struct Root: View {
     @EnvironmentObject var app: AppState
+    @Environment(\.scenePhase) private var phase
+    @ObservedObject private var look = Look.shared
     @State private var settings = false
-    /// `-tab 2` opens on that tab (used for screenshots).
-    @State private var tab: Int = {
-        let a = ProcessInfo.processInfo.arguments
-        if let i = a.firstIndex(of: "-tab"), i + 1 < a.count { return Int(a[i + 1]) ?? 0 }
-        return 0
-    }()
 
     var body: some View {
         Group {
-            if app.routers.isEmpty {
+            if app.demo, let page = DemoPage.asked {
+                NavigationStack { DemoPage(name: page) }
+            } else if app.routers.isEmpty {
                 NavigationStack { AddRouterView(first: true) }
             } else {
-                TabView(selection: $tab) {
+                TabView(selection: $app.tab) {
                     page { HomeView() }.tabItem { Label("Home", systemImage: "house") }.tag(0)
                     page { DevicesView() }.tabItem { Label("Devices", systemImage: "laptopcomputer.and.iphone") }.tag(1)
                     page { WifiView() }.tabItem { Label("WiFi", systemImage: "wifi") }.tag(2)
-                    page { RouterView() }.tabItem { Label("Router", systemImage: "wifi.router") }.tag(3)
+                    page { StoreView() }.tabItem { Label("Store", systemImage: "bag") }.tag(3)
+                    page { RouterView() }.tabItem { Label("Router", systemImage: "wifi.router") }.tag(4)
                 }
             }
         }
         .overlay(alignment: .bottom) {
-            if let t = app.toast {
-                Text(t).font(.callout).padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.thinMaterial, in: Capsule()).padding(.bottom, 70)
-                    .transition(.opacity)
-            }
+            VStack(spacing: 8) {
+                if let t = app.toast {
+                    Text(t).font(.callout).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 16)
+                        .transition(.opacity)
+                }
+                PkgBar()
+            }.padding(.bottom, 60)
         }
+        .overlay { if look.snow && !app.demo && !app.routers.isEmpty { SnowView() } }
+        .overlay { LockCover() }
+        .accentColor(look.style.color)
+        .tint(look.style.color)
         .animation(.default, value: app.toast)
         .sheet(isPresented: $settings) { NavigationStack { SettingsView() } }
+        // Again after every reload: the owner can change what someone may do at any time.
+        .task(id: "\(app.currentId)-\(app.reload)") { if !app.routers.isEmpty { await app.askRights() } }
         .task(id: app.currentId) {
-            if let w = try? await app.api.get("whoami") { app.role = w["role"].string.isEmpty ? "owner" : w["role"].string }
+            if app.routers.isEmpty { return }
+            PkgQueue.shared.watch(app)
+            try? await Updates.shared.check(app)
+        }
+        .task(id: "\(app.currentId) \(phase == .active)") { if phase == .active { await awake() } }
+        .onAppear { look.apply() }
+        .onChange(of: phase) { p in
+            look.apply()
+            if p == .active { Lock.shared.back() } else if p == .background { Lock.shared.left(); Alerts.plan() }
+        }
+    }
+
+    /// While the app is open: the weekly backup when it's time, and the router's news as they happen.
+    private func awake() async {
+        guard let r = app.current, !app.demo else { return }
+        let api = app.api
+        await AutoBackup.ifDue(api, r.id)
+        while !Task.isCancelled {
+            let news = await Alerts.shared.news(api, r.id)
+            if Task.isCancelled { return }
+            if let last = news.last {
+                app.show(last.1)
+                // Someone waits for an answer: show them.
+                if news.contains(where: { $0.0 == "new_device" || $0.0 == "time_request" }) { app.reload += 1 }
+            }
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
         }
     }
 
@@ -86,7 +120,7 @@ struct Loader<T, Content: View>: View {
             } else if let error {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
-                    Text("Can't reach the router").font(.headline)
+                    Text(error.hasPrefix("Can't reach") ? "Can't reach the router" : "This page can't open").font(.headline)
                     Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Try again") { Task { await fetch() } }.buttonStyle(.borderedProminent)
                 }.padding()

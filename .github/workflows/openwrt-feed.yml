@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: darsaliq00/doorman-console
-          ref: 3e8630300a23b3ea94196e4d1b06e546e79fa3fe
+          ref: 655d2ce8df3bb24c3cfa8050f0161a4ebda2e584
           path: console
           persist-credentials: false
       - run: |

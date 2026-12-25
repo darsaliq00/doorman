@@ -56,7 +56,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         hours(root)
         sites(root)
         if (mac == null) devicesList(root)
-        else if (d != null && a.role != "viewer") {
+        else if (d != null) {
             devices.actions(d).filter { it.group.isNotEmpty() }.groupBy { it.group }.forEach { (group, some) ->
                 root.sectionTitle(group)
                 root.card { some.forEach { row(it.title, it.now) { it.run() } } }
@@ -75,9 +75,13 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
                 .apply { setMargins(a.dp(16), a.dp(2), a.dp(16), a.dp(10)) })
         }
         note(listOfNotNull(d.mac, vendor, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.speed?.takeIf { it.on }?.let { "Speed limit ${SpeedLimit.text(it)}" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
-        if (a.role != "viewer") buttons(*devices.actions(d).filter { it.group.isEmpty() }.map { it.title to it.run }.toTypedArray())
+        devices.actions(d).filter { it.group.isEmpty() }.map { it.title to it.run }.let { if (it.isNotEmpty()) buttons(*it.toTypedArray()) }
+        devices.before(d)?.let { old ->
+            note("This may be ${old.label} with a new MAC address. Phones change theirs now and then.")
+            buttons("Is it ${old.label}?" to { SameDevice.ask(a, d, old) }, outlined = true)
+        }
         if (d.bonusUntil > 0) note("Extra time until ${OutagesPage.hm(d.bonusUntil)}, then the pause returns.")
-        if (a.role != "viewer" && d.blocks != null) {
+        if (a.can("limits") && d.blocks != null) {
             if (d.bonusUntil > 0) buttons("End extra time" to { Family.bonus(a, mac = d.mac, minutes = 0) }, outlined = true)
             else if (d.pausedNow) buttons("+30 min" to { Family.bonus(a, mac = d.mac, minutes = 30) }, "+1 hour" to { Family.bonus(a, mac = d.mac, minutes = 60) }, outlined = true)
         }
@@ -114,7 +118,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
 
     private fun sites(root: LinearLayout) {
         val s = data?.optJSONObject("sites") ?: return
-        if (!s.optBoolean("allowed")) return          // only the owner sees sites
+        if (!s.optBoolean("allowed")) return          // the owner, and who may see sites
         root.sectionTitle("Top sites and apps")
         root.card {
             if (!s.optBoolean("on")) {
@@ -128,7 +132,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
             if (list.isEmpty()) note("Nothing yet. It fills up as the internet is used.")
             val top = list.maxOfOrNull { it.optLong("down") + it.optLong("up") } ?: 1L
             list.forEach { siteRow(it, top) }
-            note("Amounts are approximate. \"Other\" is traffic the router can't name, for example with Private DNS or a VPN. Only the owner sees this.")
+            note("Amounts are approximate. \"Other\" is traffic the router can't name, for example with Private DNS or a VPN. Only the owner sees this, and people allowed to.")
                 .setPadding(a.dp(18), a.dp(12), a.dp(18), a.dp(8))
             buttons("Turn off and delete" to {
                 a.confirm("Turn off top sites?", "The router stops noting sites and deletes what it has, for every device.", "Turn off") {
@@ -140,7 +144,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
 
     private fun turnOn() = a.confirm("Turn on top sites?",
         "The router notes which sites and apps every device on your network uses, and how much data. Not the pages, searches or messages.\n\n" +
-            "• Only you, the owner, see it.\n" +
+            "• Only the owner sees it, and people the owner allows to.\n" +
             "• It stays on the router for 7 days and is gone after a restart.\n" +
             "• Tell the people who use your internet. In many places you have to.\n\n" +
             "Looking up names stops for about a second while it turns on.", "Turn on") {

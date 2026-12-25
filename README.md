@@ -15,19 +15,33 @@ over your own tailnet; nothing is opened to the internet.
 
 ## Screenshots
 
-| Home | Devices | VPN for chosen devices | Device menu |
+### Android
+
+| Home | Devices | A phone with a new MAC | Device |
 |:-:|:-:|:-:|:-:|
-| <img src="docs/screenshots/01-home.jpeg" width="200"> | <img src="docs/screenshots/02-devices.jpeg" width="200"> | <img src="docs/screenshots/03-vpn.jpeg" width="200"> | <img src="docs/screenshots/04-device-menu.jpeg" width="200"> |
-| **WiFi** | **Router** | **Backup and diagnostics** | **Lag under load (bufferbloat)** |
-| <img src="docs/screenshots/05-wifi.jpeg" width="200"> | <img src="docs/screenshots/06-router.jpeg" width="200"> | <img src="docs/screenshots/07-backup-diagnostics.jpeg" width="200"> | <img src="docs/screenshots/08-bufferbloat.jpeg" width="200"> |
-| **Ad blocking (AdGuard Home)** | **More** | **LuCI in the app** | **Terminal** |
-| <img src="docs/screenshots/09-adguard.jpeg" width="200"> | <img src="docs/screenshots/10-more.jpeg" width="200"> | <img src="docs/screenshots/11-luci.jpeg" width="200"> | <img src="docs/screenshots/12-terminal.jpeg" width="200"> |
-| **Store** | **Package updates** | **Package details** | **Dark mode** |
-| <img src="docs/screenshots/13-packages.jpeg" width="200"> | <img src="docs/screenshots/14-package-updates.jpeg" width="200"> | <img src="docs/screenshots/15-package-details.jpeg" width="200"> | <img src="docs/screenshots/16-dark.jpeg" width="200"> |
+| <img src="docs/screenshots/01-home.jpeg" width="200" alt="Home"> | <img src="docs/screenshots/02-devices.jpeg" width="200" alt="Devices"> | <img src="docs/screenshots/25-new-mac.jpeg" width="200" alt="A phone with a new MAC"> | <img src="docs/screenshots/04-device-menu.jpeg" width="200" alt="Device"> |
+| **Permissions per person** | **People** | **WiFi** | **Router** |
+| <img src="docs/screenshots/26-permissions.jpeg" width="200" alt="Permissions per person"> | <img src="docs/screenshots/27-people.jpeg" width="200" alt="People"> | <img src="docs/screenshots/05-wifi.jpeg" width="200" alt="WiFi"> | <img src="docs/screenshots/06-router.jpeg" width="200" alt="Router"> |
+| **VPN for chosen devices** | **Lag under load (bufferbloat)** | **Ad blocking (AdGuard Home)** | **Router status** |
+| <img src="docs/screenshots/03-vpn.jpeg" width="200" alt="VPN for chosen devices"> | <img src="docs/screenshots/08-bufferbloat.jpeg" width="200" alt="Lag under load (bufferbloat)"> | <img src="docs/screenshots/09-adguard.jpeg" width="200" alt="Ad blocking (AdGuard Home)"> | <img src="docs/screenshots/28-router-status.jpeg" width="200" alt="Router status"> |
+| **Store** | **Package updates** | **Package details** | **Terminal** |
+| <img src="docs/screenshots/13-packages.jpeg" width="200" alt="Store"> | <img src="docs/screenshots/14-package-updates.jpeg" width="200" alt="Package updates"> | <img src="docs/screenshots/15-package-details.jpeg" width="200" alt="Package details"> | <img src="docs/screenshots/12-terminal.jpeg" width="200" alt="Terminal"> |
 | **Family** | **Blocked sites** | **Power cut and "more time" alerts** | **Usage hours** |
-| <img src="docs/screenshots/17-family.jpeg" width="200"> | <img src="docs/screenshots/18-blocked-sites.jpeg" width="200"> | <img src="docs/screenshots/19-alerts.jpeg" width="200"> | <img src="docs/screenshots/20-usage-hours.jpeg" width="200"> |
+| <img src="docs/screenshots/17-family.jpeg" width="200" alt="Family"> | <img src="docs/screenshots/18-blocked-sites.jpeg" width="200" alt="Blocked sites"> | <img src="docs/screenshots/19-alerts.jpeg" width="200" alt="Power cut and more time alerts"> | <img src="docs/screenshots/20-usage-hours.jpeg" width="200" alt="Usage hours"> |
 | **Outages** | **Weekly report** | **Open port check** | **Best channel** |
-| <img src="docs/screenshots/21-outages.jpeg" width="200"> | <img src="docs/screenshots/22-weekly-report.jpeg" width="200"> | <img src="docs/screenshots/23-open-ports.jpeg" width="200"> | <img src="docs/screenshots/24-best-channel.jpeg" width="200"> |
+| <img src="docs/screenshots/21-outages.jpeg" width="200" alt="Outages"> | <img src="docs/screenshots/22-weekly-report.jpeg" width="200" alt="Weekly report"> | <img src="docs/screenshots/23-open-ports.jpeg" width="200" alt="Open port check"> | <img src="docs/screenshots/24-best-channel.jpeg" width="200" alt="Best channel"> |
+| **Data use** | **Themes** | **Dark mode** | **LuCI in the app** |
+| <img src="docs/screenshots/29-data-use.jpeg" width="200" alt="Data use"> | <img src="docs/screenshots/30-theme.jpeg" width="200" alt="Themes"> | <img src="docs/screenshots/16-dark.jpeg" width="200" alt="Dark mode"> | <img src="docs/screenshots/11-luci.jpeg" width="200" alt="LuCI in the app"> |
+
+### iPhone
+
+A test version: see [iPhone app](#iphone-app-test-version).
+
+| Devices | Network map | A phone with a new MAC | Permissions per person |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/iphone/01-devices.jpeg" width="200" alt="Devices"> | <img src="docs/screenshots/iphone/02-network-map.jpeg" width="200" alt="Network map"> | <img src="docs/screenshots/iphone/03-new-mac.jpeg" width="200" alt="A phone with a new MAC"> | <img src="docs/screenshots/iphone/04-permissions.jpeg" width="200" alt="Permissions per person"> |
+| **Family** | **Data use** | **Router** | **Terminal** |
+| <img src="docs/screenshots/iphone/05-family.jpeg" width="200" alt="Family"> | <img src="docs/screenshots/iphone/06-data-use.jpeg" width="200" alt="Data use"> | <img src="docs/screenshots/iphone/07-router.jpeg" width="200" alt="Router"> | <img src="docs/screenshots/iphone/08-terminal.jpeg" width="200" alt="Terminal"> |
 
 The devices and numbers shown are examples.
 
@@ -55,6 +69,8 @@ The devices and numbers shown are examples.
 - **VPN per device**: send chosen devices' internet through a WireGuard VPN
   (from your provider's config), with a kill switch; the others keep the
   normal internet.
+- **A phone with a new MAC address**: Doorman recognises it by its name and, when
+  you confirm, moves its approval, limits and data use to the new address.
 - **Wake-on-LAN** for PCs, **fixed addresses**, the **device maker**
   (from the MAC address), rename, forget.
 
@@ -73,7 +89,7 @@ The devices and numbers shown are examples.
 - **Theme**: light, dark, pitch black for AMOLED screens, or like the phone, in
   six colours.
 - **System log** in the app, with a search and only the problems if you want.
-  Not shown to viewers.
+  Only for people who have the permission "Logs".
 - **Connection health**: every minute the router checks for packet loss to
   your ISP's gateway and to the internet; you get an **alert when your ISP is
   dropping packets** and a one-tap **report to send them**.
@@ -110,9 +126,11 @@ The devices and numbers shown are examples.
 **Several routers and people**
 - Manage **several routers** from one app (home, parents, office): tap the
   title bar to switch or add one. Alerts say which router they're about.
-- **People with roles**: invite someone as **Admin** (everything except
-  managing people) or **Viewer** (look only). Each person gets their own key
-  (a QR code); remove anyone with one tap.
+- **People and permissions**: invite someone as **Viewer** (look only),
+  **Helper** (devices, limits, guest WiFi and tests) or **Admin** (everything
+  except managing people), or pick exactly what they may do from 14
+  permissions. Change it at any time, it counts at once. Each person gets
+  their own key (a QR code); remove anyone with one tap.
 - **Activity log**: who changed what and when, with **Undo** for setting
   changes (offered while nothing has changed those settings since).
 
@@ -150,6 +168,7 @@ server.
 | `router/doorman/` | The router agent (ucode): devices, WiFi, LAN, system, diagnostics, health, HTTP API |
 | `tsbridge/` | Go library embedding a Tailscale node (`tsnet`) plus the LuCI proxy; built into `android/app/libs/tsbridge.aar` |
 | `android/` | The Android app (Kotlin, Material 3) |
+| `ios/` | The iPhone app (SwiftUI, iOS 16 and newer) |
 
 ## Requirements
 
@@ -207,9 +226,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.3.1-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.3.1-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.3.1-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.4.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.4.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.4.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -288,7 +307,8 @@ doorman doctor                   # can this router run Doorman? what to fix
 doorman doctor --report          # one line for docs/ROUTERS.md
 doorman bufferbloat              # lag-under-load test (about 30 s)
 doorman small on|off|auto        # small-router mode
-doorman users                    # people; add NAME admin|viewer, del ID
+doorman users                    # people; add NAME ROLE, set ID ROLE, del ID
+                                 # ROLE: admin, helper, viewer, or permissions like devices+guest
 doorman log                      # activity log
 doorman undo ID                  # undo a change from the log
 ```
@@ -307,21 +327,21 @@ or `/etc/init.d/doorman stop` (stopping the service removes its rules).
 ## API
 
 `http://<router>:8099/cgi-bin/api?a=<action>`, header
-`Authorization: Bearer <token>` (the owner's, or a person's from `doorman users add`; a Viewer may only use GET). Reads are GET; changes are POST with a JSON
+`Authorization: Bearer <token>` (the owner's, or a person's from `doorman users add`; each person may only do what the owner allowed). Reads are GET; changes are POST with a JSON
 body. Actions that return `confirm_within` must be followed by `a=confirm`,
 or the router undoes them.
 
 | Area | Actions |
 |---|---|
 | Status / events | `info`, `router_status` (`full=1` adds the busiest programs), `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
-| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`, `speed`), `offload_off`, `enforce`, `wake` |
+| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`), `offload_off`, `enforce`, `wake` |
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `weekly`, `ports`, `ports_scan` |
 | Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
-| People / log | `whoami`, `users`, `user_add` (owner), `user_del` (owner), `log`, `undo` |
+| People / log | `whoami`, `users`, `user_add` (owner), `user_set` (owner), `user_del` (owner), `log`, `undo` |
 | Diagnostics | `syslog&n=500`, `ping`, `traceroute`, `speedtest`, `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
 
 ## Limits
@@ -329,7 +349,8 @@ or the router undoes them.
 - Devices behind a second router in NAT mode appear as that router only.
 - WiFi clients on the same access point can still reach each other inside
   the WiFi chip; internet and wired traffic are blocked.
-- A phone that changes its random MAC shows up as a new device.
+- A phone that changes its random MAC shows up as a new device. Doorman suggests
+  which one it was and moves its settings with one tap, but only when you say so.
 - Ethernet port lights: switched as normal LEDs where the kernel exposes
   them; on MediaTek MT7531 switches via `mdio-tools` (experimental).
 - The upload speed test needs `curl` on the router.
@@ -370,6 +391,21 @@ make defconfig && make package/doorman/compile
 
 The release build is signed with the debug key so it installs without a
 keystore; use your own signing config for anything beyond personal use.
+
+## iPhone app (test version)
+
+`Doorman-iPhone.ipa` on the [releases page](https://github.com/darsaliq00/doorman/releases/latest)
+needs iOS 16 or newer. It isn't in the App Store, and so far it has only run in
+the iOS simulator (the screenshots come from there), so expect rough edges and
+please [report them](https://github.com/darsaliq00/doorman/issues).
+
+The file is unsigned: an iPhone only installs it after it is signed with an
+Apple ID, which SideStore, AltStore or Sideloadly do for you. With a free Apple
+ID the app stops opening after 7 days until it is signed again.
+
+While the app is closed, its alerts can come late.
+
+GitHub Actions builds it from `ios/` (workflow **iOS**, `.github/workflows/ios.yml`).
 
 ## Credits
 

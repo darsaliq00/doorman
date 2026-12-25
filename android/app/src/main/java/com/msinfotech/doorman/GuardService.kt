@@ -56,7 +56,7 @@ class GuardService : Service() {
                 if (seq < 0 || api.waitFor(seq) != seq) {
                     val snap = api.list()
                     seq = snap.seq
-                    alertNewDevices(routerId, snap, prefs)
+                    alertNewDevices(routerId, api, snap, prefs)
                     alertEvents(routerId, api, prefs)
                     val waiting = prefs.ignored(routerId).let { no -> snap.waiting.count { it.mac !in no } }
                     text = if (waiting > 0) "$waiting device(s) waiting for approval" else "Watching your network"
@@ -84,11 +84,12 @@ class GuardService : Service() {
     /** With several routers, alerts say which one they are about. */
     private fun prefix(id: String) = if (Prefs(this).routers.size > 1) "${routerName(id)}: " else ""
 
-    private fun alertNewDevices(routerId: String, snap: Snapshot, prefs: Prefs) {
+    private suspend fun alertNewDevices(routerId: String, api: Api, snap: Snapshot, prefs: Prefs) {
         val pending = snap.devices.filter { it.state == "pending" }.map { it.mac }.toSet()
         val waiting = snap.waiting
         val done = prefs.notified(routerId)
-        waiting.filter { it.mac !in done }.forEach { Notify.newDevice(this, routerId, prefix(routerId), it) }
+        val allowed = waiting.any { it.mac !in done } && can(api, "devices")
+        waiting.filter { it.mac !in done }.forEach { Notify.newDevice(this, routerId, prefix(routerId), it, allowed, snap.devices.firstOrNull { o -> o.mac == it.sameAs }) }
         // With protection off, devices that join count as told about: turning it on doesn't bring an alert for each.
         prefs.setNotified(routerId, pending)
         prefs.ignored(routerId).let { if (!pending.containsAll(it)) prefs.setIgnored(routerId, it intersect pending) }
@@ -115,7 +116,7 @@ class GuardService : Service() {
             if (kind == "time_request") {
                 // An old request is no use: the router forgets it after an hour.
                 if (System.currentTimeMillis() / 1000 - e.optLong("time") < 3600)
-                    Notify.moreTime(this, routerId, "$pre$title", text, d.optString("mac"), viewer(api))
+                    Notify.moreTime(this, routerId, "$pre$title", text, d.optString("mac"), can(api, "limits"))
                 continue
             }
             // One alert per device for who came or left; other kinds replace their last one.
@@ -124,7 +125,8 @@ class GuardService : Service() {
         if (events.isNotEmpty()) prefs.setLastEvent(routerId, events.maxOf { it.optLong("seq") })
     }
 
-    private suspend fun viewer(api: Api) = try { api.get("whoami").optString("role") == "viewer" } catch (e: Exception) { false }
+    /** For the buttons of an alert. Unknown counts as yes: the router checks again. */
+    private suspend fun can(api: Api, permission: String) = try { Rights.ask(api).can(permission) } catch (e: Exception) { true }
 
     private fun update(routerId: String, text: String) {
         status[routerId] = text

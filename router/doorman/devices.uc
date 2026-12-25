@@ -6,6 +6,7 @@
 //   paused     1 = no internet right now (manual pause)
 //   speed_down / speed_up  kbit/s; when they count: see slow.uc
 //   presence   1 = tell the app when it comes home or leaves (presence.uc)
+//   was        MACs it had before (move)
 //   sched_from / sched_to  "HH:MM", sched_days "1234567" (1 = Monday):
 //              no internet during that window
 //
@@ -48,6 +49,8 @@ function save_seen(s) {
 	}
 }
 
+function as_list(v) { return type(v) == 'array' ? v : v ? [v] : []; }
+
 function all() {
 	let c = core.cursor(), out = [];
 	c.foreach('doorman', 'device', (s) => {
@@ -60,7 +63,7 @@ function all() {
 			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
 			speed: require('doorman.slow').read(s), presence: s.presence == '1',
 			vpn: s.vpn ?? null, profile: s.profile ?? null, bonus_until: +(s.bonus_until ?? 0),
-			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] },
+			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] }, was: as_list(s.was),
 		});
 	});
 	return out;
@@ -326,6 +329,46 @@ function scan() {
 	return found;
 }
 
+// --- A device that comes back with another MAC ---
+//
+// Phones make up a ("private") MAC for each WiFi network, and some change it
+// now and then: the same phone is then a new device. move() gives the new MAC
+// all the old one had. The router's counters (nlbwmon, the history files) keep
+// what they counted under the old MAC, so the device remembers its old MACs
+// ("was"), and what was counted for them counts for the device.
+
+function is_private(mac) { return !!match(mac, /^.[26ae]/); }
+
+// Old MAC -> the MAC that has its settings now.
+function moved() {
+	let out = {};
+	core.cursor().foreach('doorman', 'device', (s) => { for (let m in as_list(s.was)) if (s.mac) out[m] = s.mac; });
+	return out;
+}
+
+// Names that say nothing about which phone it is.
+const ANY_PHONE = /^(android([-_].*)?|wlan.*|esp[-_].*|espressif|iphone|ipad|galaxy|phone|unknown|localhost|\*)?$/;
+
+// The device a new one probably was before, or null. Only a hint: a person
+// decides, because anyone can give a phone someone else's name.
+function same_as(d, devs, old) {
+	if (d.state != 'pending') return null;
+	let could = (x) => x.mac != d.mac && x.state in ['approved', 'blocked'] && !x.online &&
+		x.last_seen > 0 && x.last_seen <= d.first_seen + 300;
+	// It had this MAC before: back to an earlier one.
+	if (old[d.mac]) return filter(devs, (x) => x.mac == old[d.mac] && could(x))[0]?.mac ?? null;
+	let name = lc(d.hostname);
+	if (!is_private(d.mac) || match(name, ANY_PHONE)) return null;
+	let same = filter(devs, (x) => x.mac != d.mac && lc(x.hostname) == name);
+	// Another one with this name is here now: the name isn't one phone's.
+	if (length(filter(same, (x) => x.online && x.state != 'pending'))) return null;
+	same = filter(same, (x) => is_private(x.mac) && could(x));
+	let names = {};
+	for (let x in same) if (length(x.name)) names[x.name] = true;
+	if (length(names) > 1) return null;
+	return sort(same, (a, b) => b.last_seen - a.last_seen)[0]?.mac ?? null;
+}
+
 function list() {
 	let s = load_seen(), t = core.now(), out = [];
 	let pz = paused_now(), vpns = require('doorman.vpn').names(core.cursor()), profs = require('doorman.family').profiles(core.cursor());
@@ -342,6 +385,8 @@ function list() {
 		if (!d.hostname && v.host) d.hostname = v.host;
 		push(out, d);
 	}
+	let old = moved();
+	for (let d in out) d.same_as = same_as(d, out, old);
 	return out;
 }
 
@@ -388,6 +433,17 @@ function parse_mac(x) {
 	return join(':', map([0, 2, 4, 6, 8, 10], (i) => substr(h, i, 2)));
 }
 
+// Approved or blocked by itself: an old MAC of another device no longer is one.
+function on_its_own(c, mac) {
+	c.foreach('doorman', 'device', (s) => {
+		let was = as_list(s.was);
+		if (!(mac in was)) return;
+		was = filter(was, (m) => m != mac);
+		if (length(was)) c.set('doorman', s['.name'], 'was', was);
+		else c.delete('doorman', s['.name'], 'was');
+	});
+}
+
 // Add (or change) a device by MAC: state approved | blocked, optional name.
 function add(mac, name, state) {
 	mac = parse_mac(mac);
@@ -401,6 +457,7 @@ function add(mac, name, state) {
 		c.set('doorman', sid(mac), 'added', '1');
 	}
 	c.set('doorman', sid(mac), 'state', state);
+	on_its_own(c, mac);
 	let n = substr(replace(trim('' + (name ?? '')), /[[:cntrl:]]/g, ''), 0, 40);
 	if (length(n)) c.set('doorman', sid(mac), 'name', n);
 	c.commit('doorman');
@@ -429,6 +486,7 @@ function set_state(mac, state) {
 	let c = core.cursor();
 	if (!c.get('doorman', sid(mac))) return { error: 'unknown device' };
 	c.set('doorman', sid(mac), 'state', state);
+	if (state != 'pending') on_its_own(c, mac);
 	c.commit('doorman');
 	core.event('device_' + state, { mac });
 	let ok = apply_rules();
@@ -535,12 +593,51 @@ function forget(mac) {
 	if (!mac) return { error: 'bad mac' };
 	let c = core.cursor();
 	if (!c.get('doorman', sid(mac))) return { error: 'unknown device' };
+	let was = as_list(c.get('doorman', sid(mac), 'was'));
 	c.delete('doorman', sid(mac));
 	c.commit('doorman');
-	require('doorman.sites').forget(mac);
+	for (let m in [mac, ...was]) require('doorman.sites').forget(m);
 	core.bump();
 	apply_rules();
 	return { ok: true };
+}
+
+// The device with the MAC "from" has the MAC "to" now: its settings, fixed
+// address and what it used so far go along, and the old entry is gone. The
+// activity log can undo it.
+function move(from, to) {
+	from = norm_mac(from); to = norm_mac(to);
+	if (!from || !to || from == to) return { error: 'bad mac' };
+	let c = core.cursor(), old = c.get_all('doorman', sid(from)), now = c.get_all('doorman', sid(to));
+	if (!old || !now) return { error: 'unknown device' };
+	if (!(old.state in ['approved', 'blocked'])) return { error: 'the old device was never approved or blocked, so there is nothing to move' };
+	let v = load_seen()[from];
+	if (v?.last && !v.gone && core.now() - v.last < 90)
+		return { error: 'both are on the network right now, so they aren\'t the same device. If it just changed its MAC, try again in two minutes' };
+	c.delete('doorman', sid(to));
+	c.set('doorman', sid(to), 'device');
+	for (let k, x in old) if (substr(k, 0, 1) != '.' && !(k in ['mac', 'was'])) c.set('doorman', sid(to), k, x);
+	c.set('doorman', sid(to), 'mac', to);
+	if (now.hostname) c.set('doorman', sid(to), 'hostname', now.hostname);
+	if (!old.name && now.name) c.set('doorman', sid(to), 'name', now.name);
+	let was = {};
+	for (let m in [...as_list(old.was), ...as_list(now.was), from]) if (m != to) was[m] = true;
+	c.set('doorman', sid(to), 'was', slice(keys(was), -20));
+	c.delete('doorman', sid(from));
+	// Game mode has its own list of devices.
+	let gamers = map(as_list(c.get('doorman', 'game', 'mac')), lc);
+	if (from in gamers) c.set('doorman', 'game', 'mac', uniq(map(gamers, (m) => m == from ? to : m)));
+	c.commit('doorman');
+	require('doorman.limits').move(from, to);
+	let fixed = require('doorman.lan').fixed_move(from, to);
+	core.bump();
+	require('doorman.block').apply();
+	let applied = apply_rules();
+	if (old.state == 'blocked') wifi_bans([to]);
+	cut([to]);                 // open connections follow the new rules too
+	if (from in gamers) require('doorman.game').refresh();
+	if (!applied) return { error: 'firewall update failed: ' + (rules_error() ?? 'unknown error') };
+	return { ok: true, state: old.state, fixed_address: fixed.ip ?? null, fixed_error: fixed.error ?? null };
 }
 
 function set_enforce(on) {
@@ -639,15 +736,21 @@ function speed() {
 }
 
 // Data used per device (from nlbwmon, if installed), in bytes.
-function usage() {
+function usage(raw) {
 	if (!fs.stat('/usr/sbin/nlbw')) return { available: false, small: core.small() };
 	let j = core.parse_json(core.sh('nlbw -c json -g mac'), {});
-	let out = {};
+	let out = {}, counted = {}, old = moved();
 	let cols = j.columns ?? [];
 	let im = index(cols, 'mac'), ir = index(cols, 'rx_bytes'), it = index(cols, 'tx_bytes');
-	for (let row in j.data ?? [])
-		if (im >= 0) out[lc(row[im])] = { down: row[ir] ?? 0, up: row[it] ?? 0 };
-	return { available: true, period: 'current nlbwmon period', bytes: out };
+	for (let row in j.data ?? []) {
+		if (im < 0) continue;
+		let mac = lc(row[im]), down = row[ir] ?? 0, up = row[it] ?? 0;
+		counted[mac] = { down, up };
+		let b = out[old[mac] ?? mac] ??= { down: 0, up: 0 };
+		b.down += down; b.up += up;
+	}
+	let r = { available: true, period: 'current nlbwmon period', bytes: out };
+	return raw ? { ...r, counted, moved: old } : r;
 }
 
 function wake(mac) {
@@ -663,6 +766,6 @@ function wake(mac) {
 
 return {
 	add, add_bulk, wifi_bans, set_wifi_block, wifi_block_on, rules_error,
-	norm_mac, cut, in_window, set_schedule, all, list, scan, seen, set_state, set_fields, forget, set_enforce,
+	norm_mac, cut, in_window, set_schedule, all, list, scan, seen, set_state, set_fields, forget, move, moved, set_enforce,
 	load_seen, offloading, apply_rules, remove_rules, refresh_pauses, speed, usage, wake,
 };

@@ -39,9 +39,17 @@ function tick() {
 // or null for a day that wasn't counted.
 function get(mac) {
 	let h = load(), now = core.now(), l = localtime(now), noon = now - (l.hour - 12) * 3600, days = [];
+	let moved = require('doorman.devices').moved();
+	// With the minutes under its earlier MACs.
+	let pick = (day) => {
+		let out = [];
+		for (let m, mins in day) if ((moved[m] ?? m) == mac)
+			out = length(out) ? map(out, (x, i) => min(x + mins[i], 60)) : mins;
+		return out;
+	};
 	for (let i = DAYS - 1; i >= 0; i--) {
 		let t = noon - i * 86400, day = h[day_key(t)];
-		push(days, { t, hours: day ? (day[mac] ?? []) : null });
+		push(days, { t, hours: day ? pick(day) : null });
 	}
 	return { days };
 }

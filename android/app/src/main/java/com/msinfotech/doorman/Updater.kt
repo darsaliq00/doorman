@@ -89,7 +89,7 @@ object Updater {
     /** The router is older than this app, takes packages from it (3.4.5 and newer) and this app has one. */
     private fun canSend(a: MainActivity): Boolean {
         val have = router?.optString("installed").orEmpty()
-        return a.role == "owner" && have.isNotEmpty() && newer(appVersion(a), have) && !newer("3.4.5", have) && carriesPackage(a)
+        return a.can("doorman") && have.isNotEmpty() && newer(appVersion(a), have) && !newer("3.4.5", have) && carriesPackage(a)
     }
 
     private fun sendPackage(a: MainActivity) {
@@ -134,13 +134,14 @@ object Updater {
     }
 
     private fun appBehind(a: MainActivity) = latest?.let { it.apkUrl != null && newer(it.version, appVersion(a)) } == true
-    private fun routerBehind(a: MainActivity) = router?.optBoolean("update") == true || canSend(a)
+    private fun routerBehind(a: MainActivity) =
+        (router?.optBoolean("update") == true && a.can("software")) || canSend(a)
 
     /** The update card at the top of Home, when anything is out of date. */
     fun card(a: MainActivity, root: LinearLayout) {
         val rel = latest
         val app = BuildConfig.SELF_UPDATE && appBehind(a)   // F-Droid updates the app itself
-        val rt = routerBehind(a) && a.role != "viewer"
+        val rt = routerBehind(a)
         if (!app && !rt) return
         val version = if (rel != null && newer(rel.version, appVersion(a))) rel.version else appVersion(a)
         if (dismissed == version) return
@@ -188,7 +189,7 @@ object Updater {
                 .setNeutralButton("What's new") { _, _ -> notes(a, rel) }
             when {
                 app -> d.setPositiveButton("Update app") { _, _ -> updateApp(a, rel) }
-                rt && a.role != "viewer" -> d.setPositiveButton("Update router") { _, _ -> updateRouter(a) }
+                rt -> d.setPositiveButton("Update router") { _, _ -> updateRouter(a) }
             }
             dismissed = null
             d.show()

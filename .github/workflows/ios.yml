@@ -7,7 +7,7 @@ name: iOS
 on:
   push:
     branches: [main]
-    paths: ["ios/**", "tsbridge/**", ".github/workflows/ios.yml", "android/app/src/main/assets/router-setup.sh"]
+    paths: ["ios/**", "tsbridge/**", ".github/workflows/ios.yml", "android/app/src/main/assets/router-setup.sh", "router/doorman/mesh.sh"]
   workflow_dispatch:
 
 jobs:
@@ -43,7 +43,9 @@ jobs:
           xcodebuild -project ios/Doorman.xcodeproj -scheme Doorman -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build > sim-build.log 2>&1 || {
-              grep -E "error:|: error" sim-build.log | sort -u | head -60; tail -5 sim-build.log; exit 1; }
+              grep -E "error:|: error" sim-build.log | sort -u | head -60 | tee errors.txt; tail -5 sim-build.log
+              # One annotation, so the errors can be read without signing in.
+              echo "::error::$(head -c 3500 errors.txt | awk '{printf "%s%%0A", $0}')"; exit 1; }
           test -d build/sim/Build/Products/Debug-iphonesimulator/Doorman.app
 
       - name: Screenshots (demo mode in the simulator)
@@ -54,23 +56,42 @@ jobs:
           xcrun simctl bootstatus "$DEV" -b
           xcrun simctl install "$DEV" build/sim/Build/Products/Debug-iphonesimulator/Doorman.app
           mkdir -p shots
-          for t in 0 1 2 3; do
+          for t in 0 1 2 3 4; do
             xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
             xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -tab $t
             sleep 6
             xcrun simctl io "$DEV" screenshot shots/tab$t.png
           done
+          for p in device newmac same usage family profile data speed blocks map internet vpn lag game networks forwards lan adguard outages weekly ports activity status firmware lights people access guest channel mesh package theme alerts lock about terminal setup updates; do
+            xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
+            xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -page $p
+            sleep 4
+            xcrun simctl io "$DEV" screenshot shots/page-$p.png
+          done
           xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
           xcrun simctl launch "$DEV" com.msinfotech.doorman
           sleep 5
           xcrun simctl io "$DEV" screenshot shots/first-run.png
+          # The first start after booting is slow, so Home gets a second picture,
+          # and a check that it is still running.
+          xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
+          PID=$(xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -tab 0 | awk '{print $NF}')
+          sleep 15
+          xcrun simctl io "$DEV" screenshot shots/tab0.png
+          kill -0 "$PID" && HOME_TAB=running || HOME_TAB=stopped
+          CRASHES=$(find ~/Library/Logs/DiagnosticReports -name 'Doorman*' 2>/dev/null | wc -l | tr -d ' ')
+          echo "::notice::Home tab after 15 s: $HOME_TAB, crash reports: $CRASHES, picture: $(stat -f %z shots/tab0.png) bytes"
+          mkdir -p crashes; find ~/Library/Logs/DiagnosticReports -name 'Doorman*' -exec cp {} crashes/ \; 2>/dev/null || true
+          [ "$HOME_TAB" = running ] && [ "$CRASHES" = 0 ] || echo "::warning::Doorman stopped by itself in the simulator, see crashes/"
 
       - name: Build the unsigned .ipa
         run: |
           xcodebuild -project ios/Doorman.xcodeproj -scheme Doorman -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dev \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > dev-build.log 2>&1 || {
-              grep -E "error:|: error" dev-build.log | sort -u | head -60; tail -5 dev-build.log; exit 1; }
+              grep -E "error:|: error" dev-build.log | sort -u | head -60 | tee errors.txt; tail -5 dev-build.log
+              # One annotation, so the errors can be read without signing in.
+              echo "::error::$(head -c 3500 errors.txt | awk '{printf "%s%%0A", $0}')"; exit 1; }
           mkdir -p Payload
           cp -R build/dev/Build/Products/Release-iphoneos/Doorman.app Payload/
           zip -qr Doorman-unsigned.ipa Payload
@@ -82,3 +103,4 @@ jobs:
           path: |
             Doorman-unsigned.ipa
             shots/
+            crashes/

@@ -29,7 +29,7 @@ object Interfaces {
 
     private fun show(a: MainActivity, r: JSONObject) {
         dialog?.dismiss()
-        val canChange = a.role != "viewer"
+        val canChange = a.can("internet")
         val ifaces = r.optJSONArray("interfaces")?.objects().orEmpty()
         val devices = r.optJSONArray("devices")?.objects().orEmpty()
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }

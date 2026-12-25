@@ -22,15 +22,13 @@ import kotlinx.coroutines.launch
  * by what they're for, devices, and packages (through the Store).
  */
 object Search {
-    private const val CHANGE = 1      // hidden from viewers
-    private const val OWNER = 2       // the owner only
-
     /**
      * One thing to find. Picking it runs [open], or goes to [tab] and shows
      * the row, heading or button that starts with [at], in this [part] of the Router tab.
+     * [who]: the permission it takes (Rights), any one of them if there are more, "owner", or none.
      */
     private class Item(
-        val title: String, val tab: Int, val words: String, val who: Int = 0,
+        val title: String, val tab: Int, val words: String, val who: String = "",
         val at: String = title, val popular: Boolean = false, val part: String = "", val open: ((MainActivity) -> Unit)? = null,
     )
 
@@ -46,7 +44,7 @@ object Search {
             Item("Outages", home, "internet down log power cut history provider isp downtime", popular = true) { it.openSub(OutagesPage(it)) },
             Item("Report for ISP", home, "packet loss complaint provider"),
             Item("Game mode", home, "gaming lag ping console priority"),
-            Item("Reboot", home, "restart router", CHANGE) { it.reboot() },
+            Item("Reboot", home, "restart router", "restart") { it.reboot() },
 
             Item("Protect network", devices, "approve new devices unknown security enforce block"),
             Item("Family", devices, "child kids profile parental control pause bedtime schedule block youtube tiktok games sites extra bonus more time", popular = true) { it.openSub(FamilyPage(it)) },
@@ -59,45 +57,45 @@ object Search {
             Item("Mesh WiFi", wifi, "second router extender repeater range 802.11s add node coverage", popular = true) {
                 it.startActivity(Intent(it, MeshActivity::class.java))
             },
-            Item("Change WiFi name", wifi, "ssid rename network", CHANGE) { it.wifiPage?.find("Change name") },
-            Item("Change WiFi password", wifi, "key wpa security", CHANGE, popular = true) { it.wifiPage?.find("Change password") },
-            Item("Share WiFi with QR", wifi, "code guest scan connect", CHANGE) { it.wifiPage?.find("Share with QR") },
-            Item("Hidden WiFi", wifi, "hide ssid invisible", CHANGE) { it.wifiPage?.find("Hidden") },
+            Item("Change WiFi name", wifi, "ssid rename network", "wifi") { it.wifiPage?.find("Change name") },
+            Item("Change WiFi password", wifi, "key wpa security", "wifi", popular = true) { it.wifiPage?.find("Change password") },
+            Item("Share WiFi with QR", wifi, "code guest scan connect", "wifi") { it.wifiPage?.find("Share with QR") },
+            Item("Hidden WiFi", wifi, "hide ssid invisible", "wifi") { it.wifiPage?.find("Hidden") },
             Item("Guest WiFi", wifi, "visitors friends timer isolate", popular = true) { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "") } },
             Item("Login page for guests", wifi, "captive portal hotspot code welcome voucher") { Portal.open(it) },
-            Item("Best channel", wifi, "scan quiet interference neighbours slow", CHANGE) { WifiDoctor.scan(it) },
-            Item("New guest password", wifi, "automatic change rotate weekly monthly", CHANGE) { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "New guest password") } },
-            Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", CHANGE) { it.wifiPage?.find("Channel", ofRadio = true) },
+            Item("Best channel", wifi, "scan quiet interference neighbours slow", "wifi") { WifiDoctor.scan(it) },
+            Item("New guest password", wifi, "automatic change rotate weekly monthly", "guest") { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "New guest password") } },
+            Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", "wifi") { it.wifiPage?.find("Channel", ofRadio = true) },
             Item("One WiFi name for 2.4 and 5 GHz", wifi, "band steering roaming merge same ssid"),
-            Item("Restart WiFi", wifi, "reset radio", CHANGE) { it.restartWifi() },
+            Item("Restart WiFi", wifi, "reset radio", "restart wifi") { it.restartWifi() },
 
             Item("Interfaces", router, "wan lan bridge port network restart", at = "Interfaces") { Interfaces.open(it) },
             Item("Networks", router, "vlan iot cameras separate subnet") { Networks.open(it) },
             Item("Internet connection", router, "wan pppoe dhcp static isp cable access point") { Internet.open(it) },
             Item("Backup internet", router, "failover dual wan second usb modem phone hotspot 4g 5g lte", popular = true) { Failover.open(it) },
             Item("VPN", router, "wireguard tunnel privacy country kill switch", popular = true) { Vpn.open(it) },
-            Item("Quick setup", router, "wizard start guide") { QuickSetup.start(it) },
-            Item("DHCP server", router, "ip addresses give out", CHANGE, part = RouterPage.ADDRESSES),
+            Item("Quick setup", router, "wizard start guide", "internet") { QuickSetup.start(it) },
+            Item("DHCP server", router, "ip addresses give out", "internet", part = RouterPage.ADDRESSES),
             Item("Router address", router, "ip lan 192.168 netmask subnet", part = RouterPage.ADDRESSES),
             Item("Addresses given out", router, "dhcp range pool lease time", part = RouterPage.ADDRESSES),
             Item("Fixed addresses", router, "static lease reserve ip dhcp", part = RouterPage.ADDRESSES),
-            Item("Port forwarding", router, "open port nat game server upnp", at = "Add port forward", popular = true, part = RouterPage.PORTS),
+            Item("Port forwarding", router, "open port nat game server upnp", "internet", at = "Add port forward", popular = true, part = RouterPage.PORTS),
             Item("Lights", router, "led colour brightness night port", part = RouterPage.LIGHTS),
             Item("Firmware", router, "upgrade openwrt version owut sysupgrade", part = RouterPage.FIRMWARE),
-            Item("Backup settings", router, "save restore file configuration", at = "Save settings", part = RouterPage.FIRMWARE),
-            Item("Automatic backup", router, "weekly save restore settings upgrade", CHANGE, part = RouterPage.FIRMWARE),
+            Item("Backup settings", router, "save restore file configuration", "system", at = "Save settings", part = RouterPage.FIRMWARE),
+            Item("Automatic backup", router, "weekly save restore settings upgrade", "system", part = RouterPage.FIRMWARE),
             Item("Dynamic DNS", router, "ddns duckdns no-ip name address cgnat public ip") { Ddns.open(it) },
-            Item("Open port check", router, "security risky telnet scan cameras vulnerable", CHANGE) { Ports.open(it) },
+            Item("Open port check", router, "security risky telnet scan cameras vulnerable", "tests logs") { Ports.open(it) },
             Item("Weekly report", router, "sunday summary data devices outages") { Weekly.open(it) },
-            Item("Ping", router, "test site answer latency", part = RouterPage.DIAGNOSTICS),
+            Item("Ping", router, "test site answer latency", "tests", part = RouterPage.DIAGNOSTICS),
             Item("Speed limit for a device", router, "slow throttle temporary evening hour bandwidth cap download upload mbps per device") { it.openTab(R.id.tab_devices, R.id.chipAll) },
-            Item("Traceroute", router, "path hops", part = RouterPage.DIAGNOSTICS),
-            Item("Speed test", router, "bandwidth mbps fast slow", popular = true, part = RouterPage.DIAGNOSTICS),
+            Item("Traceroute", router, "path hops", "tests", part = RouterPage.DIAGNOSTICS),
+            Item("Speed test", router, "bandwidth mbps fast slow", "tests", popular = true, part = RouterPage.DIAGNOSTICS),
             Item("Lag under load", router, "bufferbloat grade test ping games calls", at = "Bufferbloat", part = RouterPage.LAG),
             Item("SQM", router, "smart queue cake qos speed limit bufferbloat", part = RouterPage.LAG),
             Item("Ad blocking", router, "adblock adguard home dns ads trackers filter", at = "Ad blocking (", part = RouterPage.ADBLOCK),
             Item("USB", router, "drive disk file sharing samba media tv dlna", part = RouterPage.LIGHTS),
-            Item("People", router, "users admin viewer invite family share access", OWNER) { Manage.people(it) },
+            Item("People", router, "users admin helper viewer invite family share access permission role", "owner") { it.openSub(PeoplePage(it)) },
             Item("Schedules", router, "weekly restart timer night automatic") { Schedules.open(it) },
             Item("Activity log", router, "history who changed undo") { Manage.activity(it) },
             Item("Background alerts", router, "notifications battery instant") { it.backgroundAlerts() },
@@ -108,37 +106,38 @@ object Search {
             Item("Router status", router, "processor cpu memory ram storage disk temperature hot uptime load busy health", popular = true) { a ->
                 a.openTab(router); a.openSub(StatusPage(a))
             },
-            Item("System log", router, "syslog logread messages errors warnings kernel events", CHANGE) { a -> a.openTab(router); a.openSub(LogPage(a)) },
+            Item("System log", router, "syslog logread messages errors warnings kernel events", "logs") { a -> a.openTab(router); a.openSub(LogPage(a)) },
             Item("Router check", router, "doctor missing support problems fix", part = RouterPage.DIAGNOSTICS),
-            Item("Terminal", router, "ssh shell command line root console", CHANGE) { TerminalActivity.open(it) },
+            Item("Terminal", router, "ssh shell command line root console", "terminal") { TerminalActivity.open(it) },
             Item("Doorman in the browser", router, "web app computer pc laptop doorman.lan console install") { WebApp.open(it) },
-            Item("Router settings (LuCI)", router, "openwrt web advanced", CHANGE),
+            Item("Router settings (LuCI)", router, "openwrt web advanced", "terminal"),
             Item("App lock", router, "fingerprint face pin security"),
             Item("App settings", router, "token address tailscale connection install doorman web") { it.startActivity(Intent(it, SetupActivity::class.java)) },
             Item("Check for updates", router, "doorman new version upgrade app") { Updater.checkNow(it) },
-            Item("Update the router with the app", router, "automatic update package offline", OWNER, part = RouterPage.ON_ROUTER),
-            Item("Install router package from file", router, "apk ipk manual update", OWNER, part = RouterPage.ON_ROUTER),
-            Item("Send diagnostics", router, "bug report problem help", CHANGE, part = RouterPage.DIAGNOSTICS),
+            Item("Update the router with the app", router, "automatic update package offline", "doorman", part = RouterPage.ON_ROUTER),
+            Item("Install router package from file", router, "apk ipk manual update", "doorman", part = RouterPage.ON_ROUTER),
+            Item("Send diagnostics", router, "bug report problem help", "logs", part = RouterPage.DIAGNOSTICS),
             Item("Community", router, "telegram discord chat group help contact") { Support.community(it) },
             Item("Support Doorman", router, "donate coffee upi") { Support.pick(it) },
             Item("About Doorman", router, "version licenses what's new changelog") { it.startActivity(Intent(it, AboutActivity::class.java)) },
-            Item("Remove Doorman from this router", router, "uninstall delete", OWNER, part = RouterPage.ON_ROUTER),
+            Item("Remove Doorman from this router", router, "uninstall delete", "owner", part = RouterPage.ON_ROUTER),
         )
     }
 
     /** Lower-case words; "Wi-Fi" and "WiFi" are the same. Words match from their start ("port" isn't in "report"). */
     private fun words(s: String) = s.lowercase().replace("wi-fi", "wifi").split(Regex("[^\\p{L}\\p{N}.]+")).filter { it.isNotEmpty() }
 
-    private fun allowed(role: String) = ITEMS.filter { it.who == 0 || role == "owner" || (it.who == CHANGE && role != "viewer") }
+    // Nobody but the owner has a permission called "owner".
+    private fun allowed(r: Rights) = ITEMS.filter { it.who.isEmpty() || r.can(*it.who.split(' ').toTypedArray()) }
 
     // --- For the favourites on Home ---
 
-    fun titles(role: String): List<String> = allowed(role).map { it.title }
+    fun titles(r: Rights): List<String> = allowed(r).map { it.title }
 
     fun icon(title: String): Int = ITEMS.firstOrNull { it.title == title }?.let(::iconOf) ?: R.drawable.ic_router
 
     fun run(a: MainActivity, title: String) {
-        allowed(a.role).firstOrNull { it.title == title }?.let { it.open?.invoke(a) ?: a.goTo(it.tab, it.at, it.part) }
+        allowed(a.rights).firstOrNull { it.title == title }?.let { it.open?.invoke(a) ?: a.goTo(it.tab, it.at, it.part) }
     }
 
     /** For items that no settings row with an icon stands for. */
@@ -155,8 +154,8 @@ object Search {
     private fun iconOf(i: Item): Int = RowIcon.of(i.title)?.drawable ?: ICONS[i.title] ?: RowIcon.of(i.at)?.drawable ?: tabIcon(i.tab)
 
     /** Items with every word of [q], the best matches first. */
-    private fun find(q: String, role: String): List<Item> {
-        val mine = allowed(role)
+    private fun find(q: String, r: Rights): List<Item> {
+        val mine = allowed(r)
         val words = words(q)
         if (words.isEmpty()) return mine.filter { it.popular }
         return mine.filter { i -> val hay = " " + words("${i.title} ${i.words} ${tabName(i.tab)}").joinToString(" "); words.all { " $it" in hay } }
@@ -199,7 +198,7 @@ object Search {
             results.removeAllViews()
             fun go(run: () -> Unit): () -> Unit = { dlg.dismiss(); run() }
             val found = findDevices(q, a).take(6)
-            val items = find(q, a.role)
+            val items = find(q, a.rights)
             if (items.isNotEmpty()) {
                 results.sectionTitle(if (q.isEmpty()) "Often used" else "Settings")
                 results.card {

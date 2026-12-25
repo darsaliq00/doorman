@@ -39,7 +39,7 @@ object Networks {
 
     private fun show(a: MainActivity, r: JSONObject, vl: JSONObject) {
         dialog?.dismiss()
-        val canChange = a.role == "owner" || a.role == "admin"
+        val canChange = a.can("internet")
         val nets = r.optJSONArray("networks")?.objects().orEmpty()
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         box.note("Keep smart-home gadgets, cameras or guests on a network of their own, and choose what each one may reach.")

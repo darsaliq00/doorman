@@ -16,7 +16,7 @@
 //   doorman doctor [--json|--report]   can this router run Doorman? what to fix
 //   doorman small on|off|auto          small-router mode (less RAM and flash)
 //   doorman bufferbloat                test latency under load, grade A-F
-//   doorman users [add NAME admin|viewer | del ID]   who may use the app
+//   doorman users [add NAME ROLE | set ID ROLE | del ID]   who may use the app
 //   doorman log [N]                    activity log (who changed what)
 //   doorman undo ID                    undo a change from the log
 //   doorman selfcheck [--fix]          can devices get online? (DNS, firewall)
@@ -167,7 +167,8 @@ case 'pair': {
 case 'users': {
 	let users = require('doorman.users');
 	if (a[1] == 'add') {
-		let r = users.add(a[2], a[3] ?? 'viewer');
+		let custom = a[3] && index(a[3], '+') >= 0;
+		let r = custom ? users.add(a[2], 'custom', filter(split(a[3], '+'), (p) => length(p))) : users.add(a[2], a[3] ?? 'viewer');
 		if (r.error) { warn(r.error + '\n'); exit(1); }
 		print(sprintf('Added %s (%s). In their Doorman app: Add router, then scan this:\n\n', r.name, r.role));
 		if (fs.stat('/usr/bin/qrencode')) system('qrencode -t ANSIUTF8 ' + core.shq(r.pair_url));
@@ -175,8 +176,15 @@ case 'users': {
 		exit(0);
 	}
 	if (a[1] == 'del') done(users.del(a[2]));
-	for (let u in users.list()) print(sprintf('%-12s %-8s %s\n', u.id, u.role, u.name));
-	print('\nadd someone: doorman users add NAME admin|viewer   remove: doorman users del ID\n');
+	if (a[1] == 'set') {
+		let r = index(a[3] ?? '', '+') >= 0 ? users.set(a[2], { role: 'custom', perms: filter(split(a[3], '+'), (p) => length(p)) }) : users.set(a[2], { role: a[3] });
+		if (r.error) { warn(r.error + '\n'); exit(1); }
+	}
+	let page = users.page();
+	for (let u in page.users) print(sprintf('%-12s %-8s %s%s\n', u.id, u.role, u.name, u.role == 'custom' ? '  (' + (join('+', u.perms) || 'nothing') + ')' : ''));
+	print('\nadd someone: doorman users add NAME ROLE   change: doorman users set ID ROLE   remove: doorman users del ID\n' +
+		'ROLE is admin, helper, viewer, or permissions joined with + (devices+guest; one alone: devices+):\n');
+	for (let p in page.permissions) print(sprintf('  %-10s %s\n', p.id, p.title));
 	break;
 }
 case 'log':

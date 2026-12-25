@@ -15,14 +15,14 @@ object Portal {
             when {
                 s.has("error") -> a.info("Login page for guests", "This needs Doorman 3.7.0 on the router: Router → Check for updates.")
                 s.optBoolean("on") -> show(a, s)
-                a.role == "viewer" -> a.info("Login page for guests", "It's off.")
+                !a.can("guest") -> a.info("Login page for guests", "It's off.")
                 else -> edit(a, s)
             }
         }
     }
 
     private fun show(a: MainActivity, s: JSONObject) {
-        val canChange = a.role != "viewer"
+        val canChange = a.can("guest")
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         box.note("Guests see your page and tap Connect" + (if (s.optBoolean("has_code")) " (with the code)" else "") +
             " to get internet for ${hours(s.optInt("hours"))}.")

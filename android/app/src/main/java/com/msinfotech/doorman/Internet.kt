@@ -32,7 +32,7 @@ object Internet {
     }
 
     private fun show(a: MainActivity, s: JSONObject, then: (() -> Unit)?) {
-        val canChange = a.role == "owner" || a.role == "admin"
+        val canChange = a.can("internet")
         val wan = s.optJSONObject("wan")
         val wifi = s.optJSONObject("wifi")
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }

@@ -184,7 +184,7 @@ fun LinearLayout.switchRow(title: String, subtitle: String?, checked: Boolean, o
     sw.setOnCheckedChangeListener { _, on -> onChange(on) }
     row.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         .apply { marginStart = context.dp(8) })
-    row.setOnClickListener { sw.toggle() }
+    row.setOnClickListener { if (sw.isEnabled) sw.toggle() }
     row.asTile()
     return sw
 }

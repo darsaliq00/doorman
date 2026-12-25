@@ -25,7 +25,7 @@ object WebApp {
     private const val HOW = "Open $URL on any computer or phone on your home network and sign in with the router password, " +
         "or with a Doorman key for people you invited."
     private const val INSTALL = "Install Doorman web"
-    private const val ASK = "It isn't on this router yet. The owner or an admin can install it."
+    private const val ASK = "It isn't on this router yet. The owner can install it, or an admin."
 
     /** What the router knows about the web app; throws when it can't tell. */
     private suspend fun state(api: Api): JSONObject {
@@ -57,7 +57,7 @@ object WebApp {
             when {
                 p.optBoolean("installed") -> a.confirm(TITLE, "$HOW\n\nIt works only at home, on the router's own network.",
                     "Open it here") { browse(a) }
-                a.role == "viewer" -> a.info(TITLE, ASK)
+                !a.can("software") -> a.info(TITLE, ASK)
                 else -> a.confirm("Install Doorman web?", "Puts Doorman's web app on the router, from its GitHub releases.\n\n$HOW", "Install") {
                     PkgJob.run(a, "pkg_install", listOf(PKG), "Installing Doorman web", "Installed: open $URL")
                 }
@@ -103,7 +103,7 @@ object WebApp {
             a.lifecycleScope.launch {
                 try {
                     val p = state(api)
-                    val viewer = api.get("whoami").optString("role") == "viewer"
+                    val viewer = !Rights.ask(api).can("software")
                     when {
                         p.optBoolean("installed") -> show("Open Doorman web",
                             "On this router (${p.optString("installed_version")}). $HOW") { browse(a) }

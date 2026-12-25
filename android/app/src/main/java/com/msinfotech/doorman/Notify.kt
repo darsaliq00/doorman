@@ -74,7 +74,7 @@ object Notify {
     }
 
     /** A child asks for more time, with Allow / No. */
-    fun moreTime(context: Context, routerId: String, title: String, text: String, mac: String, viewer: Boolean) {
+    fun moreTime(context: Context, routerId: String, title: String, text: String, mac: String, buttons: Boolean) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
@@ -86,7 +86,7 @@ object Notify {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setTimeoutAfter(3_600_000)
-            .apply { if (!viewer) {
+            .apply { if (buttons) {
                 addAction(0, "Allow", button(context, routerId, mac, "more_yes", id * 4 + 1))
                 addAction(0, "No", button(context, routerId, mac, "more_no", id * 4 + 2))
             } }
@@ -94,8 +94,8 @@ object Notify {
         NotificationManagerCompat.from(context).notify(id, n)
     }
 
-    /** "New device wants to join" with Approve / Block buttons. */
-    fun newDevice(context: Context, routerId: String, prefix: String, d: Device) {
+    /** "New device wants to join" with Approve / Block buttons. [old]: what it probably was before it changed its MAC. */
+    fun newDevice(context: Context, routerId: String, prefix: String, d: Device, buttons: Boolean, old: Device? = null) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
@@ -107,12 +107,15 @@ object Notify {
             .setContentTitle("${prefix}New device: ${d.label}")
             .setContentText("Wants to join your network · $detail")
             .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "${d.label} wants to join your network.\n$detail\nIt has no internet until you approve it."))
+                "${d.label} wants to join your network.\n$detail\nIt has no internet until you approve it." +
+                    (old?.let { "\nIt may be ${it.label} with a new MAC address: open Doorman to keep its settings." } ?: "")))
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(0, "Approve", action("approve", 1))
-            .addAction(0, "Block", action("block", 2))
+            .apply { if (buttons) {
+                addAction(0, "Approve", action("approve", 1))
+                addAction(0, "Block", action("block", 2))
+            } }
             .build()
         NotificationManagerCompat.from(context).notify(id, n)
     }

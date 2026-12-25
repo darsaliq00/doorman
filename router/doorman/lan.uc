@@ -142,6 +142,24 @@ function fixed_repair() {
 	return length(drop);
 }
 
+// A device has a new MAC: its fixed address goes along. Returns { ip } if it
+// had one, or { error }.
+function fixed_move(from, to) {
+	let c = core.cursor(), own = [], has = false;
+	c.foreach('dhcp', 'host', (s) => {
+		let macs = host_macs(s);
+		if (to in macs) has = true;
+		else if (from in macs) push(own, { id: s['.name'], ip: s.ip, list: type(s.mac) == 'array', macs });
+	});
+	if (has || !length(own)) return {};
+	for (let o in own) {
+		let macs = map(o.macs, (m) => m == from ? to : m);
+		c.set('dhcp', o.id, 'mac', o.list ? macs : join(' ', macs));
+	}
+	let r = commit_dhcp(c);
+	return r.error ? r : { ip: own[0].ip };
+}
+
 function fixed_del(id) {
 	let c = core.cursor();
 	if (c.get('dhcp', id) != 'host') return { error: 'not found' };
@@ -199,4 +217,4 @@ function forward_del(id) {
 	return { ok: true };
 }
 
-return { get, set, fixed_add, fixed_del, fixed_repair, forward_add, forward_set, forward_del };
+return { get, set, fixed_add, fixed_del, fixed_move, fixed_repair, forward_add, forward_set, forward_del };

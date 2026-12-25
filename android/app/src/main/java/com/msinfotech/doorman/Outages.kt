@@ -41,7 +41,7 @@ class OutagesPage(a: MainActivity) : SubPage(a) {
         }
         root.sectionTitle("Recording")
         root.card {
-            if (a.role == "viewer") row("Record outages", if (d.optBoolean("on")) "On" else "Off")
+            if (!a.can("system")) row("Record outages", if (d.optBoolean("on")) "On" else "Off")
             else {
                 switchRow("Record outages", "Also how long the router itself was off, for example in a power cut", d.optBoolean("on")) { on ->
                     a.act(if (on) "Recording outages" else "Stopped recording. The list stays") { a.api.post("outages_set", JSONObject().put("on", on)) }

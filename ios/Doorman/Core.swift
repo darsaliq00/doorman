@@ -60,12 +60,28 @@ enum Keychain {
 final class AppState: ObservableObject {
     @Published var routers: [Router] = []
     @Published var currentId: String = ""
-    @Published var role: String = "owner"
+    /// What this person may do on the current router (Rights.swift).
+    @Published var rights = Rights()
     /// Bumped to make pages load again (after a change, or pull to refresh).
     @Published var reload = 0
     @Published var toast: String?
 
     let demo = ProcessInfo.processInfo.arguments.contains("-demo")
+    /// The tab on screen; `-tab 2` opens on that one (used for screenshots).
+    @Published var tab: Int = {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: "-tab"), i + 1 < a.count else { return 0 }
+        return Int(a[i + 1]) ?? 0
+    }()
+    /// Pages on Home that the user picked, by their titles.
+    @Published var favourites: [String] = UserDefaults.standard.stringArray(forKey: "favourites") ?? [] {
+        didSet { UserDefaults.standard.set(favourites, forKey: "favourites") }
+    }
+
+    /// The routers saved on this phone.
+    nonisolated static func stored() -> [Router] {
+        Keychain.get("routers").flatMap { try? JSONDecoder().decode([Router].self, from: $0) } ?? []
+    }
 
     init() {
         if demo {
@@ -73,7 +89,8 @@ final class AppState: ObservableObject {
             currentId = "demo"
             return
         }
-        if let d = Keychain.get("routers"), let r = try? JSONDecoder().decode([Router].self, from: d) { routers = r }
+        routers = AppState.stored()
+        if UserDefaults.standard.double(forKey: "first_start") == 0 { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "first_start") }
         currentId = UserDefaults.standard.string(forKey: "current") ?? routers.first?.id ?? ""
     }
 
@@ -86,10 +103,11 @@ final class AppState: ObservableObject {
     }
     func remove(_ id: String) {
         routers.removeAll { $0.id == id }
+        AutoBackup.forget(id)
         if currentId == id { currentId = routers.first?.id ?? "" }
         persist()
     }
-    func pick(_ id: String) { currentId = id; persist(); reload += 1 }
+    func pick(_ id: String) { if id != currentId { rights = Rights() }; currentId = id; persist(); reload += 1 }
     private func persist() {
         if demo { return }
         if let d = try? JSONEncoder().encode(routers) { Keychain.set("routers", d) }
@@ -124,9 +142,11 @@ enum Tailnet {
         set { UserDefaults.standard.set(newValue, forKey: "ts_joined") }
     }
     private static let queue = DispatchQueue(label: "tailnet")
+    /// Requests don't wait for each other: a page asks for several things at once.
+    private static let requests = DispatchQueue(label: "tailnet.requests", attributes: .concurrent)
 
-    static func run<T>(_ f: @escaping () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { c in queue.async { c.resume(with: Result { try f() }) } }
+    static func run<T>(on other: DispatchQueue? = nil, _ f: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { c in (other ?? queue).async { c.resume(with: Result { try f() }) } }
     }
 
     static func ensureUp() async throws {
@@ -161,7 +181,7 @@ enum Tailnet {
         joined = false
     }
     static func request(_ method: String, _ url: String, _ token: String, _ body: String?) async throws -> String {
-        try await run {
+        try await run(on: requests) {
             var e: NSError?
             let s = body == nil ? TsbridgeRequest(method, url, token, &e) : TsbridgeRequestBody(method, url, token, body, &e)
             if let e { throw AppError(e.localizedDescription) }

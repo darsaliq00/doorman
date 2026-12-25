@@ -49,7 +49,7 @@ if (!bearer && (q.a == 'web_login' || q.a == 'web_logout' || index(getenv('HTTP_
 		if (type(b) != 'object') reply('400 Bad Request', { error: 'send a password or a key' });
 		let r = web.login(b);
 		if (r.error) reply(r.status == 429 ? '429 Too Many Requests' : '401 Unauthorized', { error: r.error, wait: r.wait });
-		reply('200 OK', { ok: true, id: r.who.id, name: r.who.name, role: r.who.role, router: users.router_name() },
+		reply('200 OK', { ok: true, id: r.who.id, name: r.who.name, role: r.who.role, perms: r.who.perms, router: users.router_name() },
 			'Set-Cookie: ' + web.cookie(r.sid, r.max_age) + '\r\n');
 	}
 	if (q.a == 'web_logout') {
@@ -95,6 +95,7 @@ let routes = {
 	approve:         ['POST', () => dev().set_state(q.mac ?? body.mac, 'approved')],
 	block:           ['POST', () => dev().set_state(q.mac ?? body.mac, 'blocked')],
 	forget:          ['POST', () => dev().forget(q.mac ?? body.mac)],
+	device_move:     ['POST', () => dev().move(body.from, body.to)],
 	mac_add:         ['POST', () => dev().add(body.mac, body.name, body.state)],
 	mac_bulk:        ['POST', () => dev().add_bulk(body.text, body.state)],
 	wifi_block:      ['POST', () => dev().set_wifi_block(!!body.on)],
@@ -105,7 +106,8 @@ let routes = {
 	wake:            ['POST', () => dev().wake(body.mac ?? q.mac)],
 
 	// WiFi
-	wifi:            ['GET',  () => ({ radios: wifi().radios(), networks: wifi().networks(q.reveal == '1'), guest: wifi().guest_status(q.reveal == '1') })],
+	// Who may only change the guest WiFi sees only its password.
+	wifi:            ['GET',  () => ({ radios: wifi().radios(), networks: wifi().networks(q.reveal == '1' && users.has(who, 'wifi')), guest: wifi().guest_status(q.reveal == '1') })],
 	wifi_set:        ['POST', () => wifi().set_network(body.id, body)],
 	radio_set:       ['POST', () => wifi().set_radio(body.id, body)],
 	wifi_restart:    ['POST', () => wifi().restart()],
@@ -141,7 +143,7 @@ let routes = {
 	outages_set:     ['POST', () => require('doorman.outages').set(!!body.on)],
 	outages_clear:   ['POST', () => require('doorman.outages').clear()],
 	weekly:          ['GET',  () => require('doorman.weekly').report()],
-	ports:           ['GET',  () => who.role == 'viewer' ? { error: 'only the owner and admins can see open ports' } : require('doorman.ports').last()],
+	ports:           ['GET',  () => require('doorman.ports').last()],
 	ports_scan:      ['POST', () => require('doorman.ports').scan()],
 	ddns:            ['GET',  () => require('doorman.ddns').status()],
 	ddns_set:        ['POST', () => require('doorman.ddns').set(body.set ?? {})],
@@ -173,11 +175,12 @@ let routes = {
 	sqm_set:         ['POST', () => require('doorman.bloat').sqm_set(body)],
 
 	// People and the activity log
-	whoami:          ['GET',  () => ({ id: who.id, name: who.name, role: who.role, router: users.router_name() })],
-	users:           ['GET',  () => ({ users: users.list() })],
-	user_add:        ['POST', () => users.add(body.name, body.role)],
+	whoami:          ['GET',  () => ({ id: who.id, name: who.name, role: who.role, perms: who.perms, router: users.router_name() })],
+	users:           ['GET',  () => users.page()],
+	user_add:        ['POST', () => users.add(body.name, body.role, body.perms)],
+	user_set:        ['POST', () => users.set(body.id, body)],
 	user_del:        ['POST', () => users.del(body.id)],
-	log:             ['GET',  () => require('doorman.audit').list(+(q.n ?? 100))],
+	log:             ['GET',  () => require('doorman.audit').list(+(q.n ?? 100), who)],
 	undo:            ['POST', () => require('doorman.audit').undo(body.id, who)],
 
 	// Game mode, WiFi doctor, schedules, data limits
@@ -196,18 +199,17 @@ let routes = {
 	today:           ['GET',  () => require('doorman.limits').today()],
 
 	// Data history and top sites (one device, or everyone without a mac).
-	// Sites are for the owner only.
+	// Sites need a permission of their own.
 	history:         ['GET',  () => {
 		let mac = q.mac ? dev().norm_mac(q.mac) : null;
 		if (q.mac && !mac) return { error: 'bad mac' };
 		return { ...require('doorman.history').get(mac, +(q.days ?? 30)),
-			sites: who.role == 'owner' ? { allowed: true, ...require('doorman.sites').get(mac) } : { allowed: false } };
+			sites: users.has(who, 'sites') ? { allowed: true, ...require('doorman.sites').get(mac) } : { allowed: false } };
 	}],
 	sites_set:       ['POST', () => require('doorman.sites').set(!!body.on)],
 
-	// Live traffic (the web app's Traffic page). Where each device connects
-	// is for the owner and admins, like the top sites.
-	conns:           ['GET',  () => who.role == 'viewer' ? { error: 'only the owner and admins can see connections' } : require('doorman.traffic').conns()],
+	// Live traffic (the web app's Traffic page).
+	conns:           ['GET',  () => require('doorman.traffic').conns()],
 	apps:            ['GET',  () => {
 		let mac = q.mac ? dev().norm_mac(q.mac) : null;
 		if (q.mac && !mac) return { error: 'bad mac' };
@@ -222,7 +224,7 @@ let routes = {
 	// Backup internet and the guest login page
 	failover:        ['GET',  () => require('doorman.failover').status()],
 	failover_set:    ['POST', () => require('doorman.failover').set(body.set ?? {})],
-	portal:          ['GET',  () => require('doorman.portal').status(who.role != 'viewer')],
+	portal:          ['GET',  () => require('doorman.portal').status(users.has(who, 'guest'))],
 	portal_set:      ['POST', () => require('doorman.portal').set(body.set ?? {})],
 	portal_kick:     ['POST', () => require('doorman.portal').kick(body.mac)],
 
@@ -242,7 +244,7 @@ let routes = {
 	pkg_cancel:      ['POST', () => require('doorman.pkgs').cancel()],
 	pkg_updates_set: ['POST', () => require('doorman.pkgs').set_updates_allowed(!!body.on)],
 
-	// Terminal (owner/admin: POST) and ad blocking with AdGuard Home
+	// Terminal and ad blocking with AdGuard Home
 	terminal:        ['POST', () => require('doorman.terminal').start(getenv('SERVER_ADDR'))],
 	terminal_stop:   ['POST', () => require('doorman.terminal').stop()],
 	adguard:         ['GET',  () => require('doorman.adguard').summary()],
@@ -308,8 +310,8 @@ let action = q.a ?? 'list';
 let r = routes[action];
 if (!r) reply('400 Bad Request', { error: 'unknown action' });
 if (r[0] == 'POST' && method != 'POST') reply('405 Method Not Allowed', { error: 'use POST' });
-if (!users.allowed(who, action, r[0], q))
-	reply('403 Forbidden', { error: who.role == 'viewer' ? 'view only: ask the owner to make this change' : 'only the owner can do this' });
+let why = users.refusal(who, action, r[0], q, body);
+if (why) reply('403 Forbidden', { error: why });
 
 // Remember the settings this action may change (for the activity log's undo).
 let audit = r[0] == 'POST' ? require('doorman.audit') : null;

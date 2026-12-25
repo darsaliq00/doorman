@@ -1,6 +1,6 @@
 // Doorman top sites: which sites and apps each device uses most, by data.
 //
-// Off until the router's owner turns it on, and only the owner sees it. It
+// Off until it's turned on; only the owner sees it, and people with the permission 'sites'. It
 // puts together two things the router already handles:
 //   - dnsmasq's log of name lookups: this device asked for this name and got
 //     this address
@@ -267,11 +267,11 @@ function tick() {
 // One device's sites (or everyone's together): today and the last 7 days.
 function get(mac) {
 	if (!enabled()) return { on: false, small: core.small() };
-	let data = core.read_json(FILE, {}), today = require('doorman.history').day_key(core.now());
+	let data = core.read_json(FILE, {}), today = require('doorman.history').day_key(core.now()), moved = require('doorman.devices').moved();
 	let sum = (days) => {
 		let s = {};
 		for (let d in days) for (let m, sites in data[d] ?? {}) {
-			if (mac && m != mac) continue;
+			if (mac && (moved[m] ?? m) != mac) continue;
 			for (let name, b in sites) { let t = s[name] ??= [0, 0]; t[0] += b[0]; t[1] += b[1]; }
 		}
 		return slice(sort(map(keys(s), (n) => ({ name: n, down: s[n][0], up: s[n][1] })),

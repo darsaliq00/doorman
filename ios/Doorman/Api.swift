@@ -5,6 +5,9 @@ import Foundation
 struct Api {
     let router: Router?
     let demo: Bool
+    /// Questions the router needs a while for; tests and changes always get a minute.
+    private static let slow: Set<String> = ["wait", "doctor", "diagnostics", "firmware", "backup", "game_ping", "selfcheck", "netmap", "pkg_updates", "pkg_search",
+                                            "pkg_home", "pkg_category", "pkg_installed", "pkg_info", "adguard", "router_status", "agent_version", "firmware_log"]
 
     private func url(_ action: String, _ query: String) -> String {
         (router?.url ?? "http://192.168.1.1:8099") + "/cgi-bin/api?a=" + action + (query.isEmpty ? "" : "&" + query)
@@ -15,30 +18,53 @@ struct Api {
         guard let r = router else { throw AppError("No router set up yet") }
         let bodyText = body.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) }
         let text: String
+        var failed = false
         if r.direct {
-            var req = URLRequest(url: URL(string: url(action, query))!, timeoutInterval: action == "wait" ? 60 : 20)
+            var req = URLRequest(url: URL(string: url(action, query))!, timeoutInterval: method == "POST" || Api.slow.contains(action) ? 60 : 20)
             req.httpMethod = method
             req.setValue("Bearer " + r.token, forHTTPHeaderField: "Authorization")
             if let bodyText { req.httpBody = bodyText.data(using: .utf8); req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
             do {
-                let (data, _) = try await URLSession.shared.data(for: req)
+                let (data, answer) = try await URLSession.shared.data(for: req)
                 text = String(data: data, encoding: .utf8) ?? ""
+                failed = (answer as? HTTPURLResponse).map { $0.statusCode / 100 != 2 } ?? false
             } catch {
                 throw AppError("Can't reach the router at \(r.url). Are you at home, or is your VPN on? (\(error.localizedDescription))")
             }
         } else {
             try await Tailnet.ensureUp()
-            text = try await Tailnet.request(method, url(action, query), r.token, bodyText)
+            do {
+                text = try await Tailnet.request(method, url(action, query), r.token, bodyText)
+            } catch {
+                // What the router refuses comes as: 400 {"error": "why"}
+                let m = error.localizedDescription
+                guard let brace = m.firstIndex(of: "{") else { throw error }
+                text = String(m[brace...])
+                failed = true
+            }
         }
         let j = J(data: Data(text.utf8))
         if !j.exists { throw AppError("The router answered: " + String(text.prefix(160))) }
+        let why = j["error"].string
+        // Pages look for "unknown action" themselves: the router is older than the app.
+        if failed && !why.isEmpty && !(method == "GET" && why == "unknown action") { throw AppError(why) }
         return j
     }
 
     func get(_ action: String, _ query: String = "") async throws -> J { try await send("GET", action, query) }
 
+    /// A page that can't show anything without this answer.
+    func need(_ action: String, _ query: String = "", since version: String? = nil) async throws -> J {
+        let r = try await get(action, query)
+        let e = r["error"].string
+        if e == "unknown action" { throw AppError("Update Doorman on the router first: this needs " + (version.map { "version \($0) or newer." } ?? "a newer version.")) }
+        if !e.isEmpty { throw AppError(e) }
+        return r
+    }
+
     @discardableResult
     func post(_ action: String, _ body: [String: Any] = [:]) async throws -> J {
+        if !demo { try await Lock.shared.check(action) }
         let r = try await send("POST", action, body: body)
         if r["error"].exists { throw AppError(r["error"].string) }
         return r

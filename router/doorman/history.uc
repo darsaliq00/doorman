@@ -39,17 +39,18 @@ function tick() {
 	if (now - last < EVERY && now >= last) return;
 	last = now;
 	if (core.small()) return;
-	let u = require('doorman.devices').usage();
-	if (!u.available || !length(u.bytes)) return;
+	let u = require('doorman.devices').usage(true);
+	if (!u.available || !length(u.counted)) return;
 	let h = load(), first = !length(h.prev);
 	let hour = h.hours['' + int(now / 3600)] ??= {}, day = h.days[day_key(now)] ??= {};
-	for (let mac, b in u.bytes) {
+	for (let mac, b in u.counted) {
 		let p = h.prev[mac];
 		// The very first reading is only a starting point. A counter that went
 		// down started again (a new month, or a restart).
 		let d = first ? 0 : p && b.down >= p[0] ? b.down - p[0] : b.down;
 		let up = first ? 0 : p && b.up >= p[1] ? b.up - p[1] : b.up;
-		if (d > 0 || up > 0) { add(hour, mac, d, up); add(day, mac, d, up); }
+		let who = u.moved[mac] ?? mac;
+		if (d > 0 || up > 0) { add(hour, who, d, up); add(day, who, d, up); }
 		h.prev[mac] = [b.down, b.up];
 	}
 	trim_to(h.hours, HOURS);
@@ -67,12 +68,11 @@ function get(mac, ndays) {
 	ndays = min(max(int(ndays) || 30, 1), 60);
 	if (core.small()) return { available: false, small: true };
 	if (!fs.stat('/usr/sbin/nlbw')) return { available: false };
-	let h = load(), now = core.now();
+	let h = load(), now = core.now(), moved = require('doorman.devices').moved();
+	// With a mac, its earlier MACs count too.
 	let pick = (b) => {
-		if (!b) return [0, 0];
-		if (mac) return b[mac] ?? [0, 0];
 		let s = [0, 0];
-		for (let m, v in b) { s[0] += v[0]; s[1] += v[1]; }
+		for (let m, v in b ?? {}) if (!mac || (moved[m] ?? m) == mac) { s[0] += v[0]; s[1] += v[1]; }
 		return s;
 	};
 	let hours = [], days = [];
@@ -89,8 +89,9 @@ function get(mac, ndays) {
 	let out = { available: true, hours, days, since: sort(keys(h.days))[0] ?? null };
 	if (!mac) {
 		// Who used the most in those days and today.
-		let sum = {}, today = h.days[day_key(now)] ?? {};
-		for (let d in days) for (let m, v in h.days[day_key(d.t)] ?? {}) add(sum, m, v[0], v[1]);
+		let sum = {}, today = {};
+		for (let d in days) for (let m, v in h.days[day_key(d.t)] ?? {}) add(sum, moved[m] ?? m, v[0], v[1]);
+		for (let m, v in h.days[day_key(now)] ?? {}) add(today, moved[m] ?? m, v[0], v[1]);
 		let rows = (o) => slice(sort(map(keys(o), (m) => ({ mac: m, down: o[m][0], up: o[m][1] })),
 			(a, b) => (b.down + b.up) - (a.down + a.up)), 0, 20);
 		out.top_month = rows(sum);

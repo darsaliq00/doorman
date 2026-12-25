@@ -45,7 +45,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     /** What the list shows apart from speeds: when it changes, the list is drawn again. */
     private fun shape(s: Snapshot?) = s?.devices.orEmpty().map {
-        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil)
+        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil, it.sameAs)
     }.toString() + s?.enforce
 
     override suspend fun tick(): Boolean {
@@ -97,7 +97,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             row("Family", "A child's devices together: pause, schedule, blocked sites, extra time") { a.openSub(FamilyPage(a)) }
             row("MAC filter", "Allowed ${all.count { it.state == "approved" }} · blocked ${all.count { it.state == "blocked" }} · add devices by MAC",
                 icon = R.drawable.ic_shield) { MacFilter.open(a) }
-            row("Data use", if (a.role == "owner") "Graphs, and the top sites and apps at home" else "Graphs for the whole home") {
+            row("Data use", if (a.can("sites")) "Graphs, and the top sites and apps at home" else "Graphs for the whole home") {
                 a.openSub(DataPage(a, null, this@DevicesPage))
             }
         }
@@ -142,7 +142,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             list == null -> root.card { row("Can't show the VPNs", "The router needs Doorman 3.6.0 or newer for this.") }
             list.isEmpty() -> root.card {
                 row("No VPN yet", "Send chosen devices' internet through a WireGuard VPN.")
-                if (a.role != "viewer") buttons("＋  Add a VPN" to { Vpn.open(a) })
+                if (a.can("internet")) buttons("＋  Add a VPN" to { Vpn.open(a) })
             }
             else -> list.forEach { Vpn.card(a, root, it, all) }
         }
@@ -198,6 +198,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             if (enforce) "On: new devices get no internet until you approve them" else "Off: every device gets internet"
         v.findViewById<MaterialSwitch>(R.id.enforce).apply {
             isChecked = enforce
+            isEnabled = a.can("devices")
             setOnCheckedChangeListener { _, on ->
                 if (on) protect(all.filter { it.state == "pending" })
                 else com.google.android.material.dialog.MaterialAlertDialogBuilder(a).setTitle("Turn protection off?")
@@ -273,23 +274,35 @@ class DevicesPage(a: MainActivity) : Page(a) {
             strokeColor = a.color(R.color.waiting)
             setOnClickListener { a.openSub(DataPage(a, d.mac, this@DevicesPage)) }
         }
-        v.findViewById<View>(R.id.actions).visibility = if (waits) View.VISIBLE else View.GONE
+        v.findViewById<View>(R.id.actions).visibility = if (waits && a.can("devices")) View.VISIBLE else View.GONE
         v.findViewById<MaterialButton>(R.id.approve).setOnClickListener { a.act("Approved") { a.api.approve(d.mac) } }
         v.findViewById<MaterialButton>(R.id.block).setOnClickListener { a.act("Blocked") { a.api.block(d.mac) } }
+        val old = before(d)
+        v.findViewById<MaterialButton>(R.id.same).apply {
+            visibility = if (old != null) View.VISIBLE else View.GONE
+            text = old?.let { "Is it ${it.label} with a new MAC?" }
+            setOnClickListener { old?.let { o -> SameDevice.ask(a, d, o) } }
+        }
     }
+
+    /** What a new device probably was before it changed its MAC, for who may move it. */
+    fun before(d: Device) = if (a.can("devices")) d.sameAs?.let { find(it) } else null
 
     /** Something to do with a device: [group] is its heading on the device's page, none for the buttons at the top. */
     class Action(val group: String, val title: String, val now: String?, val run: () -> Unit)
 
-    /** Everything that can be done with a device, for its page. */
+    /** Everything this person can do with a device, for its page. */
     fun actions(d: Device): List<Action> = buildList {
         fun add(group: String, title: String, now: String? = null, run: () -> Unit) { add(Action(group, title, now, run)) }
-        if (d.state != "approved") add("", "Approve") { a.act("Approved") { a.api.approve(d.mac) } }
-        else if (d.paused) add("", "Resume internet") { a.act("Internet resumed") { a.api.setPaused(d.mac, false) } }
-        else add("", "Pause internet") { a.act("Internet paused") { a.api.setPaused(d.mac, true) } }
-        if (d.state != "blocked") add("", "Block") { a.act("Blocked") { a.api.block(d.mac) } }
+        val devices = a.can("devices"); val limits = a.can("limits"); val internet = a.can("internet")
+        if (devices && d.state != "approved") add("", "Approve") { a.act("Approved") { a.api.approve(d.mac) } }
+        if (limits && d.state == "approved") {
+            if (d.paused) add("", "Resume internet") { a.act("Internet resumed") { a.api.setPaused(d.mac, false) } }
+            else add("", "Pause internet") { a.act("Internet paused") { a.api.setPaused(d.mac, true) } }
+        }
+        if (devices && d.state != "blocked") add("", "Block") { a.act("Blocked") { a.api.block(d.mac) } }
 
-        if (d.state == "approved") {
+        if (d.state == "approved" && limits) {
             add("Limits", "Speed limit", d.speed?.let { SpeedLimit.text(it) } ?: "None") { SpeedLimit.edit(a, d, snap?.offloading == true) }
             add("Limits", "Daily data limit", if (d.dayMb > 0) "${DataLimit.mbText(d.dayMb)} a day" else "None") { DataLimit.editDaily(a, d) }
             add("Limits", "Monthly data limit", if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB used" else "None") {
@@ -299,16 +312,21 @@ class DevicesPage(a: MainActivity) : Page(a) {
             if (d.blocks != null) add("Family", "Family profile", d.profileName ?: "None") { Family.pickProfile(a, d) }
             add("Family", "Bedtime schedule", d.schedule?.let { "Off ${it.from}–${it.to}" } ?: "None") { schedule(d) }
             if (d.blocks != null) add("Family", "Blocked sites", Family.blockText(d.blocks, null)) { Family.editDeviceBlocks(a, d) }
-
-            add("Network", "Internet through", d.vpnName?.let { "VPN: $it" } ?: "The normal connection") { Vpn.pickFor(a, d) }
         }
-        if (d.ip.isNotEmpty()) add("Network", "Always give it ${d.ip}", "A fixed address, for port forwarding and the like") {
-            a.act("Fixed address saved") { a.api.post("fixed_add", JSONObject().put("mac", d.mac).put("ip", d.ip).put("name", d.label)) }
+        if (internet) {
+            if (d.state == "approved") add("Network", "Internet through", d.vpnName?.let { "VPN: $it" } ?: "The normal connection") { Vpn.pickFor(a, d) }
+            if (d.ip.isNotEmpty()) add("Network", "Always give it ${d.ip}", "A fixed address, for port forwarding and the like") {
+                a.act("Fixed address saved") { a.api.post("fixed_add", JSONObject().put("mac", d.mac).put("ip", d.ip).put("name", d.label)) }
+            }
         }
+        if (!devices) return@buildList
         add("Network", "Wake up", "Turns on a computer that is asleep (Wake-on-LAN)") { a.act("Wake signal sent") { a.api.wake(d.mac) } }
 
         if (d.state == "approved" && d.presence != null) add("Device", "Home or away alerts", if (d.presence) "On" else "Off") { presence(d) }
         add("Device", "Rename", d.label) { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } }
+        if (d.canMove && SameDevice.choices(d, known).isNotEmpty())
+            add("Device", "It had another MAC before", "Take over the settings and data use of an old entry") { SameDevice.pick(a, d, known) }
+        if (MacFilter.isRandom(d.mac)) add("Device", "Private MAC address", "How to keep it the same") { SameDevice.tip(a) }
         add("Device", "Forget", "Takes it off the list; it's new again when it comes back") { a.closeSub(); a.act("Forgotten") { a.api.forget(d.mac) } }
     }
 
@@ -318,7 +336,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             if (on) "You no longer get a notification when it joins or leaves your network."
             else ("You get a notification when it joins your network, and about 10 minutes after it left. " +
                 "The people who use it should know about this.\n\n" +
-                (if (MacFilter.isRandom(d.mac)) "It uses a private MAC address. If the phone changes it, Doorman sees a new device and you have to turn this on again.\n\n" else "") +
+                (if (MacFilter.isRandom(d.mac)) "It uses a private MAC address. If the phone changes it, Doorman sees a new device: this stops until you say it's the same one.\n\n" else "") +
                 (if (Prefs(a).alertsOn) "" else "Background alerts are off on this phone: turn them on in Router → Alerts, or you only see it on Home.")).trim(),
             if (on) "Turn off" else "Turn on") {
             a.act(if (on) "Alerts off" else "Alerts on") { a.api.post("device_set", JSONObject().put("mac", d.mac).put("presence", !on)) }

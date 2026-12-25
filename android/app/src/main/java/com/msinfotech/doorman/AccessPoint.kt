@@ -26,7 +26,7 @@ object AccessPoint {
     private fun show(a: MainActivity, s: JSONObject) {
         val ap = s.optString("mode") == "ap"
         val lan = s.optJSONObject("lan") ?: JSONObject()
-        val canChange = a.role == "owner" || a.role == "admin"
+        val canChange = a.can("internet")
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         box.row(if (ap) "Access point mode" else "Router mode",
             if (ap) "Address ${lan.optString("ipaddr").ifEmpty { "from the main router" }}" +

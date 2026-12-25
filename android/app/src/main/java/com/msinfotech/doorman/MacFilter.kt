@@ -32,7 +32,7 @@ object MacFilter {
 
     private fun show(a: MainActivity, r: JSONObject) {
         dialog?.dismiss()
-        val canChange = a.role != "viewer"
+        val canChange = a.can("devices")
         val devs = r.optJSONArray("devices")?.objects().orEmpty()
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         box.note("Allowed devices get internet. Blocked ones get none, and no access to your other devices. " +
