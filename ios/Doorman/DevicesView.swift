@@ -4,6 +4,7 @@ struct DevicesView: View {
     @EnvironmentObject var app: AppState
     @State private var filter = "All"
     @State private var macFilter = false
+    @State private var protect = false
 
     struct Snap { let enforce: Bool; let wifiBlock: Bool; let devices: [Device]; let speed: J }
 
@@ -18,6 +19,8 @@ struct DevicesView: View {
             List {
                 Section {
                     Toggle(isOn: Binding(get: { d.enforce }, set: { on in
+                        // Devices that joined while it was off would lose their internet: ask about them first.
+                        if on && d.devices.contains(where: { $0.state == "pending" }) { protect = true; return }
                         app.act(on ? "Protection on" : "Protection off") { try await app.api.post("enforce", ["on": on]) }
                     })) {
                         Text("Protection").subtitle(d.enforce ? "New devices get no internet until you approve them" : "Off: every device gets internet")
@@ -26,6 +29,10 @@ struct DevicesView: View {
                         Label("MAC filter", systemImage: "list.bullet.rectangle")
                             .subtitle("Allowed \(d.devices.filter { $0.state == "approved" }.count) · blocked \(d.devices.filter { $0.state == "blocked" }.count) · add devices by MAC")
                     }
+                    NavigationLink { FamilyView() } label: {
+                        Label("Family", systemImage: "figure.2.and.child.holdinghands")
+                    }
+                    NavigationLink { DataView() } label: { Label("Data use", systemImage: "chart.bar") }
                     Picker("Show", selection: $filter) {
                         ForEach(["All", "Online", "Waiting", "Blocked"], id: \.self) { Text($0) }
                     }.pickerStyle(.segmented)
@@ -38,21 +45,36 @@ struct DevicesView: View {
                     default: return true
                     }
                 }.sorted { ($0.online ? 0 : 1, $0.label.lowercased()) < ($1.online ? 0 : 1, $1.label.lowercased()) }
-                group(d.enforce ? "Waiting for approval" : "New, not approved yet", shown.filter { $0.state == "pending" }, d.speed, d.enforce)
-                group("Paused", shown.filter { $0.state == "approved" && $0.pausedNow }, d.speed, d.enforce)
-                group("Approved", shown.filter { $0.state == "approved" && !$0.pausedNow }, d.speed, d.enforce)
-                group("Blocked", shown.filter { $0.state == "blocked" }, d.speed, d.enforce)
+                group(d.enforce ? "Waiting for approval" : "New, not approved yet", shown.filter { $0.state == "pending" }, d.speed)
+                group("Paused", shown.filter { $0.state == "approved" && $0.pausedNow }, d.speed)
+                group("Approved", shown.filter { $0.state == "approved" && !$0.pausedNow }, d.speed)
+                group("Blocked", shown.filter { $0.state == "blocked" }, d.speed)
             }
+            .confirmationDialog(newText(d.devices), isPresented: $protect, titleVisibility: .visible) {
+                Button("Approve all") { turnOn(approve: d.devices.filter { $0.state == "pending" }) }
+                Button("Hold them back") { turnOn(approve: []) }
+            } message: { Text("With protection on they lose their internet until you approve them.") }
             .sheet(isPresented: $macFilter) { NavigationStack { MacFilterView(devices: d.devices, wifiBlock: d.wifiBlock, enforce: d.enforce) } }
         }
         .navigationTitle("Devices")
     }
 
-    @ViewBuilder private func group(_ title: String, _ list: [Device], _ speed: J, _ enforce: Bool) -> some View {
+    private func newText(_ all: [Device]) -> String {
+        let n = all.filter { $0.state == "pending" }.count
+        return n == 1 ? "1 device isn't approved yet" : "\(n) devices aren't approved yet"
+    }
+    private func turnOn(approve list: [Device]) {
+        app.act("Protection on") {
+            for d in list { try await app.api.post("approve", ["mac": d.mac]) }
+            try await app.api.post("enforce", ["on": true])
+        }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ list: [Device], _ speed: J) -> some View {
         if !list.isEmpty {
             Section("\(title) · \(list.count)") {
                 ForEach(list) { dev in
-                    NavigationLink { DeviceDetail(dev: dev, enforce: enforce) } label: { DeviceRow(dev: dev, rate: speed[dev.mac]) }
+                    NavigationLink { DeviceDetail(mac: dev.mac) } label: { DeviceRow(dev: dev, rate: speed[dev.mac]) }
                         .swipeActions(edge: .trailing) {
                             if app.role != "viewer" {
                                 if dev.state != "blocked" {
@@ -87,54 +109,12 @@ struct DeviceRow: View {
         if rate["down"].double > 2000 || rate["up"].double > 2000 {
             parts.append("↓ \(formatBits(rate["down"].double)) ↑ \(formatBits(rate["up"].double))")
         } else if dev.online { parts.append("Online") }
-        else if dev.lastSeen > 0 { parts.append("Seen " + RelativeDateTimeFormatter().localizedString(for: Date(timeIntervalSince1970: Double(dev.lastSeen)), relativeTo: Date())) }
+        else if dev.lastSeen > 0 { parts.append(Clock.seen(dev.lastSeen)) }
         else { parts.append(dev.mac) }
+        if let s = dev.speed, s.on { parts.append("Max " + s.text) }
+        if !dev.profileName.isEmpty { parts.append(dev.profileName) }
+        if !dev.vpnName.isEmpty { parts.append("VPN: " + dev.vpnName) }
         return parts.joined(separator: " · ")
-    }
-}
-
-struct DeviceDetail: View {
-    @EnvironmentObject var app: AppState
-    @Environment(\.dismiss) var dismiss
-    let dev: Device
-    let enforce: Bool
-    @State private var name = ""
-    @State private var forget = false
-
-    var body: some View {
-        Form {
-            Section {
-                LabeledContent("MAC", value: dev.mac + (dev.privateMac ? " (private)" : ""))
-                if !dev.ip.isEmpty { LabeledContent("Address", value: dev.ip) }
-                if !dev.hostname.isEmpty { LabeledContent("Calls itself", value: dev.hostname) }
-                LabeledContent("Status", value: dev.state == "pending" ? (enforce ? "Waiting for approval" : "New, not approved yet") : dev.state.capitalized)
-            }
-            if app.role != "viewer" {
-                Section("Name") {
-                    TextField("Name", text: $name)
-                    Button("Save name") { app.act("Renamed") { try await app.api.post("rename", ["mac": dev.mac, "name": name]) } }
-                        .disabled(name == dev.name)
-                }
-                Section {
-                    if dev.state != "approved" { Button("Approve") { app.act("Approved") { try await app.api.post("approve", ["mac": dev.mac]) } } }
-                    if dev.state != "blocked" { Button("Block", role: .destructive) { app.act("Blocked") { try await app.api.post("block", ["mac": dev.mac]) } } }
-                    if dev.state == "approved" {
-                        Toggle("Pause internet", isOn: Binding(get: { dev.paused }, set: { on in
-                            app.act(on ? "Paused" : "Resumed") { try await app.api.post("device_set", ["mac": dev.mac, "paused": on]) }
-                        }))
-                    }
-                    Button("Wake up (Wake-on-LAN)") { app.act("Wake-up sent") { try await app.api.post("wake", ["mac": dev.mac]) } }
-                }
-                Section {
-                    Button("Forget this device", role: .destructive) { forget = true }
-                }
-            }
-        }
-        .navigationTitle(dev.label)
-        .onAppear { name = dev.name }
-        .confirmationDialog("Forget \(dev.label)?", isPresented: $forget, titleVisibility: .visible) {
-            Button("Forget", role: .destructive) { app.act("Forgotten") { try await app.api.post("forget", ["mac": dev.mac]) }; dismiss() }
-        } message: { Text("If it connects again it counts as a new device.") }
     }
 }
 

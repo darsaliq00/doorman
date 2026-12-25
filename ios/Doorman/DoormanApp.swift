@@ -23,7 +23,9 @@ struct Root: View {
 
     var body: some View {
         Group {
-            if app.routers.isEmpty {
+            if app.demo, let page = DemoPage.asked {
+                NavigationStack { DemoPage(name: page) }
+            } else if app.routers.isEmpty {
                 NavigationStack { AddRouterView(first: true) }
             } else {
                 TabView(selection: $tab) {

@@ -124,9 +124,11 @@ enum Tailnet {
         set { UserDefaults.standard.set(newValue, forKey: "ts_joined") }
     }
     private static let queue = DispatchQueue(label: "tailnet")
+    /// Requests don't wait for each other: a page asks for several things at once.
+    private static let requests = DispatchQueue(label: "tailnet.requests", attributes: .concurrent)
 
-    static func run<T>(_ f: @escaping () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { c in queue.async { c.resume(with: Result { try f() }) } }
+    static func run<T>(on other: DispatchQueue? = nil, _ f: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { c in (other ?? queue).async { c.resume(with: Result { try f() }) } }
     }
 
     static func ensureUp() async throws {
@@ -161,7 +163,7 @@ enum Tailnet {
         joined = false
     }
     static func request(_ method: String, _ url: String, _ token: String, _ body: String?) async throws -> String {
-        try await run {
+        try await run(on: requests) {
             var e: NSError?
             let s = body == nil ? TsbridgeRequest(method, url, token, &e) : TsbridgeRequestBody(method, url, token, body, &e)
             if let e { throw AppError(e.localizedDescription) }

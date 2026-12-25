@@ -28,7 +28,18 @@ struct Api {
             }
         } else {
             try await Tailnet.ensureUp()
-            text = try await Tailnet.request(method, url(action, query), r.token, bodyText)
+            do {
+                text = try await Tailnet.request(method, url(action, query), r.token, bodyText)
+            } catch {
+                // What the router refuses comes as 400 {"error": "why"}: keep only the why.
+                let m = error.localizedDescription
+                guard let b = m.firstIndex(of: "{") else { throw error }
+                let why = J(data: Data(m[b...].utf8))["error"].string
+                if why.isEmpty { throw error }
+                // A router older than the app: pages look for this answer, as over a direct connection.
+                if method == "GET" { return J(["error": why]) }
+                throw AppError(why)
+            }
         }
         let j = J(data: Data(text.utf8))
         if !j.exists { throw AppError("The router answered: " + String(text.prefix(160))) }
@@ -36,6 +47,15 @@ struct Api {
     }
 
     func get(_ action: String, _ query: String = "") async throws -> J { try await send("GET", action, query) }
+
+    /// A page that can't show anything without this answer.
+    func need(_ action: String, _ query: String = "", since version: String) async throws -> J {
+        let r = try await get(action, query)
+        let e = r["error"].string
+        if e == "unknown action" { throw AppError("Update Doorman on the router first: this needs version \(version) or newer.") }
+        if !e.isEmpty { throw AppError(e) }
+        return r
+    }
 
     @discardableResult
     func post(_ action: String, _ body: [String: Any] = [:]) async throws -> J {

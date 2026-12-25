@@ -60,6 +60,12 @@ jobs:
             sleep 6
             xcrun simctl io "$DEV" screenshot shots/tab$t.png
           done
+          for p in device limits family profile data speed blocks; do
+            xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
+            xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -page $p
+            sleep 4
+            xcrun simctl io "$DEV" screenshot shots/page-$p.png
+          done
           xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
           xcrun simctl launch "$DEV" com.msinfotech.doorman
           sleep 5
