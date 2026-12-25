@@ -103,7 +103,7 @@ object Search {
             Item("Background alerts", router, "notifications battery instant") { it.backgroundAlerts() },
             Item("Alerts", router, "notifications sound mute") { Manage.alerts(it) },
             Item("Home or away alerts", devices, "presence came home left arrived notification phone") { it.openTab(devices, R.id.chipAll) },
-            Item("Theme", router, "light dark mode night day pitch black amoled oled system colours colors look appearance style") { a -> a.openTab(router); a.openSub(LookPage(a)) },
+            Item("Theme", router, "light dark mode night day pitch black amoled oled system colours colors look appearance style snow winter christmas") { a -> a.openTab(router); a.openSub(LookPage(a)) },
             Item("Routers", router, "switch add another") { Routers.pick(it) },
             Item("Router status", router, "processor cpu memory ram storage disk temperature hot uptime load busy health", popular = true) { a ->
                 a.openTab(router); a.openSub(StatusPage(a))

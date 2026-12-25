@@ -18,6 +18,8 @@
     <color name="ink">#E8ECF4</color>
     <color name="ink_soft">#A3AEC0</color>
     <color name="line">#364152</color>
+    <color name="snow">#FFFFFF</color>
+    <color name="snow_lying">#E6EDF7</color>
     <color name="soft">#223758</color>
     <color name="on_soft">#CFE0FF</color>
     <color name="hero_from">#1F62C9</color>

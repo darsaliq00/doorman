@@ -124,6 +124,12 @@ class LookPage(a: MainActivity) : SubPage(a) {
             })
         }
         root.note("Green, orange and red for devices and warnings stay the same in every colour.")
+
+        root.sectionTitle("Winter")
+        root.card {
+            switchRow("Snow", "Falls over the app and gathers on the bar at the bottom", Snow.on(a)) { on -> Snow.set(a, on); a.redraw() }
+        }
+        root.note((if (Snow.on(a) && Prefs(a).snow == null) "Ends by itself after 6 January. " else "") + "No snow while the phone's battery saver is on.")
     }
 
     private fun choice(picture: View, name: String, on: Boolean, pick: () -> Unit) = LinearLayout(a).apply {

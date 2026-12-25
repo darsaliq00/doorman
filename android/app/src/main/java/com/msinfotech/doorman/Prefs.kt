@@ -185,6 +185,11 @@ class Prefs(context: Context) {
         get() = p.getString("look_style", null) ?: "blue"
         set(v) = p.edit().putString("look_style", v).apply()
 
+    /** Falling snow (Snow): on, off, or null for only in its season. */
+    var snow: Boolean?
+        get() = if (p.contains("snow")) p.getBoolean("snow", false) else null
+        set(v) = p.edit().apply { if (v == null) remove("snow") else putBoolean("snow", v) }.apply()
+
     /** Save this router's settings on the phone every week (AutoBackup). */
     fun autoBackup(routerId: String): Boolean = p.getBoolean("auto_backup_$routerId", false)
     fun setAutoBackup(routerId: String, on: Boolean) = p.edit().putBoolean("auto_backup_$routerId", on).apply()

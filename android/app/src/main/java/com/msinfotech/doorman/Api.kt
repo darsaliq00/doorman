@@ -271,6 +271,10 @@ fun formatBytes(b: Long): String = when {
     else -> "$b B"
 }
 
+/** "just now", "5 minutes ago", for a time in seconds. The router's clock may be a little ahead of the phone's. */
+fun ago(time: Long): String =
+    if (System.currentTimeMillis() / 1000 - time in -60..59) "just now" else android.text.format.DateUtils.getRelativeTimeSpanString(time * 1000).toString()
+
 fun formatDuration(seconds: Long): String {
     val d = seconds / 86400; val h = seconds % 86400 / 3600; val m = seconds % 3600 / 60
     return when {
