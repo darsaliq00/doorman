@@ -163,7 +163,7 @@ function del(id) {
 // that isn't here is the owner's, so a new one is never open by accident.
 const NEEDS = {};
 function need(p, actions) { for (let a in split(actions, ' ')) NEEDS[a] = p; }
-need('devices', 'approve block forget rename mac_add mac_bulk wifi_block enforce wake');
+need('devices', 'approve block forget rename device_move mac_add mac_bulk wifi_block enforce wake');
 need('limits', 'family_add family_set family_del bonus ask_set ask_answer offload_off');
 need('guest', 'guest_setup guest_enable guest_rotate portal_set portal_kick');
 need('tests', 'ping traceroute speedtest bloat_test ports_scan');

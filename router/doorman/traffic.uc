@@ -101,8 +101,10 @@ function apps(mac) {
 	let im = at('mac'), il = at('layer7'), ir = at('rx_bytes'), it = at('tx_bytes'), ic = at('conns');
 	let by = {};
 	mac = mac ? lc(mac) : null;
+	let moved = require('doorman.devices').moved();
 	for (let row in j.data ?? []) {
 		let m = lc(row[im] ?? '');
+		m = moved[m] ?? m;
 		if (mac && m != mac) continue;
 		let name = row[il] || 'Other';
 		let a = by[name] ??= { name, down: 0, up: 0, conns: 0, devices: {} };

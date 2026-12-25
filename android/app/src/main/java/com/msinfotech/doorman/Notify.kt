@@ -94,8 +94,8 @@ object Notify {
         NotificationManagerCompat.from(context).notify(id, n)
     }
 
-    /** "New device wants to join" with Approve / Block buttons. */
-    fun newDevice(context: Context, routerId: String, prefix: String, d: Device, buttons: Boolean) {
+    /** "New device wants to join" with Approve / Block buttons. [old]: what it probably was before it changed its MAC. */
+    fun newDevice(context: Context, routerId: String, prefix: String, d: Device, buttons: Boolean, old: Device? = null) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
@@ -107,7 +107,8 @@ object Notify {
             .setContentTitle("${prefix}New device: ${d.label}")
             .setContentText("Wants to join your network · $detail")
             .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "${d.label} wants to join your network.\n$detail\nIt has no internet until you approve it."))
+                "${d.label} wants to join your network.\n$detail\nIt has no internet until you approve it." +
+                    (old?.let { "\nIt may be ${it.label} with a new MAC address: open Doorman to keep its settings." } ?: "")))
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

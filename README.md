@@ -55,6 +55,8 @@ The devices and numbers shown are examples.
 - **VPN per device**: send chosen devices' internet through a WireGuard VPN
   (from your provider's config), with a kill switch; the others keep the
   normal internet.
+- **A phone with a new MAC address**: Doorman recognises it by its name and, when
+  you confirm, moves its approval, limits and data use to the new address.
 - **Wake-on-LAN** for PCs, **fixed addresses**, the **device maker**
   (from the MAC address), rename, forget.
 
@@ -317,7 +319,7 @@ or the router undoes them.
 | Area | Actions |
 |---|---|
 | Status / events | `info`, `router_status` (`full=1` adds the busiest programs), `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
-| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_set` (`paused`, `schedule`, `name`, `speed`), `offload_off`, `enforce`, `wake` |
+| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`), `offload_off`, `enforce`, `wake` |
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `weekly`, `ports`, `ports_scan` |
@@ -332,7 +334,8 @@ or the router undoes them.
 - Devices behind a second router in NAT mode appear as that router only.
 - WiFi clients on the same access point can still reach each other inside
   the WiFi chip; internet and wired traffic are blocked.
-- A phone that changes its random MAC shows up as a new device.
+- A phone that changes its random MAC shows up as a new device. Doorman suggests
+  which one it was and moves its settings with one tap, but only when you say so.
 - Ethernet port lights: switched as normal LEDs where the kernel exposes
   them; on MediaTek MT7531 switches via `mdio-tools` (experimental).
 - The upload speed test needs `curl` on the router.

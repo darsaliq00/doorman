@@ -25,6 +25,7 @@ const UNDOABLE = {
 	approve: DOORMAN, block: DOORMAN, forget: DOORMAN, rename: DOORMAN,
 	mac_add: DOORMAN, mac_bulk: DOORMAN, wifi_block: DOORMAN,
 	device_set: DOORMAN, enforce: DOORMAN,
+	device_move: [['doorman', 'dhcp'], ['/usr/bin/doorman apply', '/etc/init.d/dnsmasq reload']],
 	family_add: DOORMAN, family_set: DOORMAN, family_del: DOORMAN, bonus: DOORMAN, ask_answer: DOORMAN,
 	wifi_set: WIFI, radio_set: WIFI,
 	guest_setup: GUEST, guest_enable: GUEST,
@@ -100,6 +101,7 @@ function describe(a, b, q, res) {
 	case 'approve':     return 'approved ' + device_name(mac);
 	case 'block':       return 'blocked ' + device_name(mac);
 	case 'forget':      return 'forgot ' + device_name(mac);
+	case 'device_move': return sprintf('moved the settings of %s to its new MAC %s', device_name(b.to), lc(b.to ?? ''));
 	case 'mac_add':     return sprintf('%s %s by MAC', b.state == 'blocked' ? 'blocked' : 'allowed', b.name || b.mac || '');
 	case 'mac_bulk':    return sprintf('%s a list of MAC addresses', b.state == 'blocked' ? 'blocked' : 'allowed');
 	case 'wifi_block':  return b.on ? 'turned on: blocked devices can\'t join the WiFi' : 'turned off blocking devices from the WiFi';

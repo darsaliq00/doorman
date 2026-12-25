@@ -89,7 +89,7 @@ class GuardService : Service() {
         val waiting = snap.waiting
         val done = prefs.notified(routerId)
         val allowed = waiting.any { it.mac !in done } && can(api, "devices")
-        waiting.filter { it.mac !in done }.forEach { Notify.newDevice(this, routerId, prefix(routerId), it, allowed) }
+        waiting.filter { it.mac !in done }.forEach { Notify.newDevice(this, routerId, prefix(routerId), it, allowed, snap.devices.firstOrNull { o -> o.mac == it.sameAs }) }
         // With protection off, devices that join count as told about: turning it on doesn't bring an alert for each.
         prefs.setNotified(routerId, pending)
         prefs.ignored(routerId).let { if (!pending.containsAll(it)) prefs.setIgnored(routerId, it intersect pending) }

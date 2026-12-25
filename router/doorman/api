@@ -95,6 +95,7 @@ let routes = {
 	approve:         ['POST', () => dev().set_state(q.mac ?? body.mac, 'approved')],
 	block:           ['POST', () => dev().set_state(q.mac ?? body.mac, 'blocked')],
 	forget:          ['POST', () => dev().forget(q.mac ?? body.mac)],
+	device_move:     ['POST', () => dev().move(body.from, body.to)],
 	mac_add:         ['POST', () => dev().add(body.mac, body.name, body.state)],
 	mac_bulk:        ['POST', () => dev().add_bulk(body.text, body.state)],
 	wifi_block:      ['POST', () => dev().set_wifi_block(!!body.on)],

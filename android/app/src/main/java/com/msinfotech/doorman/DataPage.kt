@@ -76,6 +76,10 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
         }
         note(listOfNotNull(d.mac, vendor, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.speed?.takeIf { it.on }?.let { "Speed limit ${SpeedLimit.text(it)}" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
         devices.actions(d).filter { it.group.isEmpty() }.map { it.title to it.run }.let { if (it.isNotEmpty()) buttons(*it.toTypedArray()) }
+        devices.before(d)?.let { old ->
+            note("This may be ${old.label} with a new MAC address. Phones change theirs now and then.")
+            buttons("Is it ${old.label}?" to { SameDevice.ask(a, d, old) }, outlined = true)
+        }
         if (d.bonusUntil > 0) note("Extra time until ${OutagesPage.hm(d.bonusUntil)}, then the pause returns.")
         if (a.can("limits") && d.blocks != null) {
             if (d.bonusUntil > 0) buttons("End extra time" to { Family.bonus(a, mac = d.mac, minutes = 0) }, outlined = true)

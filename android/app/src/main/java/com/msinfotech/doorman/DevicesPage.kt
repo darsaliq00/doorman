@@ -45,7 +45,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     /** What the list shows apart from speeds: when it changes, the list is drawn again. */
     private fun shape(s: Snapshot?) = s?.devices.orEmpty().map {
-        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil)
+        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil, it.sameAs)
     }.toString() + s?.enforce
 
     override suspend fun tick(): Boolean {
@@ -277,7 +277,16 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<View>(R.id.actions).visibility = if (waits && a.can("devices")) View.VISIBLE else View.GONE
         v.findViewById<MaterialButton>(R.id.approve).setOnClickListener { a.act("Approved") { a.api.approve(d.mac) } }
         v.findViewById<MaterialButton>(R.id.block).setOnClickListener { a.act("Blocked") { a.api.block(d.mac) } }
+        val old = before(d)
+        v.findViewById<MaterialButton>(R.id.same).apply {
+            visibility = if (old != null) View.VISIBLE else View.GONE
+            text = old?.let { "Is it ${it.label} with a new MAC?" }
+            setOnClickListener { old?.let { o -> SameDevice.ask(a, d, o) } }
+        }
     }
+
+    /** What a new device probably was before it changed its MAC, for who may move it. */
+    fun before(d: Device) = if (a.can("devices")) d.sameAs?.let { find(it) } else null
 
     /** Something to do with a device: [group] is its heading on the device's page, none for the buttons at the top. */
     class Action(val group: String, val title: String, val now: String?, val run: () -> Unit)
@@ -315,6 +324,9 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
         if (d.state == "approved" && d.presence != null) add("Device", "Home or away alerts", if (d.presence) "On" else "Off") { presence(d) }
         add("Device", "Rename", d.label) { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } }
+        if (d.canMove && SameDevice.choices(d, known).isNotEmpty())
+            add("Device", "It had another MAC before", "Take over the settings and data use of an old entry") { SameDevice.pick(a, d, known) }
+        if (MacFilter.isRandom(d.mac)) add("Device", "Private MAC address", "How to keep it the same") { SameDevice.tip(a) }
         add("Device", "Forget", "Takes it off the list; it's new again when it comes back") { a.closeSub(); a.act("Forgotten") { a.api.forget(d.mac) } }
     }
 
@@ -324,7 +336,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             if (on) "You no longer get a notification when it joins or leaves your network."
             else ("You get a notification when it joins your network, and about 10 minutes after it left. " +
                 "The people who use it should know about this.\n\n" +
-                (if (MacFilter.isRandom(d.mac)) "It uses a private MAC address. If the phone changes it, Doorman sees a new device and you have to turn this on again.\n\n" else "") +
+                (if (MacFilter.isRandom(d.mac)) "It uses a private MAC address. If the phone changes it, Doorman sees a new device: this stops until you say it's the same one.\n\n" else "") +
                 (if (Prefs(a).alertsOn) "" else "Background alerts are off on this phone: turn them on in Router → Alerts, or you only see it on Home.")).trim(),
             if (on) "Turn off" else "Turn on") {
             a.act(if (on) "Alerts off" else "Alerts on") { a.api.post("device_set", JSONObject().put("mac", d.mac).put("presence", !on)) }

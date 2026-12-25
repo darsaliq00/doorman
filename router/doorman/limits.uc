@@ -29,28 +29,33 @@ function day_state(u) {
 	// A new day: let devices paused by yesterday's limit back on.
 	let monthly = core.read_json(FLAGS, {});
 	for (let mac, f in st?.flags ?? {})
-		if (f.paused && !monthly[mac]?.paused_by_limit) { dev.set_fields(mac, { paused: false }); core.event('data_day_reset', { mac }); }
+		if (f.paused && !monthly[mac]?.paused_by_limit && dev.set_fields(mac, { paused: false }).ok) core.event('data_day_reset', { mac });
 	let base = {};
-	for (let mac, b in u.bytes ?? {}) base[mac] = total(b);
+	for (let mac, b in u.counted ?? {}) base[mac] = total(b);
 	st = { day: today_key(), base, flags: {} };
 	core.ensure_dir('/etc/doorman');
 	core.write_json(DAY, st);
 	return st;
 }
 
-// Bytes a device used today (devices not counted at the start of the day
-// had used nothing yet; a counter that went down means a new month).
-function used_today(st, mac, b) {
-	let now = total(b), base = st.base?.[mac] ?? 0;
-	return now >= base ? now - base : now;
+// Bytes each device used today (devices not counted at the start of the day
+// had used nothing yet; a counter that went down means a new month). A device
+// that changed its MAC has a counter for each of them.
+function used_today(st, u) {
+	let out = {};
+	for (let mac, b in u.counted ?? {}) {
+		let now = total(b), base = st.base?.[mac] ?? 0, d = u.moved[mac] ?? mac;
+		out[d] = (out[d] ?? 0) + (now >= base ? now - base : now);
+	}
+	return out;
 }
 
 function check_days(dev, u, list) {
-	let st = day_state(u);
+	let st = day_state(u), today = used_today(st, u);
 	let changed = false;
 	for (let d in list) {
 		if (!d.day_limit) continue;
-		let used = used_today(st, d.mac, u.bytes[d.mac]);
+		let used = today[d.mac] ?? 0;
 		let cap = d.day_limit.mb * 1048576;
 		let f = st.flags[d.mac] ?? {};
 		if (f.cap != null && f.cap != cap) {
@@ -80,7 +85,7 @@ function check() {
 	// The day's starting points are needed for "data today" even without limits.
 	let new_day = core.read_json(DAY, null)?.day != today_key();
 	if (!length(limited) && !length(daily) && !new_day) return;
-	let u = dev.usage();
+	let u = dev.usage(true);
 	if (!u.available) return;
 	check_days(dev, u, daily);
 	if (!length(limited)) return;
@@ -143,11 +148,25 @@ function list() {
 
 // Data used today, per device and in total (for Home and the device menu).
 function today() {
-	let u = require('doorman.devices').usage();
+	let u = require('doorman.devices').usage(true);
 	if (!u.available) return { available: false };
-	let st = day_state(u), per = {}, sum = 0;
-	for (let mac, b in u.bytes ?? {}) { let n = used_today(st, mac, b); per[mac] = n; sum += n; }
+	let st = day_state(u), per = used_today(st, u), sum = 0;
+	for (let mac, n in per) sum += n;
 	return { available: true, day: st.day, total: sum, devices: per };
 }
 
-return { check, list, today };
+// A device has a new MAC: which alerts it had, and whether a limit paused it,
+// go along. The old MAC's stay, in case the move is undone.
+function move(from, to) {
+	let hand = (all) => {
+		if (!all) return false;
+		if (all[from] == null) delete all[to]; else all[to] = all[from];
+		return true;
+	};
+	let flags = core.read_json(FLAGS, null), used = core.read_json(USED, null), day = core.read_json(DAY, null);
+	if (hand(flags)) core.write_json(FLAGS, flags);
+	if (hand(used)) core.write_json(USED, used);
+	if (hand(day?.flags)) core.write_json(DAY, day);
+}
+
+return { check, list, today, move };

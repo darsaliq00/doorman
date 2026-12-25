@@ -57,6 +57,10 @@ data class Device(
     val canLimitSpeed: Boolean = false,
     /** Tell when it comes home or leaves; null when the router's Doorman is older than 4.3.0. */
     val presence: Boolean? = null,
+    /** The device a new one probably was before it changed its MAC. */
+    val sameAs: String? = null,
+    /** The router can move a device to its new MAC (4.4.0 or newer). */
+    val canMove: Boolean = false,
 ) {
     val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
 }
@@ -219,6 +223,8 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 speed = SpeedCap.of(d.optJSONObject("speed")),
                 canLimitSpeed = d.has("speed"),
                 presence = if (d.has("presence")) d.optBoolean("presence") else null,
+                sameAs = if (d.isNull("same_as")) null else d.optString("same_as"),
+                canMove = d.has("same_as"),
             )
         }
         return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices, o.optBoolean("offloading"))
