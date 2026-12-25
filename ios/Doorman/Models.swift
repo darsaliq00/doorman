@@ -16,6 +16,8 @@ enum Clock {
     static func time(_ t: Int) -> String {
         Date(timeIntervalSince1970: Double(t)).formatted(date: .omitted, time: .shortened)
     }
+    /// "21:30" the way this phone writes times: "9:30 PM" with a 12-hour clock.
+    static func show(_ hm: String) -> String { date(hm).formatted(date: .omitted, time: .shortened) }
     static func seen(_ t: Int) -> String {
         let then = Date(timeIntervalSince1970: Double(t))
         // The router's clock and the phone's can differ by a few seconds.
@@ -41,9 +43,13 @@ struct Schedule: Equatable {
     var json: [String: Any] { ["from": from, "to": to, "days": days] }
     var daysText: String {
         if days.count == 7 { return "every day" }
-        return days.compactMap { $0.wholeNumberValue }.filter { (1...7).contains($0) }.map { Schedule.names[$0 - 1] }.joined(separator: ", ")
+        let on = days.compactMap { $0.wholeNumberValue }.filter { (1...7).contains($0) }.sorted()
+        // Three or more in a row: "Mon to Fri".
+        if on.count > 2, on[on.count - 1] - on[0] == on.count - 1 { return Schedule.names[on[0] - 1] + " to " + Schedule.names[on[on.count - 1] - 1] }
+        return on.map { Schedule.names[$0 - 1] }.joined(separator: ", ")
     }
-    var text: String { "\(from) to \(to), \(daysText)" }
+    var times: String { Clock.show(from) + " to " + Clock.show(to) }
+    var text: String { times + ", " + daysText }
 }
 
 /// JSON null for a setting that is removed.
@@ -97,7 +103,7 @@ struct SpeedCap: Equatable {
     }
     var text: String {
         var s = numbers
-        if let t = schedule { s += ", \(t.from) to \(t.to)" + (t.days.count == 7 ? "" : " " + t.daysText) }
+        if let t = schedule { s += ", " + t.times + (t.days.count == 7 ? "" : " " + t.daysText) }
         if !on { s += " (off)" } else if until > 0 { s += " until " + Clock.time(until) }
         return s
     }

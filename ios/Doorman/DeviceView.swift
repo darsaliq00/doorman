@@ -152,7 +152,7 @@ struct DeviceDetail: View {
             }
         }
         Section("Network") {
-            if d.state == "approved" { row("Internet through", d.vpnName.isEmpty ? "The normal connection" : "VPN: " + d.vpnName, .vpn) }
+            if d.state == "approved" { row("Internet through", d.vpnName.isEmpty ? "Normal connection" : "VPN: " + d.vpnName, .vpn) }
             if !d.ip.isEmpty {
                 Button("Always give it \(d.ip)") {
                     app.act("Fixed address saved") { try await app.api.post("fixed_add", ["mac": d.mac, "ip": d.ip, "name": d.label]) }
@@ -224,7 +224,7 @@ struct DeviceDetail: View {
                     ChoiceForm.Choice(id: $0["id"].string, title: "VPN: " + $0["name"].string,
                                       detail: !$0["on"].bool ? "Off" : $0["connected"].bool ? "Connected" : "On, not connected right now")
                 }
-                return [ChoiceForm.Choice(id: "", title: "The normal connection")] + list
+                return [ChoiceForm.Choice(id: "", title: "Normal connection")] + list
             }, pick: { c in
                 set(c.id.isEmpty ? "\(d.label) uses the normal internet" : "\(d.label) uses the VPN", "vpn", c.id.isEmpty ? NSNull() : c.id as Any)
             })

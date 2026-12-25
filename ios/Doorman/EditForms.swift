@@ -125,10 +125,12 @@ struct SpeedLimitForm: View {
             if now != nil { Section { Toggle("Limit on", isOn: $on) } }
             Section(header: Text("Speed"), footer: Text("Internet only: copying files between devices at home stays fast. Leave a field empty for no limit that way."
                 + (shared ? " All devices of \(who) share it." : ""))) {
-                HStack {
+                HStack(spacing: 8) {
                     ForEach([1, 2, 5, 10], id: \.self) { n in
-                        Button("\(n) Mbps") { down = String(n); up = String(n) }
-                            .buttonStyle(.bordered).font(.footnote).frame(maxWidth: .infinity)
+                        Button { down = String(n); up = String(n) } label: {
+                            Text("\(n) Mbps").font(.footnote).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
                     }
                 }
                 field("Download in Mbps", $down)
@@ -256,7 +258,7 @@ struct BlocksForm: View {
                 .foregroundColor(wrong ? .red : .secondary)) {
                 ForEach(sites, id: \.self) { Text($0) }.onDelete { sites.remove(atOffsets: $0) }
                 HStack {
-                    TextField("reddit.com", text: $text).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("example.com", text: $text).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onSubmit { _ = add() }
                     Button("Add") { _ = add() }.disabled(text.isEmpty)
                 }

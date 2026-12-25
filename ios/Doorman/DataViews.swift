@@ -140,7 +140,7 @@ struct HoursSection: View {
                         HStack(spacing: 0) {
                             Text("").frame(width: 34)
                             ForEach([0, 6, 12, 18], id: \.self) { h in
-                                Text("\(h):00").frame(maxWidth: .infinity, alignment: .leading)
+                                Text(Clock.date("\(h):00").formatted(.dateTime.hour())).frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }.font(.caption2).foregroundStyle(.secondary)
                     }

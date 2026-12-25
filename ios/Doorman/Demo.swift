@@ -50,8 +50,6 @@ enum Demo {
                                    ["id": "default_radio1", "ssid": "Home-5G", "radio": "radio1", "enabled": true, "clients": c, "encryption": "sae-mixed"]],
                       "guest": ["exists": true, "enabled": false, "networks": [["id": "guest_radio0", "ssid": "Home-Guest", "clients": []]]]] as [String: Any])
         case "history":
-            // The page for a picture of the settings leaves the graph out.
-            if DemoPage.asked == "limits" { return J(["available": false]) }
             func point(_ t: Int, _ i: Int, _ size: Double) -> [String: Any] {
                 let v = size * (0.25 + abs(sin(Double(i) * 0.7)) + (i % 5 == 0 ? 0.6 : 0))
                 return ["t": t, "down": v, "up": v * 0.12]
@@ -109,7 +107,8 @@ struct DemoPage: View {
 
     var body: some View {
         switch name {
-        case "device", "limits": DeviceDetail(mac: Demo.kid)
+        case "device": DeviceDetail(mac: Demo.kid)
+        case "usage": DemoUsage()
         case "family": FamilyView()
         case "profile": ProfileView(id: "p_1")
         case "data": DataView()
@@ -117,6 +116,18 @@ struct DemoPage: View {
         case "blocks": BlocksForm(who: "Sara", now: Blocks(apps: ["tiktok", "games"], sites: ["reddit.com"]),
                                   apps: Demo.answer("family", nil)["apps"]) { _ in }
         default: Text("No page called \(name)")
+        }
+    }
+}
+
+/// The lower half of a device's page, which a screenshot of the whole page doesn't reach.
+private struct DemoUsage: View {
+    @State private var daily = true
+    var body: some View {
+        List {
+            UsageSection(history: Demo.answer("history", nil), daily: $daily)
+            HoursSection(days: Demo.answer("online", nil)["days"].array)
+            SitesSection(sites: Demo.answer("history", nil)["sites"])
         }
     }
 }
