@@ -135,10 +135,10 @@ struct AddRouterView: View {
                     Text("Manage your OpenWrt router from your phone: approve new devices, WiFi, guest WiFi and more.").foregroundStyle(.secondary)
                 }.padding(.vertical, 8)
             }
-            Section(footer: Text("Installs Doorman on your OpenWrt router and connects the app. The phone must be on the router's WiFi.")) {
+            Section(footer: Text("The easiest way, also when Doorman is already on the router. It installs or updates Doorman and connects the app. Be on the router's WiFi.")) {
                 NavigationLink { InstallView() } label: { Label("Set up Doorman on a router (with its password)", systemImage: "wand.and.stars") }
             }
-            Section(header: Text("Doorman is already on the router"), footer: Text("On the router run: doorman pair, then scan its QR code.")) {
+            Section(header: Text("Doorman is already on the router"), footer: Text("Where the QR code comes from:\n• Doorman on another phone: Router, People, Invite someone.\n• The router's command line: run doorman pair. It shows the address and token too.\n\nKeep both private: they are a key to your router.")) {
                 Button { scanning = true } label: { Label("Scan the router's QR code", systemImage: "qrcode.viewfinder") }
                 Button { manual.toggle() } label: { Label("Type the address and token", systemImage: "keyboard") }
                 if manual {

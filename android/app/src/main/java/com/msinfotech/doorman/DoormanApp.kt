@@ -9,7 +9,8 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.WindowCompat
 
 /**
- * Knows whether any Doorman screen is open. With background alerts off,
+ * Knows whether any Doorman screen is open. With background alerts off, or
+ * paused for every router that is reached over the built-in Tailscale,
  * nothing should run while the app is closed: a minute after the last screen
  * goes away, the built-in Tailscale connection is shut down to save battery.
  * It starts again by itself the next time the app talks to a router.
@@ -19,7 +20,7 @@ class DoormanApp : Application() {
     private var started = 0
 
     private val idleStop = Runnable {
-        if (started == 0 && !Prefs(this).alertsOn) Tailnet.stop()
+        if (started == 0 && Prefs(this).watched.all { it.direct }) Tailnet.stop()
     }
 
     override fun onCreate() {

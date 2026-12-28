@@ -9,9 +9,11 @@ import org.json.JSONObject
 /**
  * One router the app manages. [direct]: reach it over the phone's own network
  * (the Tailscale app, another VPN, or home WiFi) instead of the app's built-in
- * Tailscale.
+ * Tailscale. [paused]: only looked at while the app is open.
  */
-data class Router(val id: String, val name: String, val url: String, val token: String, val direct: Boolean = false)
+data class Router(
+    val id: String, val name: String, val url: String, val token: String, val direct: Boolean = false, val paused: Boolean = false,
+)
 
 /**
  * A typed router address, completed: "192.168.1.1" or "http://192.168.1.1/"
@@ -45,13 +47,13 @@ class Prefs(context: Context) {
             val arr = try { JSONArray(p.getString("routers", "[]")) } catch (e: Exception) { JSONArray() }
             return (0 until arr.length()).mapNotNull { i ->
                 arr.optJSONObject(i)?.let {
-                    Router(it.optString("id"), it.optString("name"), it.optString("url"), it.optString("token"), it.optBoolean("direct"))
+                    Router(it.optString("id"), it.optString("name"), it.optString("url"), it.optString("token"), it.optBoolean("direct"), it.optBoolean("paused"))
                 }
             }.filter { it.id.isNotEmpty() }
         }
         set(list) {
             val arr = JSONArray()
-            list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("url", it.url).put("token", it.token).put("direct", it.direct)) }
+            list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("url", it.url).put("token", it.token).put("direct", it.direct).put("paused", it.paused)) }
             p.edit().putString("routers", arr.toString()).apply()
         }
 
@@ -203,6 +205,9 @@ class Prefs(context: Context) {
     val configured: Boolean get() = current.let { r ->
         r != null && r.token.isNotEmpty() && (r.direct || joined || authKey.isNotEmpty())
     }
+
+    /** The routers watched in the background. */
+    val watched: List<Router> get() = if (alertsOn) routers.filter { !it.paused } else emptyList()
 
     /** Whether any router uses the built-in Tailscale (so it must be running). */
     val anyBuiltIn: Boolean get() = routers.any { !it.direct }

@@ -41,15 +41,15 @@ object WifiUplink {
             .setNegativeButton("Close", null).show()
     }
 
-    /** Find networks and join one; [joined] runs once the router is on it. */
-    fun scan(a: MainActivity, joined: () -> Unit = {}) {
+    /** Find networks and join one; [joined] runs once the router is on it. [use]: what the router does with it. */
+    fun scan(a: MainActivity, use: String = "The router uses it for internet.", joined: suspend () -> Unit = {}) {
         a.toast("Looking for WiFi networks…")
         a.act {
             val r = a.api.post("uplink_scan")
             val nets = r.optJSONArray("networks")?.objects().orEmpty()
             a.runOnUiThread {
                 if (nets.isEmpty()) {
-                    a.confirm("No WiFi networks found", "Move the router closer to the other network, or turn the hotspot on, and search again.", "Search again") { scan(a, joined) }
+                    a.confirm("No WiFi networks found", "Move the router closer to the other network, or turn the hotspot on, and search again.", "Search again") { scan(a, use, joined) }
                     return@runOnUiThread
                 }
                 val labels = nets.map { n ->
@@ -58,24 +58,24 @@ object WifiUplink {
                     "${n.optString("ssid")}\n$band · ${n.optInt("signal")} dBm · $lock"
                 }
                 MaterialAlertDialogBuilder(a).setTitle("Join which network?")
-                    .setTiles(labels.toTypedArray()) { _, i -> pick(a, nets[i], joined) }
-                    .setNeutralButton("Search again") { _, _ -> scan(a, joined) }
+                    .setTiles(labels.toTypedArray()) { _, i -> pick(a, nets[i], use, joined) }
+                    .setNeutralButton("Search again") { _, _ -> scan(a, use, joined) }
                     .setNegativeButton("Cancel", null).show()
             }
         }
     }
 
-    private fun pick(a: MainActivity, n: JSONObject, joined: () -> Unit) {
+    private fun pick(a: MainActivity, n: JSONObject, use: String, joined: suspend () -> Unit) {
         val enc = if (n.isNull("encryption")) "" else n.optString("encryption")
         if (enc.isEmpty()) { a.toast("That network uses a kind of security Doorman can't join (enterprise or WEP)"); return }
         val set = JSONObject().put("radio", n.optString("radio")).put("ssid", n.optString("ssid"))
             .put("bssid", n.optString("bssid")).put("channel", n.optInt("channel")).put("encryption", enc)
         fun go() = a.confirm("Join \"${n.optString("ssid")}\"?",
-            "The router uses it for internet. Your WiFi on the same radio moves to channel ${n.optInt("channel")}. " +
+            "$use Your WiFi on the same radio moves to channel ${n.optInt("channel")}. " +
                 "If the router stops answering, it undoes this after 90 seconds.", "Join") {
             a.act("Joined \"${n.optString("ssid")}\"") {
                 a.api.change("uplink_set", JSONObject().put("on", true).put("set", set))
-                a.runOnUiThread { joined() }
+                joined()
             }
         }
         if (enc == "none") go()

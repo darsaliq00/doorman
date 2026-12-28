@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,13 +33,18 @@ class GuardService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Notify.channels(this)
+        // One watcher per router; stop those of removed and paused ones.
+        val ids = Prefs(this).watched.map { it.id }.toSet()
+        loops.keys.filter { it !in ids }.forEach { loops.remove(it)?.cancel(); status.remove(it) }
         ServiceCompat.startForeground(
             this, Notify.SERVICE_ID, Notify.service(this, line().ifEmpty { "Connecting to your router…" }),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
-        // One watcher per router; start new ones, stop removed ones.
-        val ids = Prefs(this).routers.map { it.id }.toSet()
-        loops.keys.filter { it !in ids }.forEach { loops.remove(it)?.cancel(); status.remove(it) }
+        if (ids.isEmpty()) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         ids.filter { loops[it]?.isActive != true }.forEach { id -> loops[id] = scope.launch { watch(id) } }
         return START_STICKY
     }
@@ -67,6 +73,8 @@ class GuardService : Service() {
                 failures = 0
                 backoff = 5_000L
                 AutoBackup.ifDue(this, routerId)
+            } catch (e: CancellationException) {
+                throw e          // paused or removed: say nothing more about it
             } catch (e: Exception) {
                 // Phones drop the connection now and then (sleep, WiFi to mobile
                 // data, Tailscale reconnecting). Only say so when it lasts.
@@ -232,10 +240,10 @@ class GuardService : Service() {
 
         fun start(context: Context) {
             val p = Prefs(context)
-            if (p.configured && p.alertsOn)
-                ContextCompat.startForegroundService(context, Intent(context, GuardService::class.java))
+            if (p.watched.isEmpty()) stop(context)
+            else if (p.configured) ContextCompat.startForegroundService(context, Intent(context, GuardService::class.java))
         }
 
-        fun stop(context: Context) = context.stopService(Intent(context, GuardService::class.java))
+        fun stop(context: Context) { context.stopService(Intent(context, GuardService::class.java)) }
     }
 }

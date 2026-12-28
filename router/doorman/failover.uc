@@ -99,7 +99,8 @@ function drop_front() {
 }
 
 // f: { on, device, proto: dhcp|pppoe|static, username, password, ipaddr,
-//      netmask, gateway }. Without a device the backup that exists is used.
+//      netmask, gateway, wifi }. wifi: the WiFi uplink instead of a cable.
+// Without either, the backup that exists is used.
 function set(f) {
 	f ??= {};
 	if (require('doorman.mode').status().mode == 'ap') return { error: 'this router is an access point: the main router handles the internet' };
@@ -152,6 +153,9 @@ function set(f) {
 				c.set('network', IFACE, 'gateway', f.gateway);
 			}
 			c.set('firewall', z['.name'], 'network', [...as_list(z.network), IFACE]);
+		} else if (f.wifi) {
+			if (c.get('network', WIFI) != 'interface') return { error: 'join a WiFi network first' };
+			give_back();
 		} else if (!backup_iface(c)) return { error: 'pick what the second connection is plugged into, or set up internet over WiFi first' };
 		// Each connection needs its own place in line.
 		if (!c.get('network', 'wan', 'metric')) c.set('network', 'wan', 'metric', '' + MAIN_METRIC);

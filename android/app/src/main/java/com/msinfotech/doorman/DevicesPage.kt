@@ -337,7 +337,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             else ("You get a notification when it joins your network, and about 10 minutes after it left. " +
                 "The people who use it should know about this.\n\n" +
                 (if (MacFilter.isRandom(d.mac)) "It uses a private MAC address. If the phone changes it, Doorman sees a new device: this stops until you say it's the same one.\n\n" else "") +
-                (if (Prefs(a).alertsOn) "" else "Background alerts are off on this phone: turn them on in Router → Alerts, or you only see it on Home.")).trim(),
+                (if (Prefs(a).run { alertsOn && current?.paused != true }) "" else "Background alerts are off for this router: turn them on in Router → Alerts, or you only see it on Home.")).trim(),
             if (on) "Turn off" else "Turn on") {
             a.act(if (on) "Alerts off" else "Alerts on") { a.api.post("device_set", JSONObject().put("mac", d.mac).put("presence", !on)) }
         }

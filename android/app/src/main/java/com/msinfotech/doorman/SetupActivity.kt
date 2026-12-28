@@ -135,7 +135,7 @@ class SetupActivity : AppCompatActivity() {
             url.setText(u)   // show what the app really uses
             val previous = prefs.current
             val id = if (adding) prefs.newRouterId() else (previous?.id ?: prefs.newRouterId())
-            prefs.saveRouter(Router(id, n, u, t, d))
+            prefs.saveRouter(Router(id, n, u, t, d, paused = !adding && previous?.paused == true))
 
             save.isEnabled = false
             status.text = if (d) "Contacting the router…" else "Joining your tailnet and contacting the router…"

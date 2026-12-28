@@ -99,6 +99,7 @@ object Search {
             Item("Schedules", router, "weekly restart timer night automatic") { Schedules.open(it) },
             Item("Activity log", router, "history who changed undo") { Manage.activity(it) },
             Item("Background alerts", router, "notifications battery instant") { it.backgroundAlerts() },
+            Item("Pause a router", router, "stop watching background retry unreachable second on demand battery") { Routers.watching(it) },
             Item("Alerts", router, "notifications sound mute") { Manage.alerts(it) },
             Item("Home or away alerts", devices, "presence came home left arrived notification phone") { it.openTab(devices, R.id.chipAll) },
             Item("Theme", router, "light dark mode night day pitch black amoled oled system colours colors look appearance style snow winter christmas") { a -> a.openTab(router); a.openSub(LookPage(a)) },
