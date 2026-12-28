@@ -172,6 +172,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("map_speeds", true)
         set(v) = p.edit().putBoolean("map_speeds", v).apply()
 
+    /** Devices on the same port together on the network map. */
+    var mapPorts: Boolean
+        get() = p.getBoolean("map_ports", true)
+        set(v) = p.edit().putBoolean("map_ports", v).apply()
+
     /** How the app looks: an AppCompatDelegate night mode (follow the phone, light or dark). */
     var nightMode: Int
         get() = p.getInt("night_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)

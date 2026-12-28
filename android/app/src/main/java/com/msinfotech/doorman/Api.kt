@@ -63,6 +63,12 @@ data class Device(
     val canMove: Boolean = false,
     /** The timeline is on; null when the router's Doorman is older than 4.5.0. */
     val timeline: Boolean? = null,
+    /** What a person said it is (DeviceTypes), or null to work it out. */
+    val kind: String? = null,
+    /** What it told the router about itself, or null. */
+    val hints: JSONObject? = null,
+    /** The router can keep what kind of device it is (4.6.0 or newer). */
+    val canKind: Boolean = false,
 ) {
     val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
 }
@@ -227,6 +233,9 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 presence = if (d.has("presence")) d.optBoolean("presence") else null,
                 sameAs = if (d.isNull("same_as")) null else d.optString("same_as"),
                 canMove = d.has("same_as"),
+                kind = if (d.isNull("kind")) null else d.optString("kind"),
+                hints = d.optJSONObject("hints"),
+                canKind = d.has("kind"),
                 timeline = if (d.has("timeline")) d.optBoolean("timeline") else null,
             )
         }

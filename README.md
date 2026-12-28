@@ -71,6 +71,10 @@ The devices and numbers shown are examples.
   normal internet.
 - **A phone with a new MAC address**: Doorman recognises it by its name and, when
   you confirm, moves its approval, limits and data use to the new address.
+- **Kinds of device**: phones, TVs, cameras, printers and more get their own icon,
+  worked out at home from their name, maker and DHCP request. You can change it.
+- **Network map** with live traffic, mesh routers, **access points** on a cable and
+  switches, each with its port and link speed.
 - **Wake-on-LAN** for PCs, **fixed addresses**, the **device maker**
   (from the MAC address), rename, forget.
 
@@ -95,6 +99,10 @@ The devices and numbers shown are examples.
   dropping packets** and a one-tap **report to send them**.
 - **Outage log**: start, end, length and cause of each outage, to share with
   your ISP, and an alert after a **power cut** saying how long the router was off.
+- **Reconnect the internet** now or at a set time, without a restart. Doorman also
+  notices when your provider **resets the connection** every so many hours.
+- **Alerts sent by the router** to ntfy, Telegram, Discord or a webhook, also
+  while your phone sleeps. Off until you set it up.
 - **Weekly report** every Sunday: data, top devices, outages, new devices, ping.
 - **Diagnostics** from the router: ping, traceroute, speed test.
 - **Lag under load (bufferbloat) test**: pings while loading the line in
@@ -226,9 +234,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.5.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.5.0-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.5.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.6.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.6.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.6.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -334,10 +342,10 @@ or the router undoes them.
 | Area | Actions |
 |---|---|
 | Status / events | `info`, `router_status` (`full=1` adds the busiest programs), `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
-| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`), `offload_off`, `enforce`, `wake` |
+| Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`, `kind`), `offload_off`, `enforce`, `wake` |
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
-| Outages, reports | `outages`, `outages_set`, `outages_clear`, `weekly`, `ports`, `ports_scan` |
+| Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `weekly`, `ports`, `ports_scan` |
 | Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
