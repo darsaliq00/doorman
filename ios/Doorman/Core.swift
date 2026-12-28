@@ -64,6 +64,8 @@ final class AppState: ObservableObject {
     @Published var rights = Rights()
     /// Bumped to make pages load again (after a change, or pull to refresh).
     @Published var reload = 0
+    /// Doorman runs on a switch: no internet, WiFi or devices of its own to manage.
+    @Published var isSwitch = false
     @Published var toast: String?
 
     let demo = ProcessInfo.processInfo.arguments.contains("-demo")
@@ -107,7 +109,7 @@ final class AppState: ObservableObject {
         if currentId == id { currentId = routers.first?.id ?? "" }
         persist()
     }
-    func pick(_ id: String) { if id != currentId { rights = Rights() }; currentId = id; persist(); reload += 1 }
+    func pick(_ id: String) { if id != currentId { rights = Rights(); isSwitch = false }; currentId = id; persist(); reload += 1 }
     private func persist() {
         if demo { return }
         if let d = try? JSONEncoder().encode(routers) { Keychain.set("routers", d) }

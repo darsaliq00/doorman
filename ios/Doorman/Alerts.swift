@@ -37,6 +37,11 @@ final class Alerts: ObservableObject {
         ("data_limit", "Device reached its data limit"),
         ("data_day_80", "Device used 80% of its daily data"),
         ("data_day_limit", "Device reached its daily data limit"),
+        ("port_slow", "A cable or port got slow"),
+        ("port_errors", "Cable errors"),
+        ("port_drops", "A port keeps losing its link"),
+        ("port_loop", "Loop on the switch"),
+        ("dns_plain", "Encrypted DNS stopped / works again"),
         ("schedule", "Scheduled action ran"),
         ("selfcheck", "Problem found after an update"),
     ]
@@ -61,7 +66,7 @@ final class Alerts: ObservableObject {
 
     /// Kinds muted together with their "all clear" follow-up.
     static func key(_ kind: String) -> String {
-        ["wan_up": "wan_down", "failback": "failover", "isp_ok": "isp_loss", "temp_ok": "temp_high", "came_home": "presence", "left_home": "presence", "app_used": "time_used"][kind] ?? kind
+        ["wan_up": "wan_down", "failback": "failover", "isp_ok": "isp_loss", "temp_ok": "temp_high", "dns_encrypted": "dns_plain", "came_home": "presence", "left_home": "presence", "app_used": "time_used"][kind] ?? kind
     }
 
     /// What happened since the last look. The first look only remembers where the list ends.
@@ -106,6 +111,7 @@ final class Alerts: ObservableObject {
 
     // MARK: What the events say
 
+    private static func port(_ d: J) -> String { d["name"].text ?? NetMap.portName(d["port"].string) }
     private static func who(_ d: J) -> String { d["name"].text ?? d["hostname"].text ?? d["mac"].string }
     private static func used(_ d: J, _ when: String) -> String { "\(formatBytes(d["used"].double)) of \(formatBytes(d["cap"].double)) \(when)." }
 
@@ -149,6 +155,12 @@ final class Alerts: ObservableObject {
         case "data_limit": return (who(d) + " reached its data limit", used(d, "this month") + (d["paused"].bool ? " Its internet is paused until next month (or until you resume it)." : ""))
         case "data_day_80": return (who(d) + " used 80% of today's data", used(d, "today"))
         case "data_day_limit": return (who(d) + " reached its daily data limit", used(d, "today") + (d["paused"].bool ? " Its internet is paused until midnight (or until you resume it)." : ""))
+        case "port_slow": return ("\(port(d)) is only \(NetMap.speedName(d["speed"].int))", "It can do \(NetMap.speedName(d["could"].exists ? d["could"].int : 1000)). Often a bad cable or a loose plug.")
+        case "port_errors": return ("Cable errors on " + port(d), "\(d["errors"].int) damaged packets in the last hour. Try another cable.")
+        case "port_drops": return ("\(port(d)) keeps losing its link", "\(d["times"].int) times in \(d["minutes"].int) min. Often a loose plug or a bad cable.")
+        case "port_loop": return ("Loop on " + port(d), "A cable leads back to the switch. Unplug it, or the whole network gets slow.")
+        case "dns_plain": return ("Encrypted DNS doesn't answer", "The router asks \(d["provider"].string) without encryption until it is back.")
+        case "dns_encrypted": return ("Encrypted DNS works again", "Lookups through \(d["provider"].string) are encrypted again.")
         case "schedule": return ("Scheduled: " + d["title"].string, "Done by the router's schedule.")
         default: return nil
         }

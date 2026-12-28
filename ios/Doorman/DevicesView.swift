@@ -9,6 +9,12 @@ struct DevicesView: View {
     struct Snap { let enforce: Bool; let wifiBlock: Bool; let devices: [Device]; let speed: J }
 
     var body: some View {
+        if app.isSwitch {
+            NotOnSwitch(title: "Devices are on the main router", text: "A switch only passes their traffic on. Switch to your main router under Router, Routers and Tailscale: this switch is on its network map.").navigationTitle("Devices")
+        } else { devices }
+    }
+
+    private var devices: some View {
         Loader(load: { api in
             async let l = api.get("list")
             async let s = api.get("speed")

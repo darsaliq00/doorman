@@ -277,7 +277,7 @@ struct UplinkView: View {
                     : "One radio joins that network, and your WiFi on the same radio moves to its channel.")) {
                     if on {
                         DotRow(s["up"].bool ? .green : .orange, s["ssid"].string, s["up"].bool ? "Connected: address \(s["address"].string), via \(s["gateway"].string)"
-                            : "Not connected right now: wrong password, or the network is out of reach")
+                            : uplinkProblem(s))
                     } else {
                         Text("Use another WiFi network for this router's internet, for example where there's no cable to the main router, or a phone's hotspot. Your own WiFi, devices and settings stay as they are.")
                     }
@@ -295,6 +295,15 @@ struct UplinkView: View {
             }
         }
         .page("Internet over WiFi", ui)
+    }
+}
+
+/// Why the router isn't on the network, and what happens next.
+func uplinkProblem(_ s: J) -> String {
+    switch s["parked"].string {
+    case "same": return "Not used: that network has the same addresses as your home network, so the router can't tell them apart. Change the home network's address, then join again."
+    case "range": return "Not connected: the network is out of reach, or the password is wrong. The router tries again when it needs it; your own WiFi stays on meanwhile."
+    default: return "Not connected right now: wrong password, or the network is out of reach"
     }
 }
 
@@ -342,20 +351,31 @@ struct UplinkScanView: View {
     private func pick(_ n: J) {
         let enc = n["encryption"].string, name = n["ssid"].string
         if enc.isEmpty { ui.info("Can't join this one", "That network uses a kind of security Doorman can't join (enterprise or WEP)."); return }
-        var set: [String: Any] = ["radio": n["radio"].string, "ssid": name, "bssid": n["bssid"].string, "channel": n["channel"].int, "encryption": enc]
+        var set: [String: Any] = ["radio": n["radio"].string, "ssid": name, "bssid": n["bssid"].string, "channel": n["channel"].int, "encryption": enc, "backup": backup]
         func join() {
             let body: [String: Any] = ["on": true, "set": set]
-            ui.ask("Join \"\(name)\"?", (backup ? "It becomes the backup connection." : "The router uses it for internet.") + " Your WiFi on the same radio moves to channel \(n["channel"].int). If the router stops answering, it undoes this after 90 seconds.", "Join") {
+            ui.ask("Join \"\(name)\"?", (backup ? "It becomes the backup connection." : "The router uses it for internet.") + " Your WiFi on the same radio moves to channel \(n["channel"].int). WiFi can drop for up to a minute, also on this phone: keep the app open. If it can't reach the router again, the router undoes this after 90 seconds.", "Join") {
                 let api = app.api, backup = self.backup
                 app.act("Joined \"\(name)\"") {
-                    try await api.change("uplink_set", body)
-                    guard backup else { return }
-                    let use: [String: Any] = ["on": true, "wifi": true]
-                    try await api.change("failover_set", ["set": use])
-                    // Before 4.4.1 the router kept the cable.
-                    if try await api.get("failover")["backup"]["kind"].string != "wifi" {
-                        throw AppError("The router kept the cable. Update Doorman on the router first.")
+                    let r = try await api.change("uplink_set", body)
+                    if backup {
+                        // From 4.7.0 the router did it in the same step.
+                        if !r["backup"].bool {
+                            let use: [String: Any] = ["on": true, "wifi": true]
+                            try await api.change("failover_set", ["set": use])
+                        }
+                        // Before 4.4.1 the router kept the cable.
+                        if try await api.get("failover")["backup"]["kind"].string != "wifi" {
+                            throw AppError("The router kept the cable. Update Doorman on the router first.")
+                        }
                     }
+                    var s = J(nil)
+                    for _ in 0..<12 {
+                        if let now = try? await api.get("uplink") { s = now }
+                        if s["up"].bool || !s["parked"].string.isEmpty { break }
+                        try await Task.sleep(nanoseconds: 4_000_000_000)
+                    }
+                    if !s["up"].bool { throw AppError("\"\(name)\" is saved. " + uplinkProblem(s)) }
                 }
                 dismiss()
             }
@@ -404,7 +424,9 @@ struct FailoverView: View {
 
     private func line(_ title: String, _ o: J, _ used: Bool) -> some View {
         let good = o["up"].bool && o["ok"].bool
-        let text = !o.exists ? "Not set up" : !o["up"].bool ? "Not connected" : !o["ok"].bool ? "Connected, but no internet" : "Working · " + o["address"].string
+        let parked = o["parked"].string
+        let text = !o.exists ? "Not set up" : parked == "same" ? "Not used: same addresses as your home network"
+            : parked == "range" ? "Out of reach. The router looks for it when the main connection fails" : !o["up"].bool ? "Not connected" : !o["ok"].bool ? "Connected, but no internet" : "Working · " + o["address"].string
         return DotRow(good ? .green : .orange, title, text + (used ? " · in use" : ""))
     }
 

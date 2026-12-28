@@ -76,12 +76,22 @@ struct Api {
     func change(_ action: String, _ body: [String: Any]) async throws -> J {
         let r = try await post(action, body)
         guard r["confirm_within"].exists else { return r }
+        // For as long as the router waits: when WiFi restarts, a phone can take
+        // a minute to get back on it.
+        let window = TimeInterval(max(r["confirm_within"].int, 30)), start = Date()
         try await Task.sleep(nanoseconds: 4_000_000_000)
         var last: Error?
-        for _ in 0..<6 {
-            do { _ = try await get("info"); try await post("confirm"); return r } catch { last = error }
+        while Date().timeIntervalSince(start) < window {
+            do {
+                _ = try await get("info")
+                let done = try await post("confirm")
+                // Too late: the router has put the old settings back.
+                if done["nothing"].bool && Date().timeIntervalSince(start) > window { break }
+                return r
+            } catch { last = error }
             try await Task.sleep(nanoseconds: 4_000_000_000)
         }
+        if last == nil { throw AppError("The phone was away too long, so the router put the old settings back. Try again.") }
         throw AppError("The router stopped answering; it will undo the change by itself. (\(last?.localizedDescription ?? ""))")
     }
 }
