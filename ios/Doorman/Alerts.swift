@@ -18,6 +18,10 @@ final class Alerts: ObservableObject {
         ("isp_loss", "ISP dropping packets"),
         ("unexpected_reboot", "Power cuts and unexpected restarts"),
         ("time_request", "A child asks for more time"),
+        ("time_used", "A child's time is used up"),
+        ("new_app", "A child uses a new app"),
+        ("night_use", "A child is online late"),
+        ("vpn_likely", "A child may be going around the rules"),
         ("presence", "A device came home or left"),
         ("weekly_report", "Weekly report on Sundays"),
         ("guest_password", "New guest WiFi password"),
@@ -57,7 +61,7 @@ final class Alerts: ObservableObject {
 
     /// Kinds muted together with their "all clear" follow-up.
     static func key(_ kind: String) -> String {
-        ["wan_up": "wan_down", "failback": "failover", "isp_ok": "isp_loss", "temp_ok": "temp_high", "came_home": "presence", "left_home": "presence"][kind] ?? kind
+        ["wan_up": "wan_down", "failback": "failover", "isp_ok": "isp_loss", "temp_ok": "temp_high", "came_home": "presence", "left_home": "presence", "app_used": "time_used"][kind] ?? kind
     }
 
     /// What happened since the last look. The first look only remembers where the list ends.
@@ -125,6 +129,11 @@ final class Alerts: ObservableObject {
             if d["off"].int > 0 { return ("Router was off for about " + Clock.length(d["off"].int), Clock.span(d["from"].int, d["to"].int) + ". Probably a power cut, or someone pulled the plug.") }
             return ("Router restarted unexpectedly", "It started again without being told to: a short power cut, or it crashed.")
         case "time_request": return (who(d) + " asks for more time", "\(d["minutes"].int) more minutes of internet.")
+        case "time_used": return (d["profile"].string + "'s time is used up", ScreenTime.text(d["minutes"].int) + " of internet today. Paused until midnight, unless you give extra time.")
+        case "app_used": return (d["profile"].string + ": no more " + d["app"].string + " today", ScreenTime.text(d["minutes"].int) + " are used up. Blocked until midnight, unless you give extra time.")
+        case "new_app": return (d["profile"].string + " uses " + d["app"].string, "For the first time since the alerts are on, on " + who(d) + ".")
+        case "night_use": return (d["profile"].string + " is online late", who(d) + " is being used.")
+        case "vpn_likely": return (d["profile"].string + " may be going around the rules", who(d) + (d["why"].string == "dns" ? " uses private DNS" : " seems to use a VPN") + ", so limits and blocked sites may not work on it.")
         case "came_home": return (who(d) + " came home", "Joined the network at \(Clock.time(d["at"].int)).")
         case "left_home": return (who(d) + " left", "Last seen on the network at \(Clock.time(d["at"].int)).")
         case "weekly_report": return ("Your network this week", "Open Router, Weekly report to see it.")

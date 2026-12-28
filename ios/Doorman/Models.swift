@@ -175,6 +175,8 @@ extension Device {
     var bonusUntil: Int { j["bonus_until"].int }
     /// The router knows family profiles and blocked sites (4.1.0 or newer).
     var hasFamily: Bool { j.has("blocks") }
+    /// The timeline is on; nil when the router's Doorman is older than 4.5.0.
+    var timeline: Bool? { j.has("timeline") ? j["timeline"].bool : nil }
     var blocks: Blocks { Blocks(j["blocks"]) }
     /// Tell when it comes home or leaves; nil when the router is older than 4.3.0.
     var presence: Bool? { j.has("presence") ? j["presence"].bool : nil }
@@ -204,7 +206,10 @@ struct Profile: Identifiable {
     var stateText: String {
         if bonusUntil > 0 { return "Extra time until " + Clock.time(bonusUntil) }
         if paused { return "Paused" }
+        if j["over"]["time"].bool { return "Paused until midnight, today's time is used up" }
         return pausedNow ? "Paused by the schedule" : "Internet on"
     }
+    /// Apps that are blocked until midnight because their time is used up.
+    var usedApps: [String] { j["over"]["apps"].strings }
     var devicesText: String { macs.count == 1 ? "1 device" : "\(macs.count) devices" }
 }

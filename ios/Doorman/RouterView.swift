@@ -65,7 +65,7 @@ enum Places {
         Place("Router status", "Processor, memory, storage, temperature", "gauge", "cpu ram disk hot uptime load busy health") { StatusView() },
         Place("Game mode", "Gaming devices go first", "gamecontroller", "gaming priority ping lag") { GameView() },
         Place("Network map", "Your network as a picture", "point.3.filled.connected.trianglepath.dotted", "picture graph connected") { NetMapPage() },
-        Place("Family", "Profiles for the kids: bedtimes, limits, blocked apps", "figure.2.and.child.holdinghands", "parental control children kids bedtime profile block sites") { FamilyView() },
+        Place("Family", "Profiles for the kids: bedtimes, limits, blocked apps", "figure.2.and.child.holdinghands", "parental control children kids bedtime profile block sites screen time limit safe search adult timeline alerts") { FamilyView() },
         Place("Data use", "How much each device used", "chart.bar", "traffic month history gb usage") { DataView() },
         Place("Guest WiFi", "For visitors: internet only", "person.2.wave.2", "visitors friends timer isolate login page captive portal password qr") { GuestView() },
         Place("WiFi doctor", "Signal of every device", "stethoscope", "signal weak slow") { WifiDoctorView() },

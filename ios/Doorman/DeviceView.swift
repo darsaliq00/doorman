@@ -159,6 +159,13 @@ struct DeviceDetail: View {
                 if d.hasFamily { row("Blocked sites", d.blocks.text(s.family["apps"]), .blocks) }
             }
         }
+        if d.state == "approved", let on = d.timeline, app.can("sites") {
+            Section {
+                NavigationLink { UseTimeline(who: d.label, query: "mac=" + d.mac, target: ["mac": d.mac]) } label: {
+                    Text("Timeline").subtitle(on ? "Which site or app, when, and how much" : "Off")
+                }
+            }
+        }
         if app.can("internet", "devices") { networkSection(d) }
         if app.can("devices") { deviceSection(d, s) }
     }

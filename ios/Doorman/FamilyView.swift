@@ -129,6 +129,7 @@ struct ProfileView: View {
                 row("Blocked sites", p.blocks.text(s.family["apps"]), .blocks)
                 row("Name and devices", p.devicesText, .members)
             }.disabled(!app.can("limits"))
+            ScreenTimeSection(profile: p.j, apps: s.family["apps"])
             Section("Its devices") {
                 ForEach(p.macs, id: \.self) { mac in
                     NavigationLink { DeviceDetail(mac: mac) } label: { Text(s.name(mac)) }
@@ -164,6 +165,8 @@ struct ProfileView: View {
             if p.pausedNow {
                 Button("+30 min") { bonus(30) }.buttonStyle(.bordered)
                 Button("+1 hour") { bonus(60) }.buttonStyle(.bordered)
+            } else if p.bonusUntil == 0 && !p.usedApps.isEmpty {
+                Button("+30 min for all") { bonus(30) }.buttonStyle(.bordered)
             } else if p.bonusUntil > 0 {
                 Button("End extra time") { bonus(0) }.buttonStyle(.bordered)
             }
