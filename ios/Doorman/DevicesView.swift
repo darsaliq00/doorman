@@ -102,9 +102,13 @@ struct DeviceRow: View {
     var before: String?
     var body: some View {
         HStack(spacing: 12) {
-            Circle().fill(dev.online ? Color.green : Color.gray.opacity(0.4)).frame(width: 10, height: 10)
+            Image(systemName: DeviceTypes.of(dev).kind.icon).font(.title3).foregroundStyle(.secondary).frame(width: 30)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle().fill(dev.online ? Color.green : Color.gray).frame(width: 9, height: 9).offset(x: 2, y: 3)
+                }
+                .accessibilityLabel(DeviceTypes.of(dev).kind.title + (dev.online ? ", online" : ", offline"))
             VStack(alignment: .leading, spacing: 2) {
-                Text(dev.label)
+                Text(DeviceTypes.label(dev))
                 Text(detail).font(.footnote).foregroundStyle(.secondary)
                 if let before { Text("Maybe \(before) with a new MAC").font(.footnote).foregroundStyle(.orange) }
             }

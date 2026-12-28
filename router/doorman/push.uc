@@ -1,0 +1,321 @@
+// Doorman router alerts sent by the router itself: to an ntfy topic, a
+// Telegram chat, a Discord channel or any other address that takes a web
+// request (a webhook). Straight from the router to the service the owner
+// picked, with nothing of Doorman in between, so it also works while the
+// phone sleeps or the app isn't installed.
+//
+// The watch loop looks for new events (core.event), and sends in the
+// background: a slow service never holds anything up. What can't be sent
+// (no internet) waits in RAM and is tried again, so "the internet was down"
+// arrives once it is back.
+//
+// What children do online is never sent: that stays between the router and
+// the people who may see it in the app.
+'use strict';
+
+let fs = require('fs');
+let core = require('doorman.core');
+
+const STATE = core.RUN + '/push.json';
+const JOB = core.RUN + '/push.job', TEST = core.RUN + '/push.test', DONE = core.RUN + '/push.done';
+const COOLDOWN = 300;                      // the same alert at most every 5 minutes
+const PER_HOUR = 30;
+const QUEUE = 20, KEEP_FOR = 86400;        // waiting alerts, and for how long
+const RETRY = [30, 60, 300, 900];
+
+const SERVICES = {
+	ntfy:     { title: 'ntfy', needs: ['url'], optional: ['token'] },
+	telegram: { title: 'Telegram', needs: ['token', 'chat'], optional: [] },
+	discord:  { title: 'Discord', needs: ['url'], optional: [] },
+	webhook:  { title: 'Another service (webhook)', needs: ['url'], optional: ['token'] },
+};
+
+// What can be sent, and whether it is at first. The apps show this list as it is.
+const EVENTS = [
+	{ id: 'internet', title: 'Internet was down', kinds: ['wan_down', 'wan_up'], on: true },
+	{ id: 'new_device', title: 'New device', kinds: ['new_device'], on: true },
+	{ id: 'reboot', title: 'Power cuts and unexpected restarts', kinds: ['unexpected_reboot'], on: true },
+	{ id: 'temp', title: 'Router running hot', kinds: ['temp_high', 'temp_ok'], on: true },
+	{ id: 'login', title: 'SSH or LuCI login', kinds: ['login'], on: true },
+	{ id: 'flash', title: 'Router storage almost full', kinds: ['flash_low'], on: true },
+	{ id: 'selfcheck', title: 'Problem after an update', kinds: ['selfcheck', 'reverted'], on: true },
+	{ id: 'failover', title: 'Switched to backup internet', kinds: ['failover', 'failback'], on: true },
+	{ id: 'loss', title: 'ISP dropping packets', kinds: ['isp_loss', 'isp_ok'], on: false },
+	{ id: 'wan_ip', title: 'Internet address changed', kinds: ['wan_ip', 'ddns'], on: false },
+	{ id: 'firmware', title: 'Firmware update available', kinds: ['firmware_available'], on: false },
+	{ id: 'more_time', title: 'A child asks for more time', kinds: ['time_request'], on: false },
+	{ id: 'limits', title: 'Device reached its data limit', kinds: ['data_limit', 'data_day_limit'], on: false },
+	{ id: 'presence', title: 'A device came home or left', kinds: ['came_home', 'left_home'], on: false },
+	{ id: 'schedule', title: 'Scheduled action ran', kinds: ['schedule'], on: false },
+];
+
+function conf(c) {
+	let g = (o) => c.get('doorman', 'push', o) ?? '';
+	let ev = c.get('doorman', 'push', 'event');
+	return {
+		on: g('on') == '1', service: g('service'), url: g('secret_url'), token: g('token'), chat: g('secret_chat'),
+		events: g('chosen') == '1' ? (type(ev) == 'array' ? ev : ev ? [ev] : []) : map(filter(EVENTS, (e) => e.on), (e) => e.id),
+	};
+}
+
+// --- The words ---
+
+function length_text(s) {
+	return s < 60 ? s + ' s' : s < 3600 ? int((s + 30) / 60) + ' min'
+		: s < 86400 ? sprintf('%d h %d min', int(s / 3600), int(s % 3600 / 60)) : sprintf('%d d %d h', int(s / 86400), int(s % 86400 / 3600));
+}
+
+function size_text(b) {
+	return b >= 1073741824 ? sprintf('%.1f GB', b / 1073741824.0) : sprintf('%d MB', int((b ?? 0) / 1048576));
+}
+
+function who(d) { return d.name || d.hostname || d.mac || 'A device'; }
+
+// Title, text and whether it is urgent, or null for what isn't sent.
+function describe(kind, d) {
+	switch (kind) {
+	case 'new_device':
+		return core.settings().enforce
+			? ['New device is waiting', sprintf('%s (%s) has no internet until you approve it in the Doorman app.', who(d), d.mac ?? '')]
+			: ['New device', sprintf('%s (%s) joined the network.', who(d), d.mac ?? '')];
+	case 'unexpected_reboot':
+		return (d.off ?? 0) > 0 ? ['Router was off for about ' + length_text(d.off), 'Probably a power cut, or someone pulled the plug.', true]
+			: ['Router restarted unexpectedly', 'It started again without being told to: a short power cut, or it crashed.', true];
+	case 'temp_high': return ['Router is running hot', sprintf('%d °C for 5 minutes. Make sure it has air around it.', d.celsius ?? 0), true];
+	case 'temp_ok': return ['Router cooled down', sprintf('Its temperature is back to normal (%d °C).', d.celsius ?? 0)];
+	case 'login': return [sprintf('New %s login', d.via == 'luci' ? 'LuCI' : 'SSH'),
+		sprintf('%s logged in from %s. If that wasn\'t you, change the router password.', d.user ?? '', d.from ?? ''), true];
+	case 'flash_low': return ['Router storage almost full', sprintf('Only %d KB free. Remove packages you don\'t use.', d.free_kb ?? 0), true];
+	case 'selfcheck': return [length(d.failed ?? []) ? 'Problem after an update' : 'Router fixed a problem after the update',
+		join(' ', [...map(d.fixed ?? [], (x) => 'Fixed: ' + x + '.'), ...map(d.failed ?? [], (x) => 'Still wrong: ' + x + '.')])];
+	case 'reverted': return ['Settings change undone', 'The router undid a change because the app couldn\'t confirm it.'];
+	case 'failover': return ['Using the backup internet', 'The main connection has no internet, so the router switched over.', true];
+	case 'failback': return ['Back on the main internet', 'The main connection works again.'];
+	case 'isp_loss': return ['Your ISP is dropping packets', sprintf('%d of 60 pings lost in the last minute.', max(d.isp_lost ?? 0, d.net_lost ?? 0))];
+	case 'isp_ok': return ['Connection back to normal', 'No more packet loss to your ISP.'];
+	case 'wan_ip': return ['Internet address changed', sprintf('%s is now %s.', d.old ?? '', d.new ?? '')];
+	case 'ddns': return [sprintf('%s points to the new address', d.host ?? ''), sprintf('The internet address is now %s.', d.ip ?? '')];
+	case 'firmware_available': return ['Firmware update available', sprintf('OpenWrt %s is out (this router has %s).', d.latest ?? '', d.current ?? '')];
+	case 'data_limit': return [who(d) + ' reached its data limit', sprintf('%s of %s this month.%s', size_text(d.used), size_text(d.cap), d.paused ? ' Its internet is paused.' : '')];
+	case 'data_day_limit': return [who(d) + ' reached its daily data limit', sprintf('%s of %s today.%s', size_text(d.used), size_text(d.cap), d.paused ? ' Its internet is paused.' : '')];
+	case 'time_request': return [who(d) + ' asks for more time', sprintf('%d minutes more internet. Answer in the Doorman app.', d.minutes ?? 0)];
+	case 'came_home': return [who(d) + ' came home', 'It joined the network.'];
+	case 'left_home': return [who(d) + ' left', 'It is no longer on the network.'];
+	case 'schedule': return ['Scheduled: ' + (d.title ?? ''), 'Done by the router\'s schedule.'];
+	}
+	return null;
+}
+
+// --- Sending ---
+
+function clip(s, n) { return length(s) > n ? substr(s, 0, n) : s; }
+
+// The address, the JSON it gets and a login header. m: { title, text, urgent, kind, time }.
+function request(f, router, m) {
+	let title = sprintf('[%s] %s', router, m.title);
+	let text = m.text;
+	// Late, because there was no internet: say when it was.
+	if (core.now() - m.time > 600) { let t = localtime(m.time); text += sprintf(' (at %02d:%02d)', t.hour, t.min); }
+	switch (f.service) {
+	case 'ntfy': {
+		let p = match(f.url, /^(https?:\/\/.+)\/([A-Za-z0-9_-]{1,64})\/?$/);
+		return { url: p[1] + '/', auth: f.token,
+			body: { topic: p[2], title, message: text, priority: m.urgent ? 4 : 3, tags: [m.urgent ? 'warning' : 'house'] } };
+	}
+	case 'telegram':
+		return { url: 'https://api.telegram.org/bot' + f.token + '/sendMessage', body: { chat_id: f.chat, text: title + '\n' + text, disable_web_page_preview: true } };
+	case 'discord':
+		// A device can call itself "@everyone".
+		return { url: f.url, body: { content: clip('**' + replace(title, /[*_`~|]/g, ' ') + '**\n' + text, 1900), allowed_mentions: { parse: [] } } };
+	}
+	return { url: f.url, auth: f.token, body: { router, event: m.kind, title: m.title, text, urgent: !!m.urgent, time: m.time } };
+}
+
+// A shell command that sends it and prints "rc=… http=…". The address and the
+// login go in files only root can read, not on a command line; uclient-fetch
+// can only take them there.
+function command(r, base) {
+	let q = (s) => replace(replace('' + s, /\\/g, '\\\\'), /"/g, '\\"');
+	let body = base + '.body', opts = base + '.curl', out = base + '.out';
+	core.ensure_dir(core.RUN);
+	for (let x in [body, opts, out]) { fs.writefile(x, ''); fs.chmod(x, 0600); }
+	fs.writefile(body, sprintf('%J', r.body));
+	let clean = sprintf('rm -f %s %s', body, opts);
+	if (fs.stat('/usr/bin/curl')) {
+		fs.writefile(opts, sprintf('url = "%s"\n%sheader = "Content-Type: application/json"\ndata-binary = "@%s"\n',
+			q(r.url), length(r.auth ?? '') ? sprintf('header = "Authorization: Bearer %s"\n', q(r.auth)) : '', body));
+		return sprintf('h=$(curl -s --connect-timeout 8 -m 15 -A Doorman-Router/1.0 -K %s -o %s -w "%%{http_code}" 2>/dev/null); echo "rc=$? http=$h"; %s', opts, out, clean);
+	}
+	return sprintf('uclient-fetch -q -T 12 -U Doorman-Router/1.0 --header="Content-Type: application/json" %s --post-file=%s -O %s %s 2>/dev/null; echo "rc=$? http=0"; %s',
+		length(r.auth ?? '') ? '--header=' + core.shq('Authorization: Bearer ' + r.auth) : '', body, out, core.shq(r.url), clean);
+}
+
+// What came of it: null when it arrived, or why not. stop: trying again won't help.
+function outcome(f, line, base) {
+	let m = match(line ?? '', /rc=([0-9]+) http=([0-9]+)/);
+	let answer = core.parse_json(fs.readfile(base + '.out', 2000), {});
+	fs.unlink(base + '.out');
+	let name = f.service == 'webhook' ? 'The address' : SERVICES[f.service].title;
+	if (!m) return { error: name + ' did not answer' };
+	let rc = +m[1], http = +m[2];
+	if (rc == 0 && (http == 0 || (http >= 200 && http < 300))) return null;
+	let why = type(answer) == 'object' ? (answer.description ?? answer.error ?? answer.message) : null;
+	why = type(why) == 'string' ? ': ' + clip(replace(why, /[[:cntrl:]]+/g, ' '), 120) : '';
+	if (http == 429 || http >= 500) return { error: sprintf('%s is busy (%d)', name, http) };
+	if (http in [401, 403]) return { error: name + ' refused it: check the token or the address' + why, stop: true };
+	if (http == 404) return { error: name + ' does not know that address: check it' + why, stop: true };
+	if (http >= 300) return { error: sprintf('%s refused it (%d)%s', name, http, why), stop: true };
+	// uclient-fetch: 8 is an answer that isn't "OK".
+	if (http == 0 && rc == 8) return { error: name + ' refused it: check the address and the token', stop: true };
+	return { error: name + ' could not be reached' };
+}
+
+function router_name() { return clip(require('doorman.users').router_name(), 40); }
+
+// --- Watching ---
+
+function load() {
+	let st = core.read_json(STATE, null);
+	if (st) return st;
+	// After a start everything since then counts, otherwise only what's new.
+	let up = +(split(fs.readfile('/proc/uptime') ?? '0', ' ')[0]);
+	return { seq: up < 900 ? 0 : core.seq(), queue: [], last: {}, sent: [] };
+}
+
+function save(st) { core.ensure_dir(core.RUN); core.write_json(STATE, st); }
+
+function enqueue(st, e, d, now) {
+	// Down, then back: one message at the end, as nothing can be sent before.
+	if (e.kind == 'wan_down') { st.down ??= d.since ?? e.time; return; }
+	let w;
+	if (e.kind == 'wan_up') {
+		if (!st.down) return;
+		w = ['Internet is back', sprintf('It was down for %s.', length_text(max(1, e.time - st.down)))];
+		delete st.down;
+	} else w = describe(e.kind, d);
+	if (!w) return;
+	let key = e.kind + ' ' + (d.mac ?? d.from ?? '');
+	if (now - (st.last[key] ?? 0) < COOLDOWN) return;
+	st.last[key] = now;
+	st.sent = filter(st.sent, (t) => now - t < 3600);
+	if (length(st.sent) == PER_HOUR)
+		w = ['More is going on', 'Too many alerts in one hour: the rest is only in the Doorman app.'];
+	if (length(st.sent) > PER_HOUR) return;
+	push(st.sent, now);
+	push(st.queue, { title: w[0], text: w[1], urgent: !!w[2], kind: e.kind, time: e.time });
+	if (length(st.queue) > QUEUE) st.queue = slice(st.queue, -QUEUE);
+}
+
+// Called by the watcher every loop.
+function tick() {
+	let f = conf(core.cursor());
+	if (!f.on || !SERVICES[f.service]) return;
+	let st = load(), was = sprintf('%J', st), now = core.now();
+
+	let seq = core.seq();
+	if (seq < st.seq) st.seq = 0;
+	if (seq > st.seq) {
+		let kinds = {};
+		for (let g in EVENTS) if (g.id in f.events) for (let k in g.kinds) kinds[k] = true;
+		for (let e in core.events(st.seq)) if (kinds[e.kind]) enqueue(st, e, e.data ?? {}, now);
+		st.seq = seq;
+	}
+	for (let k, t in st.last) if (now - t > 3600) delete st.last[k];
+
+	// The one being sent: did it arrive?
+	if (st.job) {
+		let line = fs.readfile(DONE);
+		if (line != null || now - st.job > 60 || now < st.job) {
+			let bad = outcome(f, line, JOB);
+			fs.unlink(DONE);
+			delete st.job;
+			if (!bad || bad.stop || now - st.queue[0]?.time > KEEP_FOR) shift(st.queue);
+			st.error = bad?.error ?? null;
+			if (bad) { st.tries = (st.tries ?? 0) + 1; st.next = bad.stop ? now : now + (RETRY[st.tries - 1] ?? RETRY[-1]); }
+			else { st.tries = 0; st.next = 0; st.ok = now; }
+		}
+	}
+	if (!st.job && length(st.queue) && (now >= (st.next ?? 0) || (st.next ?? 0) - now > 3600) && require('doorman.system').wan_status().up) {
+		st.job = now;
+		fs.unlink(DONE);
+		system(sprintf('( ( %s ) > %s.tmp; mv %s.tmp %s ) >/dev/null 2>&1 </dev/null &', command(request(f, router_name(), st.queue[0]), JOB), DONE, DONE, DONE));
+	}
+	if (sprintf('%J', st) != was) save(st);
+}
+
+// --- Settings ---
+
+function status() {
+	let f = conf(core.cursor()), st = core.read_json(STATE, {});
+	return {
+		on: f.on, service: f.service, has_url: !!length(f.url), has_token: !!length(f.token), has_chat: !!length(f.chat),
+		// Enough to recognise it, without what gives it away.
+		where: length(f.url) ? (match(f.url, /^https?:\/\/([^\/:@]+)/)?.[1] ?? '') : '',
+		events: map(EVENTS, (e) => ({ id: e.id, title: e.title, on: e.id in f.events })),
+		services: map(keys(SERVICES), (id) => ({ id, ...SERVICES[id] })),
+		error: f.on ? (st.error ?? null) : null, waiting: length(st.queue ?? []), last_ok: st.ok ?? 0,
+	};
+}
+
+function check(f) {
+	if (f.service == 'ntfy' && !match(f.url, /^https?:\/\/[^ "\\\/]+(\/[^ "\\]+)*\/[A-Za-z0-9_-]{1,64}\/?$/))
+		return 'the ntfy address looks like https://ntfy.sh/your-topic';
+	if (f.service == 'discord' && !match(f.url, /^https:\/\/([a-z]+\.)?(discord|discordapp)\.com\/api\/(v[0-9]+\/)?webhooks\/[0-9]+\/[A-Za-z0-9_-]+$/))
+		return 'copy the webhook link from Discord: Edit channel, Integrations, Webhooks';
+	if (f.service == 'webhook' && !match(f.url, /^https?:\/\/[^ "\\]+$/)) return 'the address must start with https:// or http://';
+	if (f.service == 'telegram') {
+		if (!match(f.token, /^[0-9]+:[A-Za-z0-9_-]+$/)) return 'the bot token looks like 123456:ABC-def, from @BotFather';
+		if (!match(f.chat, /^(-?[0-9]+|@[A-Za-z0-9_]+)$/)) return 'the chat ID is a number, or @name for a channel';
+	}
+	return null;
+}
+
+// f: { on, service, url, token, chat, events }, all optional. Empty secrets
+// of the same service keep the old ones, and off keeps everything.
+function set(f) {
+	f ??= {};
+	let c = core.cursor(), old = conf(c), n = { ...old };
+	if ('service' in f) {
+		if (!SERVICES[f.service]) return { error: 'pick a service' };
+		let same = old.service == f.service, s = SERVICES[f.service];
+		n.service = f.service;
+		for (let k in ['url', 'token', 'chat']) {
+			n[k] = trim('' + (f[k] ?? ''));
+			if (length(n[k]) > 500 || match(n[k], /[[:cntrl:]]/)) return { error: 'that text is too long or has odd characters' };
+			// A token goes only to the address it was entered for.
+			if (!length(n[k]) && same && !(k == 'token' && length(f.url ?? ''))) n[k] = old[k];
+			if (!(k in s.needs) && !(k in s.optional)) n[k] = '';
+			if (k in s.needs && !length(n[k])) return { error: { url: 'enter the address', token: 'enter the token', chat: 'enter the chat ID' }[k] };
+		}
+		let bad = check(n);
+		if (bad) return { error: bad };
+	}
+	if ('events' in f) {
+		if (type(f.events) != 'array') return { error: 'pick the alerts' };
+		n.events = filter(map(EVENTS, (e) => e.id), (id) => id in f.events);
+	}
+	if ('on' in f) n.on = !!f.on;
+	if (n.on && !SERVICES[n.service]) return { error: 'pick a service first' };
+	c.set('doorman', 'push', 'push');
+	for (let k, v in { on: n.on ? '1' : '0', service: n.service, secret_url: n.url, token: n.token, secret_chat: n.chat })
+		if (length(v)) c.set('doorman', 'push', k, v); else c.delete('doorman', 'push', k);
+	if ('events' in f) {
+		c.set('doorman', 'push', 'chosen', '1');
+		if (length(n.events)) c.set('doorman', 'push', 'event', n.events); else c.delete('doorman', 'push', 'event');
+	}
+	c.commit('doorman');
+	// Another place, or on again: from now on, not what happened before.
+	if ('service' in f || n.on != old.on) save({ seq: core.seq(), queue: [], last: {}, sent: [] });
+	return { ok: true };
+}
+
+// Sends one now and waits for the answer.
+function test() {
+	let f = conf(core.cursor());
+	if (!SERVICES[f.service]) return { error: 'pick a service first' };
+	let bad = outcome(f, core.sh(command(request(f, router_name(),
+		{ kind: 'test', title: 'Test alert', text: 'Alerts from your router arrive here.', time: core.now() }), TEST)), TEST);
+	return bad ? { error: bad.error } : { ok: true };
+}
+
+return { tick, status, set, test, describe, request };

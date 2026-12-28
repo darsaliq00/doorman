@@ -1,0 +1,53 @@
+# What kind of device something is, from what it says about itself. Used by the
+# Android and the iPhone app. Made by hand for Doorman.
+# points, where to look, pattern (lower case), kind, what to call it
+#   name:   the name someone gave it, or it gave itself (first match counts)
+#   class:  DHCP option 60, "vendor class"
+#   opts:   DHCP option 55, the numbers of the settings it asks for, in its order
+#   mud:    the link to its maker's description (RFC 8520)
+#   vendor: the maker of its network chip, from the MAC address
+60	name	printer|laserjet|officejet|deskjet|ecotank|^(hp|npi|brn|brw|epson|canon)[0-9a-f]{6}	printer	
+60	name	watch	watch	
+60	name	\btv\b|tv$|chromecast|fire-?tv|fire-?stick|^aft[a-z]|\broku|bravia|webos|tizen|google-?tv|set-?top	tv	
+60	name	ipad|tablet|\btab\b|galaxy-?tab|\bsm-[tx][0-9]|kindle	tablet	
+60	name	sonos|\becho\b|alexa|homepod|google-?home|nest-?(mini|audio|hub)|speaker|soundbar|\bbose\b	speaker	
+60	name	camera|cam\b|ipcam|\bipc[-_0-9]|doorbell|hikvision|dahua|reolink|ezviz|wyze|tapo[-_ ]?c[0-9]|\b[nd]vr\b|cctv	camera	
+60	name	playstation|\bps[345]\b|xbox|nintendo|steam-?deck	console	
+60	name	laptop|macbook|\bmbp\b|notebook|thinkpad|ideapad|zenbook|vivobook|chromebook	laptop	
+60	name	desktop|imac|mac-?mini|mac-?studio|\bpc\b|-pc$|workstation|windows|ubuntu|debian|fedora	desktop	
+60	name	\bnas\b|synology|diskstation|qnap|truenas|proxmox|raspberry|server|home-?assistant	server	
+60	name	openwrt|router|extender|repeater|access-? ?point|jiofi|tp-?link|netgear|mikrotik|unifi|mesh	router	
+60	name	iphone	phone	Apple iPhone
+60	name	android|oneplus|galaxy|\bvivo|redmi|realme|\boppo|pixel|phone|\bpoco|xiaomi|huawei|\bhonor|motorola|\bmoto\b|nokia|samsung|\bsm-[aefgmns][0-9]	phone	
+55	name	^esp[-_ 0-9]|espressif|tasmota|shelly|sonoff|tuya|wled|bulb|\bplug|\blight|\blamp|thermostat|vacuum|roborock|\bhue\b|^wlan0$|^lwip|air[- ]?con|fridge|washer|^[0-9]{6,}$	iot	
+80	mud	camera	camera	
+80	mud	bulb|light|plug|sensor|thermostat	iot	
+80	class	^ps[345]\b|playstation|xbox|nintendo	console	
+80	class	roku	tv	
+80	class	jetdirect|typ=printer|laserjet|^brother|^epson	printer	
+80	class	^axis,|dahua|hikvision|ipcam	camera	
+80	class	sonos	speaker	
+80	class	ubnt|mikrotik|dslforum|openwrt	router	
+80	class	ip phone|yealink|polycom|grandstream	other	Desk phone
+70	class	cros|chrome ?os	laptop	ChromeOS
+45	class	^msft	desktop	Windows
+45	class	^android-dhcp	phone	Android
+45	class	huawei:android|hwdhcp	phone	Android
+25	class	^udhcp	iot	
+20	class	^dhcpcd.*(x86|intel|amd)	desktop	Linux
+20	class	^dhcpcd	iot	
+40	opts	^1,121,3,6,15,(108,)?(114,)?119,(162,)?252$	phone	iPhone or iPad
+42	opts	^1,121,3,6,15,(108,)?(114,)?119,(162,)?252,95,44,46	laptop	Mac
+40	opts	^1,3,6,15,31,33,43,44,46,47,119,121,249,252	desktop	Windows
+40	opts	^1,3,6,15,26,28,51,58,59,43	phone	Android
+40	opts	^1,3,28,6(,15,44,46,47,31,33,121,43)?$	iot	
+50	vendor	\broku|hisense|\btcl\b|vizio|skyworth|vestel	tv	
+50	vendor	nintendo|sony interactive	console	
+50	vendor	hikvision|dahua|reolink|ezviz|axis comm|wyze|\barlo\b	camera	
+50	vendor	brother ind|seiko epson|canon|kyocera|lexmark	printer	
+50	vendor	sonos|\bbose\b|harman	speaker	
+38	vendor	espressif|tuya|shelly|itead|signify|philips light|high-flying|ikea|\blumi\b|beken	iot	
+38	vendor	synology|qnap|raspberry	server	
+30	vendor	tp-?link|netgear|arcadyan|\bjio|openwrt|ubiquiti|mikrotik|routerboard|d-link|zyxel|sagemcom|technicolor	router	
+25	vendor	apple|samsung|xiaomi|oneplus|\boppo|\bvivo|realme|huawei|motorola	phone	
+25	vendor	intel|realtek|asustek|lenovo|\bdell\b|hewlett|\bhp\b|liteon|azurewave|micro-star|giga-?byte|hon hai	laptop	

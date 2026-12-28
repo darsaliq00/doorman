@@ -18,7 +18,7 @@ struct DeviceDetail: View {
         let month: Double?
         let today: Double?
     }
-    enum Edit: String, Identifiable { case name, speed, day, month, schedule, blocks, profile, vpn, same; var id: String { rawValue } }
+    enum Edit: String, Identifiable { case name, speed, day, month, schedule, blocks, profile, vpn, same, kind; var id: String { rawValue } }
 
     @State private var daily = false
     @State private var speed = J(nil)
@@ -68,7 +68,7 @@ struct DeviceDetail: View {
             HoursSection(days: s.online)
             SitesSection(sites: s.history["sites"])
         }
-        .navigationTitle(d.label)
+        .navigationTitle(DeviceTypes.label(d))
         .sheet(item: $edit) { e in NavigationStack { form(e, d, s) } }
         .confirmationDialog("Forget \(d.label)?", isPresented: $forget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { send("Forgotten", "forget"); dismiss() }
@@ -100,6 +100,9 @@ struct DeviceDetail: View {
                 }
                 if d.online {
                     Text("↓ \(formatBits(r["down"].double))   ↑ \(formatBits(r["up"].double))").font(.title3.monospacedDigit())
+                }
+                if DeviceTypes.of(d).kind != .other {
+                    Label(DeviceTypes.of(d).text, systemImage: DeviceTypes.of(d).kind.icon).font(.footnote).foregroundStyle(.secondary)
                 }
                 Text(facts.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
                 if d.bonusUntil > 0 {
@@ -185,6 +188,7 @@ struct DeviceDetail: View {
     private func deviceSection(_ d: Device, _ s: Snap) -> some View {
         Section {
             row("Name", d.label, .name)
+            if d.canKind { row("Kind of device", DeviceTypes.of(d).text, .kind) }
             if d.state == "approved", let on = d.presence {
                 Toggle(isOn: Binding(get: { on }, set: { if $0 { presence = true } else { set("Alerts off", "presence", false) } })) {
                     Text("Home or away alerts").subtitle("They come if alerts are on in Router, Alerts")
@@ -218,6 +222,11 @@ struct DeviceDetail: View {
     @ViewBuilder private func form(_ e: Edit, _ d: Device, _ s: Snap) -> some View {
         switch e {
         case .same: SameDeviceForm(dev: d, all: s.all)
+        case .kind:
+            let g = DeviceTypes.of(d)
+            ChoiceForm(title: "Kind of device", now: d.kind ?? "", footer: g.why.isEmpty ? "For its icon in lists and on the map." : "\(g.text). \(g.why).", load: { (_: Api) async throws -> [ChoiceForm.Choice] in
+                [ChoiceForm.Choice(id: "", title: "Work it out")] + DeviceTypes.Kind.allCases.map { ChoiceForm.Choice(id: $0.rawValue, title: $0.title) }
+            }, pick: { c in set("Saved", "kind", c.id.isEmpty ? NSNull() : c.id as Any) })
         case .name:
             NameForm(title: "Rename device", now: d.name) { n in
                 app.act("Renamed") { try await app.api.post("rename", ["mac": mac, "name": n]) }

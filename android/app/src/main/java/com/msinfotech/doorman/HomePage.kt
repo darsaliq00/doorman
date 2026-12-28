@@ -24,7 +24,7 @@ class HomePage(a: MainActivity) : Page(a) {
         game = try { a.api.get("game") } catch (e: Exception) { null }
         snap = try { a.api.list() } catch (e: Exception) { null }
         today = try { a.api.get("today") } catch (e: Exception) { null }
-        netmap = try { NetMap.parse(a.api.get("netmap")) } catch (e: Exception) { null }
+        netmap = try { NetOthers.load(a, a.api) } catch (e: Exception) { null }
         Updater.checkInBackground(a, force)
     }
 
@@ -121,6 +121,7 @@ class HomePage(a: MainActivity) : Page(a) {
             root.card {
                 val v = NetMapView(context, interactive = false).apply {
                     showSpeeds = Prefs(a).mapSpeeds
+                    groupPorts = Prefs(a).mapPorts
                     setData(devs, netmap, rates, up, NetMapPage.routerName(a), snap?.enforce == true)
                     setOnClickListener { a.openSub(NetMapPage(a)) }
                     contentDescription = "Network map. Opens the full map."

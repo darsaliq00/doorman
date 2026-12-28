@@ -67,14 +67,14 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
     private fun header(root: LinearLayout, d: Device) = root.card {
         val vendor = Vendors.of(a, d.mac)
         val (color, _, label) = devices.stateOf(d)
-        val r = row(d.label, devices.detailLine(d), trailing = label, icon = devices.iconFor(d, vendor))
+        val r = row(d.label, devices.detailLine(d), trailing = label, icon = devices.iconFor(d))
         (r.getChildAt(r.childCount - 1) as? TextView)?.setTextColor(a.color(color))
         live = (r.getChildAt(r.childCount - 2) as? LinearLayout)?.getChildAt(1) as? TextView
         speed = if (!d.online) null else SpeedView(context).apply { size = SpeedView.Size.TOP; show(d.mac) }.also {
             addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(a.dp(16), a.dp(2), a.dp(16), a.dp(10)) })
         }
-        note(listOfNotNull(d.mac, vendor, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.speed?.takeIf { it.on }?.let { "Speed limit ${SpeedLimit.text(it)}" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
+        note(listOfNotNull(d.mac, vendor, DeviceTypes.of(a, d).takeIf { it.kind != DeviceTypes.Kind.OTHER }?.text, d.profileName?.let { "Profile: $it" }, d.vpnName?.let { "VPN: $it" }, d.speed?.takeIf { it.on }?.let { "Speed limit ${SpeedLimit.text(it)}" }, d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · "))
         devices.actions(d).filter { it.group.isEmpty() }.map { it.title to it.run }.let { if (it.isNotEmpty()) buttons(*it.toTypedArray()) }
         devices.before(d)?.let { old ->
             note("This may be ${old.label} with a new MAC address. Phones change theirs now and then.")
@@ -196,7 +196,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
                 val open: (() -> Unit)? = if (d == null) null else ({ a.openSub(DataPage(a, m, devices)) })
                 row(d?.label ?: m, "↓ ${formatBytes(o.optLong("down"))} ↑ ${formatBytes(o.optLong("up"))}",
                     trailing = formatBytes(o.optLong("down") + o.optLong("up")),
-                    icon = if (d == null) R.drawable.ic_dev_other else devices.iconFor(d, Vendors.of(a, m)), onClick = open)
+                    icon = if (d == null) R.drawable.ic_dev_other else devices.iconFor(d), onClick = open)
             }
         }
     }

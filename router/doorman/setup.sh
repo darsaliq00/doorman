@@ -48,6 +48,19 @@ uci commit uhttpd
 # --- Web app at http://doorman.lan (when its files are installed) -----------
 [ -d /www/doorman ] && sh /usr/share/doorman/web.sh on
 
+# --- What devices say about themselves (hints.sh), to tell what they are ----
+# dnsmasq only runs scripts when there was one at its start. Not on small
+# routers: it costs a few processes for every address given out.
+if [ $small = 0 ]; then
+	mkdir -p /etc/hotplug.d/dhcp
+	cp /usr/share/doorman/hints.sh /etc/hotplug.d/dhcp/90-doorman && chmod 644 /etc/hotplug.d/dhcp/90-doorman
+	if pidof dnsmasq >/dev/null && [ -x /usr/lib/dnsmasq/dhcp-script.sh ] && ! grep -qs '^dhcp-script=' /var/etc/dnsmasq.conf*; then
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1
+	fi
+else
+	rm -f /etc/hotplug.d/dhcp/90-doorman
+fi
+
 # --- Tailscale zone: only the API and LuCI are reachable from the tailnet --
 # Reuses a zone the router already has for tailscale0 (see ts-zone.sh).
 sh /usr/share/doorman/ts-zone.sh >/dev/null
@@ -56,7 +69,7 @@ sh /usr/share/doorman/ts-zone.sh >/dev/null
 # its config file by itself and is reinstalled with the firmware) ---------
 if [ $PKG = 0 ]; then
 	for f in /usr/share/ucode/doorman/ /usr/bin/doorman /etc/init.d/doorman \
-		/www-doorman/ /www-doorman-portal/ /www-doorman-ask/ /etc/hotplug.d/iface/90-doorman /usr/share/doorman/ /etc/config/doorman \
+		/www-doorman/ /www-doorman-portal/ /www-doorman-ask/ /etc/hotplug.d/iface/90-doorman /etc/hotplug.d/dhcp/90-doorman /usr/share/doorman/ /etc/config/doorman \
 		/www/doorman/ /www/doorman.html /www/cgi-bin/doorman; do
 		grep -qx "$f" /etc/sysupgrade.conf || echo "$f" >> /etc/sysupgrade.conf
 	done

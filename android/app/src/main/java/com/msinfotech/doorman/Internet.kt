@@ -49,6 +49,8 @@ object Internet {
         box.row("$state · ${describe(s)}", detail)
         if (s.optString("how") != "wifi" && wifi?.optBoolean("on") == true)
             box.note("Internet over WiFi (\"${wifi.optString("ssid")}\") is also set up and takes over when the cable has no internet.")
+        if (s.optBoolean("can_reconnect") && a.can("restart", "internet"))
+            box.row("Reconnect now", "Hangs up and dials again, about half a minute without internet. WiFi and the home network stay on") { dismiss?.invoke(); Reconnect.ask(a) }
         if (canChange) {
             box.note("How does this router get its internet?")
             box.row("Cable from the modem or ISP", "Fibre/cable modem or the ISP's line in the WAN port: automatic, PPPoE (user name and password) or a fixed address") {

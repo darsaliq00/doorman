@@ -121,7 +121,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
                 val v = inf.inflate(R.layout.item_device, root, false).also { bindDevice(it, d) }
                 root.addView(v)
                 // Searchable: name, what it calls itself, address, MAC (with or without colons) and maker.
-                val hay = listOf(d.label, d.hostname, d.ip, d.mac, d.mac.replace(":", ""), Vendors.of(a, d.mac) ?: "")
+                val hay = listOf(d.label, d.hostname, d.ip, d.mac, d.mac.replace(":", ""), Vendors.of(a, d.mac) ?: "", DeviceTypes.of(a, d).text)
                     .joinToString(" ").lowercase()
                 searchRows += Triple(v, hay, header)
             }
@@ -243,7 +243,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
     private fun bindDevice(v: View, d: Device) {
         val (fg, bg, label) = stateOf(d)
         val vendor = Vendors.of(a, d.mac)
-        v.findViewById<TextView>(R.id.name).text = d.label
+        v.findViewById<TextView>(R.id.name).text = DeviceTypes.label(a, d)
         live += Live(v.findViewById(R.id.detail), v.findViewById(R.id.speed), d).also { showLive(it) }
         v.findViewById<TextView>(R.id.mac).text = listOfNotNull(d.mac, vendor,
             if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB this month"
@@ -257,7 +257,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         }
         v.findViewById<FrameLayout>(R.id.iconBg).backgroundTintList = ColorStateList.valueOf(a.color(bg))
         v.findViewById<ImageView>(R.id.icon).apply {
-            setImageResource(iconFor(d, vendor))
+            setImageResource(iconFor(d))
             imageTintList = ColorStateList.valueOf(a.color(fg))
         }
         v.findViewById<View>(R.id.dot).apply {
@@ -326,6 +326,8 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
         if (d.state == "approved" && d.presence != null) add("Device", "Home or away alerts", if (d.presence) "On" else "Off") { presence(d) }
         add("Device", "Rename", d.label) { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } }
+        val guess = DeviceTypes.of(a, d)
+        if (d.canKind) add("Device", "Kind of device", listOf(guess.text, guess.why).filter { it.isNotEmpty() }.joinToString("\n")) { DeviceTypes.pick(a, d) }
         if (d.canMove && SameDevice.choices(d, known).isNotEmpty())
             add("Device", "It had another MAC before", "Take over the settings and data use of an old entry") { SameDevice.pick(a, d, known) }
         if (MacFilter.isRandom(d.mac)) add("Device", "Private MAC address", "How to keep it the same") { SameDevice.tip(a) }
@@ -349,15 +351,5 @@ class DevicesPage(a: MainActivity) : Page(a) {
         a.act(if (s == null) "Schedule removed" else "Schedule saved") { a.api.setSchedule(d.mac, s) }
     }
 
-    fun iconFor(d: Device, vendor: String?): Int {
-        val n = (d.name + " " + d.hostname + " " + vendor.orEmpty()).lowercase()
-        return when {
-            Regex("iphone|android|oneplus|galaxy|vivo|redmi|realme|oppo|pixel|phone|poco|samsung|tab|xiaomi|apple").containsMatchIn(n) -> R.drawable.ic_dev_phone
-            Regex("tv|chromecast|firestick|roku|tcl|hisense").containsMatchIn(n) -> R.drawable.ic_dev_tv
-            Regex("laptop|desktop|pc|kernelx|ubuntu|windows|macbook|asustek|lenovo|dell|hp |intel|realtek").containsMatchIn(n) -> R.drawable.ic_dev_laptop
-            Regex("esp|espressif|tasmota|shelly|sonoff|tuya|wlan0|high-flying|^\\s*\\d{6,}").containsMatchIn(n) -> R.drawable.ic_dev_chip
-            Regex("openwrt|router|jio|arcadyan|tp-link|netgear").containsMatchIn(n) -> R.drawable.ic_router
-            else -> R.drawable.ic_dev_other
-        }
-    }
+    fun iconFor(d: Device): Int = DeviceTypes.of(a, d).kind.icon
 }

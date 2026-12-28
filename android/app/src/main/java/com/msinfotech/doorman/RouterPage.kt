@@ -73,6 +73,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                 row("Background alerts", if (Prefs(a).alertsOn) "On: instant alerts" else "Off: checks only when you open the app (saves battery)") { a.backgroundAlerts() }
                 row("Pause a router", Routers.pausedText(a)) { Routers.watching(a) }
                 row("Which alerts to show", "Turn off the kinds you don't need on this phone") { Manage.alerts(a) }
+                if (a.can("system")) row("Alerts sent by the router", "To ntfy, Telegram or Discord, also while this phone sleeps") { a.openSub(RouterAlertsPage(a)) }
             }
             root.note("To hear when someone comes home or leaves, open their device in Devices and turn on \"Home or away alerts\".")
         }

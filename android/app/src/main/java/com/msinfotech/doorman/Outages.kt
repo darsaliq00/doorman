@@ -25,6 +25,7 @@ class OutagesPage(a: MainActivity) : SubPage(a) {
                 row("Internet is down now", "Since ${time(o.optLong("start"))} · ${cause(o.optString("cause"))}")
             }
         }
+        d.optJSONObject("cycle")?.let { cycle(root, it) }
         root.sectionTitle("In total")
         root.card {
             row("Last 7 days", total(d.optJSONObject("week")))
@@ -56,6 +57,20 @@ class OutagesPage(a: MainActivity) : SubPage(a) {
         root.note("Times are exact to about a minute. \"Router was off\" can be a power cut or a pulled plug: the router can't tell which. " +
             "Its start can be up to 5 minutes early (15 on small routers).")
     }
+
+    /** The provider hangs up a fixed time after every dial. Dialling at night moves that to the night. */
+    private fun cycle(root: LinearLayout, c: JSONObject) = root.card(a.color(R.color.waiting_bg)) {
+        val every = c.optLong("every"); val next = if (c.isNull("next")) 0 else c.optLong("next")
+        val planned = c.optBoolean("scheduled")
+        row("Your provider seems to reset the connection every ${hours(every)}",
+            "The last ${c.optInt("count")} connections that ended by themselves lasted equally long. Last time ${time(c.optLong("last"))}" +
+                (if (next > 0) ", next probably ${time(next)}" else "") + "." +
+                if (planned) " A reconnect is scheduled, so it should stop soon." else " Reconnecting at night moves it to when nobody notices.",
+            icon = R.drawable.ic_m_history)
+        if (!planned && a.can("system")) buttons("Schedule a reconnect" to { Schedules.time(a, "wan_reconnect") })
+    }
+
+    private fun hours(s: Long) = ((s + 900) / 1800).let { h -> if (h % 2 == 0L) "${h / 2} hours" else "${h / 2}.5 hours" }
 
     private fun total(t: JSONObject?): String {
         val n = t?.optInt("count") ?: 0; val off = t?.optInt("off_count") ?: 0
@@ -109,5 +124,6 @@ class OutagesPage(a: MainActivity) : SubPage(a) {
     }
 }
 
+const val NEEDS_460 = "This needs Doorman 4.6.0 on the router: Router → Check for updates."
 const val NEEDS_450 = "This needs Doorman 4.5.0 on the router: Router → Check for updates."
 const val NEEDS_410 = "This needs Doorman 4.1.0 on the router: Router → Check for updates."

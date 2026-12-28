@@ -59,7 +59,7 @@ struct HomeView: View {
         .popups(ui)
         .navigationDestination(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) { if let open { open.page() } }
         .task(id: app.currentId) { await live() }
-        .task(id: "\(app.currentId)-\(app.reload)") { if let m = try? await app.api.get("netmap") { links = m } }
+        .task(id: "\(app.currentId)-\(app.reload)") { if let m = try? await NetOthers.load(app.api) { links = m } }
     }
 
     /// The speeds, every few seconds while Home is on the screen.

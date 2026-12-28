@@ -192,7 +192,7 @@ object Schedules {
         val list = r.optJSONArray("schedules")?.objects().orEmpty()
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         lateinit var dialog: androidx.appcompat.app.AlertDialog
-        if (list.isEmpty()) box.note("Nothing scheduled. Ideas: restart the router every Monday at 4:00, " +
+        if (list.isEmpty()) box.note("Nothing scheduled. Ideas: restart the router every Monday at 4:00, reconnect the internet at night, " +
             "guest WiFi off at 23:00, a lag test every Sunday night.")
         list.forEach { s ->
             val id = s.optString("id")
@@ -219,28 +219,31 @@ object Schedules {
     private fun add(a: MainActivity, actions: JSONObject) {
         val keys = actions.keys().asSequence().toList()
         MaterialAlertDialogBuilder(a).setTitle("What should happen?")
-            .setTiles(keys.map { actions.optString(it) }.toTypedArray()) { _, i ->
-                val action = keys[i]
-                MaterialTimePicker.Builder().setTimeFormat(TimeFormat.CLOCK_24H).setHour(4).setMinute(0)
-                    .setTitleText("At what time?").build().apply {
-                        addOnPositiveButtonClickListener {
-                            val time = "%02d:%02d".format(hour, minute)
-                            val checked = BooleanArray(7) { true }
-                            MaterialAlertDialogBuilder(a).setTitle("On these days")
-                                .setMultiChoiceItems(DAYS, checked) { _, d, on -> checked[d] = on }
-                                .setPositiveButton("Save") { _, _ ->
-                                    val ds = (1..7).filter { checked[it - 1] }.joinToString("")
-                                    val save = { a.act("Scheduled") { a.api.post("schedule_add",
-                                        JSONObject().put("action", action).put("time", time).put("days", ds.ifEmpty { "1234567" })) } }
-                                    if (action == "wifi_off") a.confirm("Turn all WiFi off?",
-                                        "Every WiFi device disconnects, including extenders and mesh points that connect over WiFi. " +
-                                        "Add a \"Turn WiFi on\" schedule too, or WiFi stays off until the router restarts.", "Schedule") { save() }
-                                    else save()
-                                }.setNegativeButton("Cancel", null).show()
-                        }
-                        show(a.supportFragmentManager, "sched")
-                    }
-            }.setNegativeButton("Cancel", null).show()
+            .setTiles(keys.map { actions.optString(it) }.toTypedArray()) { _, i -> time(a, keys[i]) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Asks when to do [action], and saves it. */
+    fun time(a: MainActivity, action: String) {
+        MaterialTimePicker.Builder().setTimeFormat(TimeFormat.CLOCK_24H).setHour(4).setMinute(0)
+            .setTitleText("At what time?").build().apply {
+                addOnPositiveButtonClickListener {
+                    val time = "%02d:%02d".format(hour, minute)
+                    val checked = BooleanArray(7) { true }
+                    MaterialAlertDialogBuilder(a).setTitle("On these days")
+                        .setMultiChoiceItems(DAYS, checked) { _, d, on -> checked[d] = on }
+                        .setPositiveButton("Save") { _, _ ->
+                            val ds = (1..7).filter { checked[it - 1] }.joinToString("")
+                            val save = { a.act("Scheduled") { a.api.post("schedule_add",
+                                JSONObject().put("action", action).put("time", time).put("days", ds.ifEmpty { "1234567" })) } }
+                            if (action == "wifi_off") a.confirm("Turn all WiFi off?",
+                                "Every WiFi device disconnects, including extenders and mesh points that connect over WiFi. " +
+                                "Add a \"Turn WiFi on\" schedule too, or WiFi stays off until the router restarts.", "Schedule") { save() }
+                            else save()
+                        }.setNegativeButton("Cancel", null).show()
+                }
+                show(a.supportFragmentManager, "sched")
+            }
     }
 }
 

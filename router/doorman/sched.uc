@@ -12,6 +12,7 @@ const END = '# doorman schedules: end';
 
 const ACTIONS = {
 	reboot:     'Restart the router',
+	wan_reconnect: 'Reconnect the internet',
 	wifi_off:   'Turn WiFi off',
 	wifi_on:    'Turn WiFi on',
 	guest_on:   'Turn guest WiFi on',
@@ -28,7 +29,10 @@ function list() {
 			time: s.time, days: s.days ?? '1234567', enabled: s.enabled != '0' });
 	});
 	sort(out, (a, b) => a.time < b.time ? -1 : 1);
-	return { schedules: out, actions: ACTIONS };
+	// An access point has no internet connection of its own to reconnect.
+	let can = { ...ACTIONS };
+	if (require('doorman.mode').status().mode == 'ap') delete can.wan_reconnect;
+	return { schedules: out, actions: can };
 }
 
 // Rewrite Doorman's block in root's crontab and restart cron.
@@ -98,6 +102,11 @@ function run(id) {
 		require('doorman.alerts').mark_planned('schedule');
 		system('(sleep 3; reboot) >/dev/null 2>&1 </dev/null &');
 		break;
+	case 'wan_reconnect': {
+		let r = require('doorman.internet').reconnect();
+		if (r.error) return r;
+		break;
+	}
 	case 'wifi_off':   system('wifi down >/dev/null 2>&1'); break;
 	case 'wifi_on':    system('wifi up >/dev/null 2>&1'); break;
 	case 'guest_on':   require('doorman.wifi').guest_enable(true); break;

@@ -34,6 +34,7 @@ nft delete table inet doorman 2>/dev/null
 nft delete table bridge doorman 2>/dev/null
 for p in $(ps w | grep "[/]tmp/doorman/block-" | awk '{print $1}'); do kill $p 2>/dev/null; done
 rm -rf /tmp/doorman
+rm -f /etc/hotplug.d/dhcp/90-doorman
 
 uci -q delete uhttpd.doorman; uci -q delete uhttpd.doorman_portal; uci -q delete uhttpd.doorman_ask; uci commit uhttpd
 uci -q delete firewall.doorman_api; uci -q delete firewall.doorman_term; uci -q delete firewall.doorman_agh; uci -q delete firewall.doorman_portal; uci commit firewall

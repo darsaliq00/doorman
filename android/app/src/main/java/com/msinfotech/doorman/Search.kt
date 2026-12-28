@@ -40,7 +40,7 @@ object Search {
         val home = R.id.tab_home; val devices = R.id.tab_devices; val wifi = R.id.tab_wifi; val router = R.id.tab_router
         listOf(
             Item("Connection health", home, "ping latency packet loss drops graph isp", at = "Connection"),
-            Item("Network map", home, "topology live speed devices routers mesh cable") { it.openSub(NetMapPage(it)) },
+            Item("Network map", home, "topology live speed devices routers mesh cable access point switch port") { it.openSub(NetMapPage(it)) },
             Item("Outages", home, "internet down log power cut history provider isp downtime", popular = true) { it.openSub(OutagesPage(it)) },
             Item("Report for ISP", home, "packet loss complaint provider"),
             Item("Game mode", home, "gaming lag ping console priority"),
@@ -97,6 +97,8 @@ object Search {
             Item("USB", router, "drive disk file sharing samba media tv dlna", part = RouterPage.LIGHTS),
             Item("People", router, "users admin helper viewer invite family share access permission role", "owner") { it.openSub(PeoplePage(it)) },
             Item("Schedules", router, "weekly restart timer night automatic") { Schedules.open(it) },
+            Item("Reconnect the internet", router, "pppoe redial new ip address wan isp 24 hours session", "restart internet") { Reconnect.ask(it) },
+            Item("Alerts sent by the router", router, "ntfy telegram discord webhook push notification bot channel", "system", popular = true) { it.openSub(RouterAlertsPage(it)) },
             Item("Activity log", router, "history who changed undo") { Manage.activity(it) },
             Item("Background alerts", router, "notifications battery instant") { it.backgroundAlerts() },
             Item("Pause a router", router, "stop watching background retry unreachable second on demand battery") { Routers.watching(it) },
@@ -214,7 +216,7 @@ object Search {
                 results.card {
                     found.forEach { d ->
                         row(d.label, listOf(if (d.online) "Online" else "Offline", d.ip).filter { it.isNotEmpty() }.joinToString(" · "),
-                            icon = a.devicesPage?.iconFor(d, Vendors.of(a, d.mac)), onClick = go { a.openDevice(d.mac) })
+                            icon = a.devicesPage?.iconFor(d), onClick = go { a.openDevice(d.mac) })
                     }
                 }
             }

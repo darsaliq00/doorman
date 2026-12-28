@@ -9,6 +9,15 @@ func bandName(_ b: String) -> String { ["2g": "2.4 GHz", "5g": "5 GHz", "6g": "6
 
 // MARK: - Internet connection
 
+extension AppState {
+    /// Hang up the internet connection and dial again, without restarting the router.
+    func askReconnect(_ ui: Popups) {
+        ui.ask("Reconnect the internet?", "The router hangs up and dials again. Everyone is without internet for about half a minute; WiFi and the home network stay on. You may get a new internet address. It isn't counted as an outage.", "Reconnect") {
+            self.act("Reconnecting. Back in about half a minute") { try await self.api.post("wan_reconnect") }
+        }
+    }
+}
+
 struct InternetView: View {
     @EnvironmentObject var app: AppState
     @StateObject private var ui = Popups()
@@ -22,6 +31,9 @@ struct InternetView: View {
                     if s["how"].string != "wifi" && s["wifi"]["on"].bool {
                         Note("Internet over WiFi (\"\(s["wifi"]["ssid"].string)\") is also set up and takes over when the cable has no internet.")
                     }
+                }
+                if s["can_reconnect"].bool && app.can("restart", "internet") {
+                    Section { TapRow("Reconnect now", "Hangs up and dials again, about half a minute without internet. WiFi and the home network stay on") { app.askReconnect(ui) } }
                 }
                 if app.can("internet") { choices(s) }
             }
