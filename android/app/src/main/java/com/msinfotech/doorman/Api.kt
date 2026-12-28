@@ -112,22 +112,34 @@ class Api(private val context: Context, private val routerId: String? = null) {
         return o
     }
 
-    /** A settings change with automatic undo: confirm it once the router still answers. */
+    /**
+     * A settings change with automatic undo: confirm it once the router still
+     * answers. Tries for as long as the router waits: when WiFi restarts, a
+     * phone can take a minute to get back on it.
+     */
     suspend fun change(action: String, body: JSONObject): JSONObject {
         val r = post(action, body)
         if (r.has("confirm_within")) {
+            val window = r.optLong("confirm_within", 90) * 1000
+            val start = android.os.SystemClock.elapsedRealtime()
+            fun gone() = android.os.SystemClock.elapsedRealtime() - start
             delay(4000)
             var lastError: Exception? = null
-            repeat(6) {
+            do {
                 try {
                     get("info")
-                    post("confirm")
+                    val done = post("confirm")
+                    // Too late: the router has put the old settings back.
+                    if (done.optBoolean("nothing") && gone() > window) break
                     return r
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     lastError = e
                     delay(4000)
                 }
-            }
+            } while (gone() < window)
+            if (lastError == null) throw IllegalStateException("The phone was away too long, so the router put the old settings back. Try again.")
             throw IllegalStateException("Router stopped answering; it will undo the change by itself. (${lastError?.message})")
         }
         return r

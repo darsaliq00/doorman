@@ -49,7 +49,7 @@ class RouterAlertsPage(a: MainActivity) : SubPage(a) {
                 val events = d.optJSONArray("events")?.objects().orEmpty()
                 val on = events.filter { it.optBoolean("on") }.map { it.optString("id") }.toMutableSet()
                 events.forEach { e ->
-                    switchRow(e.optString("title"), null, e.optString("id") in on) { yes ->
+                    switchRow(e.optString("title"), if (e.isNull("note")) null else e.optString("note"), e.optString("id") in on) { yes ->
                         if (yes) on += e.optString("id") else on -= e.optString("id")
                         set("Saved", "events" to JSONArray(on.toList()))
                     }

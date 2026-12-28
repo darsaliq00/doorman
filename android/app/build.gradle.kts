@@ -21,8 +21,8 @@ android {
         applicationId = "com.msinfotech.doorman"
         minSdk = 26
         targetSdk = 35
-        versionCode = 61
-        versionName = "4.6.0"
+        versionCode = 62
+        versionName = "4.7.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 

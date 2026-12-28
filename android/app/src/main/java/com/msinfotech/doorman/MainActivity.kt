@@ -169,7 +169,11 @@ class MainActivity : AppCompatActivity() {
     private var shownRouter: String? = null
 
     /** After picking another router: start over with fresh pages. */
+    /** Doorman runs on a switch: no internet, WiFi or devices of its own to manage. */
+    var isSwitch = false
+
     fun switchRouter() {
+        isSwitch = false
         shownRouter = Prefs(this).current?.id
         api = Api(this)
         rights = Rights.OWNER

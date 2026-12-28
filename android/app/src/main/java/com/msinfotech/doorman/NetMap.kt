@@ -30,12 +30,12 @@ data class MapLink(val via: String, val band: String?, val port: String?, val no
 
 /**
  * Something between the main router and devices: a mesh router ("mesh"), an
- * access point on a cable ("ap"), or a port with several devices on it ("port").
+ * access point ("ap") or a switch ("switch") on a cable, or a port with several devices on it ("port").
  */
 data class MapNode(val mac: String, val name: String, val ip: String, val linked: Boolean, val signal: Int?, val lanMac: String?,
     val kind: String = "mesh", val port: String? = null, val speed: Int? = null, val routerId: String? = null) {
     /** An access point that got less than its cable should carry. */
-    val slow get() = kind == "ap" && speed != null && speed <= 100
+    val slow get() = (kind == "ap" || kind == "switch") && speed != null && speed <= 100
 }
 
 /** [self]: the router's own addresses. [ports]: the ports in use and their speed in Mbit/s. */
@@ -66,6 +66,22 @@ class NetMap(val links: Map<String, MapLink>, val nodes: List<MapNode>, val self
             found += MapNode(mac, r.name, "", true, null, null, "ap", port, ports[port], r.id)
         }
         return NetMap(links, nodes + found, self + aps.filter { (r, _) -> found.any { it.routerId == r.id } }.flatMap { it.second.self }, ports, mode)
+    }
+
+    /** Puts switches with Doorman on their port, and what is on that port under them. After [withAccessPoints]. */
+    fun withSwitches(all: List<Pair<Router, NetMap>>): NetMap {
+        val links = links.toMutableMap()
+        val found = mutableListOf<MapNode>(); val own = mutableSetOf<String>()
+        for ((r, sw) in all) {
+            val mac = sw.self.firstOrNull { this.links[it]?.let { l -> l.via == "wired" && l.port != null } == true } ?: continue
+            val port = this.links[mac]?.port ?: continue
+            if (found.any { it.port == port }) continue        // two in a row: the first stands for both
+            sw.self.forEach { links.remove(it) }
+            for ((dev, l) in links.toMap()) if (dev !in self && l.via == "wired" && l.port == port && l.under == null) links[dev] = l.copy(under = mac)
+            own += sw.self
+            found += MapNode(mac, r.name, if (sw.ports.isEmpty()) "" else "${sw.ports.size} ports in use", true, null, null, "switch", port, ports[port], r.id)
+        }
+        return NetMap(links, nodes + found, self + own, ports, mode)
     }
 
     /** Several devices on one port hang behind a switch, or an access point without Doorman. */
@@ -191,6 +207,8 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
             val item = when (n.kind) {
                 "ap" -> Item(Kind.NODE, n.name, listOfNotNull(n.port?.let { NetMap.portName(it) }, speed).joinToString(" · "),
                     R.drawable.ic_router, n.mac, router, "wired", c(if (n.slow) R.color.waiting else R.color.i_teal), n)
+                "switch" -> Item(Kind.NODE, n.name, listOfNotNull(n.port?.let { NetMap.portName(it) }, speed).joinToString(" · "),
+                    R.drawable.ic_m_settings_ethernet, n.mac, router, "wired", c(if (n.slow) R.color.waiting else R.color.i_green), n)
                 "port" -> Item(Kind.NODE, n.name, listOfNotNull(n.ip, speed).joinToString(" · "), R.drawable.ic_m_lan, n.mac, router, "wired", c(R.color.ink_soft), n)
                 else -> Item(Kind.NODE, n.name.ifEmpty { "Mesh router" }, if (!n.linked) "not linked" else n.signal?.let { "$it dBm" } ?: "mesh",
                     R.drawable.ic_router, n.mac, router, "mesh", c(if (n.linked) R.color.i_violet else R.color.blocked), n)
@@ -523,7 +541,7 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
                 "Pinch to zoom, drag to move, double tap to fit. Tap a device to open it.",
                 "Moving dots: blue is download, orange is upload. Thick line: cable. Thin: WiFi. Dashed: mesh.",
                 map?.nodes?.firstOrNull { it.slow }?.let { "${it.name} is linked at only ${NetMap.speedName(it.speed ?: 0)}: a damaged or old cable, or a slow port." },
-                if (old || map?.mode != "router") null else "Access points on a cable show who is on them when their own Doorman is added to this app too (tap the title bar, Add a router).",
+                if (old || map?.mode != "router") null else "Access points on a cable show who is on them, and switches are named, when their own Doorman is added to this app too (tap the title bar, Add a router).",
                 if (v.hidden > 0) "${v.hidden} quieter devices are grouped as \"more\"." else null,
                 if (old) "Update Doorman on the router to see which devices use a cable, WiFi or a mesh router." else null,
             ).joinToString("\n"))
@@ -543,10 +561,11 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
     /** Tapped: an access point, a port or a mesh router. */
     private fun node(n: MapNode) {
         if (n.kind == "mesh") { a.startActivity(android.content.Intent(a, MeshActivity::class.java)); return }
-        val on = snap?.devices.orEmpty().filter { d -> d.online && map?.links?.get(d.mac.lowercase()).let { l -> if (n.kind == "ap") l?.under == n.mac else l?.port == n.port && l?.under == null && l?.via == "wired" } }
+        val on = snap?.devices.orEmpty().filter { d -> d.online && map?.links?.get(d.mac.lowercase()).let { l -> if (n.kind != "port") l?.under == n.mac else l?.port == n.port && l?.under == null && l?.via == "wired" } }
         val text = listOfNotNull(
             n.port?.let { "On ${NetMap.portName(it)} of the main router" + (n.speed?.let { s -> ", linked at ${NetMap.speedName(s)}" } ?: "") + "." },
-            if (n.slow) "That is slow for an access point. Try another cable: a damaged one often falls back to 100 Mbps." else null,
+            if (n.kind == "switch" && n.ip.isNotEmpty()) "${n.ip.replaceFirstChar { it.uppercase() }}. Open it for each port." else null,
+            if (n.slow) "That is slow for ${if (n.kind == "switch") "a switch" else "an access point"}. Try another cable: a damaged one often falls back to 100 Mbps." else null,
             if (n.kind == "port") "Probably a switch, or an access point that isn't in this app." else null,
             if (on.isEmpty()) "No devices are on it right now." else on.joinToString("\n") { "• " + DeviceTypes.label(a, it) },
         ).joinToString("\n\n")

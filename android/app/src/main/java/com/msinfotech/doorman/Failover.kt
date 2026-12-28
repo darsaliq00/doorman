@@ -25,6 +25,8 @@ object Failover {
 
     private fun state(o: JSONObject?) = when {
         o == null -> "Not set up"
+        o.optString("parked") == "same" -> "Not used: same addresses as your home network"
+        o.optString("parked") == "range" -> "Out of reach. The router looks for it when the main connection fails"
         !o.optBoolean("up") -> "Not connected"
         !o.optBoolean("ok") -> "Connected, but no internet"
         else -> "Working · ${o.optString("address")}"
@@ -59,7 +61,7 @@ object Failover {
             box.row("Search WiFi networks", if (wifi) "Use another WiFi network instead of \"${backup?.optString("device")}\""
                 else "2.4 and 5 GHz. Join another router's WiFi or a phone's hotspot as the backup",
                 icon = R.drawable.ic_wifi, onClick = go {
-                    WifiUplink.scan(a, "It becomes the backup" + (if (on && !wifi) " instead of ${name(backup)}" else "") + ".") { useWifi(a) }
+                    WifiUplink.scan(a, "It becomes the backup" + (if (on && !wifi) " instead of ${name(backup)}" else "") + ".", backup = true) { useWifi(a, it) }
                 })
             if (on) box.row("Turn off backup internet", "Only the main connection is used", onClick = go {
                 a.confirm("Turn off backup internet?", "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off") {
@@ -73,12 +75,12 @@ object Failover {
     }
 
     /** The router just joined a WiFi network: make that the backup, also when a cable was it before. */
-    private suspend fun useWifi(a: MainActivity) {
-        a.api.change("failover_set", JSONObject().put("set", JSONObject().put("on", true).put("wifi", true)))
+    private suspend fun useWifi(a: MainActivity, answer: JSONObject) {
+        // From 4.7.0 the router did it in the same step.
+        if (!answer.optBoolean("backup")) a.api.change("failover_set", JSONObject().put("set", JSONObject().put("on", true).put("wifi", true)))
         // Before 4.4.1 the router kept the cable.
         if (a.api.get("failover").optJSONObject("backup")?.optString("kind") != "wifi")
             throw IllegalStateException("the router kept the cable. Update Doorman on the router first")
-        open(a)
     }
 
     private fun pick(a: MainActivity, s: JSONObject) {
