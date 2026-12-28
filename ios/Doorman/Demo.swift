@@ -21,7 +21,7 @@ enum Demo {
             func d(_ mac: String, _ name: String, _ state: String, _ online: Bool, ip: String = "", paused: Bool = false) -> [String: Any] {
                 var o: [String: Any] = ["mac": mac, "name": name, "hostname": "", "state": state, "online": online, "ip": ip, "paused": paused,
                                         "paused_now": paused, "last_seen": online ? now : now - 7200, "first_seen": now - 900_000,
-                                        "speed": NSNull(), "presence": false, "same_as": NSNull(), "blocks": ["apps": [String](), "sites": [String]()]]
+                                        "speed": NSNull(), "kind": NSNull(), "hints": NSNull(), "presence": false, "same_as": NSNull(), "blocks": ["apps": [String](), "sites": [String]()]]
                 if mac == newPhone {
                     o["hostname"] = "Galaxy-A54"; o["same_as"] = oldPhone; o["first_seen"] = now - 600
                 }
@@ -121,9 +121,20 @@ extension Demo {
         switch action {
         case "netmap":
             func wifi(_ band: String, _ signal: Int) -> [String: Any] { ["via": "wifi", "band": band, "signal": signal] }
-            let links: [String: Any] = [phone: wifi("5g", -48), tv: ["via": "wired", "port": "lan2"], laptop: wifi("5g", -57),
+            let links: [String: Any] = [phone: wifi("5g", -48), tv: ["via": "wired", "port": "lan2"], laptop: ["via": "wifi", "band": "5g", "signal": -57, "under": "02:00:00:00:00:22"] as [String: Any],
                                         kid: ["via": "mesh", "node": "02:00:00:00:00:11"], new: wifi("2g", -66)]
-            return ["links": links, "nodes": [["mac": "02:00:00:00:00:11", "name": "Upstairs", "ip": "192.168.1.2", "linked": true, "signal": -61] as [String: Any]]]
+            let upstairs: [String: Any] = ["mac": "02:00:00:00:00:11", "name": "Upstairs", "ip": "192.168.1.2", "linked": true, "signal": -61]
+            let office: [String: Any] = ["mac": "02:00:00:00:00:22", "name": "Office", "kind": "ap", "linked": true, "port": "lan3", "speed": 1000]
+            return ["links": links, "nodes": [upstairs, office], "ports": ["lan2": ["speed": 1000], "lan3": ["speed": 1000]], "mode": "router"]
+        case "push":
+            let titles: [(String, String, Bool)] = [("internet", "Internet was down", true), ("new_device", "New device", true), ("reboot", "Power cuts and unexpected restarts", true),
+                                                    ("temp", "Router running hot", true), ("login", "SSH or LuCI login", true), ("loss", "ISP dropping packets", false), ("presence", "A device came home or left", false)]
+            let events: [[String: Any]] = titles.map { ["id": $0.0, "title": $0.1, "on": $0.2] }
+            func service(_ id: String, _ title: String, _ needs: [String], _ optional: [String]) -> [String: Any] { ["id": id, "title": title, "needs": needs, "optional": optional] }
+            let services = [service("ntfy", "ntfy", ["url"], ["token"]), service("telegram", "Telegram", ["token", "chat"], []),
+                            service("discord", "Discord", ["url"], []), service("webhook", "Another service (webhook)", ["url"], ["token"])]
+            return ["on": true, "service": "ntfy", "has_url": true, "has_token": false, "has_chat": false, "where": "ntfy.sh", "events": events, "services": services,
+                      "error": NSNull(), "waiting": 0, "last_ok": now - 3600]
         case "events":
             func e(_ ago: Int, _ kind: String, _ data: [String: Any]) -> [String: Any] { ["time": now - ago, "kind": kind, "data": data] }
             return ["seq": 41, "events": [e(9000, "speedtest", ["down_bps": 287_000_000]), e(5400, "isp_loss", ["isp_lost": 5, "net_lost": 5]),
@@ -139,7 +150,7 @@ extension Demo {
                     "memory": ["total": 1_073_741_824, "available": 690_000_000], "storage": ["total": 230_000_000, "free": 171_000_000], "connections": ["now": 640, "max": 65536],
                     "temperature": 46, "programs": programs, "features": features, "wan": ["up": true, "proto": "pppoe", "uptime": 412_700] as [String: Any]]
         case "internet":
-            return ["online": true, "how": "cable", "wan": ["proto": "pppoe", "up": true, "address": "203.0.113.24", "via": "eth0"] as [String: Any], "wifi": ["on": false]]
+            return ["online": true, "how": "cable", "wan": ["proto": "pppoe", "up": true, "address": "203.0.113.24", "via": "eth0"] as [String: Any], "wifi": ["on": false], "can_reconnect": true]
         case "lan":
             func rule(_ id: String, _ name: String, _ proto: String, _ ext: String, _ ip: String, _ port: String, _ on: Bool) -> [String: Any] {
                 ["id": id, "name": name, "proto": proto, "ext_port": ext, "ip": ip, "port": port, "enabled": on]
@@ -163,7 +174,8 @@ extension Demo {
         case "outages":
             func out(_ ago: Int, _ minutes: Int, _ cause: String) -> [String: Any] { ["start": now - ago, "end": now - ago + minutes * 60, "cause": cause] }
             let week: [String: Any] = ["count": 1, "seconds": 840, "off_count": 1, "off_seconds": 2400], month: [String: Any] = ["count": 3, "seconds": 5040, "off_count": 1, "off_seconds": 2400]
-            return ["on": true, "week": week, "month": month, "entries": [out(90_000, 14, "isp"), out(260_000, 40, "power"), out(900_000, 38, "isp")]]
+            let cycle: [String: Any] = ["every": 86_400, "count": 6, "last": now - 30_000, "next": now + 56_400, "scheduled": false]
+            return ["on": true, "cycle": cycle, "week": week, "month": month, "entries": [out(90_000, 14, "isp"), out(260_000, 40, "power"), out(900_000, 38, "isp")]]
         case "weekly":
             func top(_ name: String, _ bytes: Double) -> [String: Any] { ["name": name, "bytes": bytes] }
             return ["counted": true, "down": 71_000_000_000, "up": 8_200_000_000, "top": [top("Living room TV", 38_000_000_000), top("Ayaan's iPhone", 14_000_000_000)],
@@ -246,7 +258,7 @@ extension Demo {
             p("logs", "Logs", "System log, live connections and diagnostics"),
             p("sites", "Sites people use", "The top sites and apps of every device, and counting them on or off"),
             p("software", "Store", "Install, update and remove packages"),
-            p("system", "Firmware and backups", "Also schedules, USB sharing and the outage log. A backup holds every password", true),
+            p("system", "Firmware and backups", "Also schedules, USB sharing, the outage log and alerts sent by the router. A backup holds every password", true),
             p("terminal", "Terminal and LuCI", "Root on the router", true),
             p("doorman", "Package files and web address", "Install a package from a file, allow package updates, open the web app away from home", true),
         ]
@@ -321,6 +333,7 @@ struct DemoPage: View {
         case "theme": LookView()
         case "alerts": AlertsView()
         case "lock": LockView()
+        case "push": RouterAlertsView()
         case "about": AboutView()
         case "terminal": RouterTerminal()
         case "setup": QuickSetupView()

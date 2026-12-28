@@ -20,7 +20,7 @@ struct Place: Identifiable {
 @MainActor
 enum Places {
     static let internet: [Place] = [
-        Place("Internet connection", "Cable, PPPoE or WiFi", "globe", "wan pppoe dhcp static isp cable access point") { InternetView() },
+        Place("Internet connection", "Cable, PPPoE or WiFi", "globe", "wan pppoe dhcp static isp cable access point reconnect redial") { InternetView() },
         Place("Backup internet", "Takes over when the main one fails", "arrow.triangle.branch", "failover dual wan second usb modem phone hotspot 4g 5g lte") { FailoverView() },
         Place("VPN", "WireGuard for chosen devices", "lock.shield", "wireguard tunnel privacy country kill switch") { VpnView() },
         Place("Dynamic DNS", "A name that leads to your home", "at", "ddns duckdns no-ip name address public ip") { DdnsView() },
@@ -54,6 +54,7 @@ enum Places {
     static let app: [Place] = [
         Place("Theme", "Light, dark, colours, snow", "paintpalette", "mode night day pitch black oled colours colors look appearance style winter christmas") { LookView() },
         Place("Alerts", "The router's news as notifications", "bell", "notifications sound mute background") { AlertsView() },
+        Place("Alerts sent by the router", "To ntfy, Telegram or Discord, also while this phone sleeps", "paperplane", "push webhook bot channel notifications", needs: ["system"]) { RouterAlertsView() },
         Place("App lock", "Face ID, Touch ID or passcode", "faceid", "fingerprint face pin security") { LockView() },
         Place("Routers and Tailscale", "Switch, add or change a router", "wifi.router", "settings token address connection switch add another sign in") { SettingsView() },
         Place("Check for updates", "App and router, from GitHub", "arrow.triangle.2.circlepath", "doorman new version upgrade") { UpdatesView() },

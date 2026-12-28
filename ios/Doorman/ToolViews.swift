@@ -101,6 +101,7 @@ struct OutagesView: View {
                 if now.exists {
                     Section { DotRow(.red, "Internet is down now", "Since \(Clock.stamp(now["start"].int)) · \(OutagesView.cause(now["cause"].string))") }
                 }
+                if d["cycle"].exists { cycle(d["cycle"]) }
                 Section("In total") {
                     Text("Last 7 days").subtitle(total(d["week"]))
                     Text("Last 30 days").subtitle(total(d["month"]))
@@ -132,6 +133,29 @@ struct OutagesView: View {
             }
         }
         .page("Outages", ui)
+    }
+
+    /// The provider hangs up a fixed time after every dial. Dialling at night moves that to the night.
+    private func cycle(_ c: J) -> some View {
+        let half = (c["every"].int + 900) / 1800, next = c["next"].int, planned = c["scheduled"].bool
+        let every = half % 2 == 0 ? "\(half / 2)" : "\(half / 2).5"
+        // In steps: the compiler gives up on one long sum.
+        var text = "The last \(c["count"].int) connections that ended by themselves lasted equally long. Last time \(Clock.stamp(c["last"].int))"
+        text += next > 0 ? ", next probably \(Clock.stamp(next))." : "."
+        text += planned ? " A reconnect is scheduled, so it should stop soon." : " Reconnecting at night moves it to when nobody notices."
+        let line = text
+        return Section {
+            DotRow(.orange, "Your provider seems to reset the connection every \(every) hours", line)
+            if !planned && app.can("system") {
+                TapRow("Schedule a reconnect") {
+                    ui.open {
+                        TaskForm(actions: [("wan_reconnect", "Reconnect the internet")]) { action, time, days in
+                            app.act("Scheduled") { try await app.api.post("schedule_add", ["action": action, "time": time, "days": days]) }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func total(_ t: J) -> String {
@@ -258,7 +282,7 @@ struct SchedulesView: View {
             let list = r["schedules"].array
             List {
                 Section(footer: Text("Runs on the router, so it works even when your phone is off. Times are the router's clock.")) {
-                    if list.isEmpty { Note("Nothing scheduled. Ideas: restart the router every Monday at 4:00, guest WiFi off at 23:00, a lag test every Sunday night.") }
+                    if list.isEmpty { Note("Nothing scheduled. Ideas: restart the router every Monday at 4:00, reconnect the internet at night, guest WiFi off at 23:00, a lag test every Sunday night.") }
                     ForEach(list, id: \.["id"].string) { s in
                         SwitchRow(Clock.show(s["time"].string) + "  " + s["title"].string, SchedulesView.days(s["days"].string), on: s["enabled"].bool) { on in
                             app.act(on ? "Schedule on" : "Schedule off") { try await app.api.post("schedule_set", ["id": s["id"].string, "enabled": on]) }

@@ -26,21 +26,47 @@ struct NetMap {
 
     init(devices: [Device], map: J, up: Bool, name: String, protect: Bool) {
         let nodes = map["nodes"].array, links = map["links"]
-        let own = Set(nodes.flatMap { [$0["mac"].string.lowercased(), $0["lan_mac"].string.lowercased()] })
+        var own = Set(nodes.flatMap { [$0["mac"].string.lowercased(), $0["lan_mac"].string.lowercased()] })
+        own.formUnion(map["self"].strings.map { $0.lowercased() })
         let ips = Set(nodes.compactMap { $0["ip"].text })
+        let online = devices.filter { d in d.online && !own.contains(d.mac.lowercased()) && !(!d.ip.isEmpty && ips.contains(d.ip)) }
         items = [Item(id: "internet", kind: .internet, label: up ? "Internet" : "Internet down", sub: "", icon: "globe", color: up ? .green : .red, parent: nil, via: ""),
                  Item(id: "router", kind: .router, label: name, sub: "", icon: "wifi.router", color: up ? .accentColor : .red, parent: 0, via: "wired")]
         var nodeAt: [String: Int] = [:]
         for n in nodes {
             let mac = n["mac"].string.lowercased(), linked = n["linked"].bool
             nodeAt[mac] = items.count
+            if n["kind"].string == "ap" {
+                let speed = n["speed"].int
+                let sub = [NetMap.portName(n["port"].string), NetMap.speedName(speed)].filter { !$0.isEmpty }.joined(separator: " · ")
+                items.append(Item(id: mac, kind: .node, label: n["name"].string, sub: sub, icon: "wifi.router", color: NetMap.slow(speed) ? .orange : .teal, parent: 1, via: "wired"))
+                continue
+            }
             items.append(Item(id: mac, kind: .node, label: n["name"].text ?? "Mesh router", sub: !linked ? "not linked" : n["signal"].exists ? "\(n["signal"].int) dBm" : "mesh",
                               icon: "wifi.router", color: linked ? .purple : .red, parent: 1, via: "mesh"))
         }
+        // Several devices on one port hang behind a switch, or an access point without Doorman.
+        var portAt: [String: Int] = [:]
+        if NetMap.groupPorts {
+            let taken = Set(nodes.compactMap { $0["port"].text })
+            var count: [String: Int] = [:]
+            for d in online {
+                let l = links[d.mac.lowercased()]
+                if l["via"].string == "wired", !l["under"].exists, let p = l["port"].text, !taken.contains(p) { count[p, default: 0] += 1 }
+            }
+            for (p, n) in count.sorted(by: { $0.key < $1.key }) where n > 1 {
+                portAt[p] = items.count
+                let sub = [plural(n, "device"), NetMap.speedName(map["ports"][p]["speed"].int)].filter { !$0.isEmpty }.joined(separator: " · ")
+                items.append(Item(id: "port " + p, kind: .node, label: NetMap.portName(p), sub: sub, icon: "cable.connector", color: .gray, parent: 1, via: "wired"))
+            }
+        }
         var groups: [Int: [Device]] = [:]
-        for d in devices where d.online && !own.contains(d.mac.lowercased()) && !(d.ip.isEmpty ? false : ips.contains(d.ip)) {
+        for d in online {
             let l = links[d.mac.lowercased()]
-            let parent = l["via"].string == "mesh" ? nodeAt[l["node"].string.lowercased()] ?? 1 : 1
+            var parent = 1
+            if let u = l["under"].text { parent = nodeAt[u.lowercased()] ?? 1 }
+            else if l["via"].string == "mesh" { parent = nodeAt[l["node"].string.lowercased()] ?? 1 }
+            else if l["via"].string == "wired", let p = portAt[l["port"].string] { parent = p }
             groups[parent, default: []].append(d)
         }
         var children: [Int: [Int]] = [:]
@@ -61,8 +87,9 @@ struct NetMap {
         }
         // Mesh routers sit spread out between the router's own devices.
         var around = children[1] ?? []
-        for (k, n) in nodeAt.values.sorted().enumerated() {
-            let middle: Double = Double(k) + 0.5, share: Double = Double(around.count - k + 1) / Double(nodeAt.count)
+        let between = (Array(nodeAt.values) + Array(portAt.values)).sorted()
+        for (k, n) in between.enumerated() {
+            let middle: Double = Double(k) + 0.5, share: Double = Double(around.count - k + 1) / Double(between.count)
             let place: Int = Int(middle * share) + k
             around.insert(n, at: min(max(0, place), around.count))
         }
@@ -73,25 +100,23 @@ struct NetMap {
     private static func item(_ d: Device, _ l: J, _ parent: Int, _ protect: Bool) -> Item {
         let via = l["via"].text ?? "unknown"
         var sub = ""
-        if via == "wired" { sub = "Cable" + (l["port"].text.map { " · " + $0.uppercased() } ?? "") }
+        if via == "wired" { sub = "Cable" + (l["port"].text.map { " · " + NetMap.portName($0) } ?? "") }
         if via == "wifi" { sub = [bandName(l["band"].string), l["signal"].exists ? "\(l["signal"].int) dBm" : ""].filter { !$0.isEmpty }.joined(separator: " · ") }
         let color: Color = d.state == "pending" && protect ? .orange : d.state == "blocked" ? .red : d.paused || d.pausedNow ? .gray : .green
-        return Item(id: d.mac.lowercased(), kind: .device, label: d.label, sub: sub, icon: icon(d), color: color, parent: parent, via: via == "mesh" ? "wifi" : via)
+        return Item(id: d.mac.lowercased(), kind: .device, label: DeviceTypes.label(d), sub: sub, icon: DeviceTypes.of(d).kind.icon, color: color, parent: parent, via: via == "mesh" ? "wifi" : via)
     }
 
-    static func icon(_ d: Device) -> String {
-        let n = (d.name + " " + d.hostname).lowercased()
-        func has(_ words: String) -> Bool { words.split(separator: " ").contains { n.contains($0) } }
-        if has("iphone android oneplus galaxy vivo redmi realme oppo pixel phone poco samsung xiaomi") { return "iphone" }
-        if has("ipad tablet") { return "ipad" }
-        if has("tv chromecast firestick roku hisense") { return "tv" }
-        if has("laptop desktop macbook ubuntu windows lenovo dell -pc") { return "laptopcomputer" }
-        if has("printer") { return "printer" }
-        if has("camera cam-") { return "video" }
-        if has("playstation xbox switch ps5 ps4") { return "gamecontroller" }
-        if has("esp tasmota shelly sonoff tuya bulb plug") { return "lightbulb" }
-        return "desktopcomputer"
+    /// "lan2" as it is printed on most routers: "LAN 2".
+    static func portName(_ p: String) -> String {
+        p.uppercased().replacingOccurrences(of: "^(LAN|ETH|WAN)([0-9])", with: "$1 $2", options: .regularExpression)
     }
+    static func speedName(_ mbit: Int) -> String {
+        if mbit <= 0 { return "" }
+        return mbit < 1000 ? "\(mbit) Mbps" : mbit % 1000 == 0 ? "\(mbit / 1000) Gbps" : String(format: "%.1f Gbps", Double(mbit) / 1000)
+    }
+    /// Less than an access point's cable should carry.
+    static func slow(_ mbit: Int) -> Bool { mbit > 0 && mbit <= 100 }
+    static var groupPorts: Bool { UserDefaults.standard.object(forKey: "map_ports") as? Bool ?? true }
 
     /// The internet on top, devices around the router, a mesh router's
     /// devices around it, facing away from the main router.
@@ -173,7 +198,7 @@ struct NetMapCanvas: View {
             var line = Path()
             line.move(to: a); line.addLine(to: b)
             let dash: [CGFloat] = i.via == "wired" ? [] : i.via == "mesh" ? [2, 5] : [6, 5]
-            ctx.stroke(line, with: .color(i.kind == .node ? Color.purple.opacity(0.6) : Color.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: i.via == "wired" ? 2 : 1.5, lineCap: .round, dash: dash))
+            ctx.stroke(line, with: .color(i.via == "mesh" ? Color.purple.opacity(0.6) : Color.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: i.via == "wired" ? 2 : 1.5, lineCap: .round, dash: dash))
             dots(ctx, a, b, i.down, t, .blue)
             dots(ctx, b, a, i.up, t, .orange)
         }
@@ -222,6 +247,8 @@ struct NetMapPage: View {
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag = CGSize.zero
     @State private var picked: String?
+    @StateObject private var ui = Popups()
+    @AppStorage("map_ports") private var ports = true
 
     var body: some View {
         GeometryReader { g in
@@ -238,20 +265,37 @@ struct NetMapPage: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaInset(edge: .bottom) {
-            Text("Line: cable. Dashes: WiFi. Dots: mesh. Tap a device to open it." + ((map?.hidden ?? 0) > 0 ? " \(map?.hidden ?? 0) more in Devices." : ""))
+            Text("Line: cable. Dashes: WiFi. Dots: mesh. Tap a device to open it. Add an access point's own Doorman to this app to see who is on it." + ((map?.hidden ?? 0) > 0 ? " \(map?.hidden ?? 0) more in Devices." : ""))
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8)
         }
         .navigationTitle("Network map")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button { zoom = 1; move = .zero } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }.accessibilityLabel("Show everything") } }
+        .toolbar {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Button { zoom = 1; move = .zero } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }.accessibilityLabel("Show everything")
+                Menu { Toggle("Group devices on one port", isOn: $ports) } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Map options")
+            }
+        }
+        .popups(ui)
         .navigationDestination(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) { if let picked { DeviceDetail(mac: picked) } }
-        .task { await watch() }
+        .task(id: ports) { await watch() }
     }
 
     private func tap(_ p: CGPoint, _ size: CGSize, _ map: NetMap) {
         let w = NetMapCanvas.way(map, size, zoom, move)
         func far(_ i: NetMap.Item) -> CGFloat { hypot(i.at.x * w.scale + w.x - p.x, i.at.y * w.scale + w.y - p.y) }
-        if let i = map.items.min(by: { far($0) < far($1) }), far(i) < 34, i.kind == .device { picked = i.id }
+        if let i = map.items.min(by: { far($0) < far($1) }), far(i) < 34 {
+            if i.kind == .device { picked = i.id } else if i.kind == .node { about(i, map) }
+        }
+    }
+
+    /// An access point, a port or a mesh router: what it is, and who is on it.
+    private func about(_ n: NetMap.Item, _ map: NetMap) {
+        let on = map.items.filter { i in i.parent.map { map.items[$0].id == n.id } ?? false }.map { "• " + $0.label }
+        var text = n.sub
+        if n.color == .orange { text += "\n\nThat is slow for an access point. Try another cable: a damaged one often falls back to 100 Mbps." }
+        if n.id.hasPrefix("port ") { text += "\n\nProbably a switch, or an access point that isn't in this app." }
+        ui.info(n.label, text + "\n\n" + (on.isEmpty ? "No devices are on it right now." : on.joined(separator: "\n")))
     }
 
     private func watch() async {
@@ -273,7 +317,7 @@ struct NetMapPage: View {
 extension NetMap {
     static func load(_ api: Api, _ name: String) async throws -> NetMap {
         async let i = api.get("info")
-        async let m = api.get("netmap")
+        async let m = NetOthers.load(api)
         let list = try await api.get("list")
         let up = (try? await i)?["wan"]["up"].bool ?? true
         return NetMap(devices: list["devices"].array.map { Device(j: $0) }, map: (try? await m) ?? J(nil), up: up, name: name, protect: list["enforce"].bool)
