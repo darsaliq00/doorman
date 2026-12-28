@@ -48,6 +48,8 @@ function info() {
 		tailscale_ip: trim(core.sh('tailscale ip -4 2>/dev/null | head -1')),
 		pending_change: core.pending_change(),
 		lights_on: core.cursor().get('doorman', 'main', 'lights_off') != '1',
+		// router, ap (access point) or switch
+		mode: require('doorman.mode').status().mode,
 		time: core.now(),
 	};
 }

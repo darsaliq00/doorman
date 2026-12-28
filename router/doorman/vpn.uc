@@ -282,7 +282,7 @@ function status() {
 function add(f) {
 	f ??= {};
 	if (!installed()) return { error: 'WireGuard is not installed on this router', need: 'wireguard-tools' };
-	if (require('doorman.mode').status().mode == 'ap')
+	if (require('doorman.mode').behind())
 		return { error: 'this router is an access point; the VPN has to run on the main router' };
 	let w = parse(f.conf);
 	if (w.error) return w;

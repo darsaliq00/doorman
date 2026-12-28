@@ -25,7 +25,7 @@ final class Lock: ObservableObject {
 
     static let shared = Lock()
     /// Requests that change nothing on the router.
-    private static let safe: Set<String> = ["confirm", "revert", "uplink_scan", "wifi_scan", "diagnostics", "terminal_stop", "speedtest", "bloat_test",
+    private static let safe: Set<String> = ["confirm", "revert", "uplink_scan", "wifi_scan", "diagnostics", "terminal_stop", "speedtest", "bloat_test", "jack_blink",
                                             "mesh_link_close", "ping", "traceroute", "backup"]
     /// A confirmed owner stays confirmed this long.
     private static let grace: TimeInterval = 60

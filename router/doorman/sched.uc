@@ -18,6 +18,7 @@ const ACTIONS = {
 	guest_on:   'Turn guest WiFi on',
 	guest_off:  'Turn guest WiFi off',
 	bloat_test: 'Run the lag test',
+	speed_test: 'Run the speed test',
 	game_on:    'Game mode on',
 	game_off:   'Game mode off',
 };
@@ -29,9 +30,12 @@ function list() {
 			time: s.time, days: s.days ?? '1234567', enabled: s.enabled != '0' });
 	});
 	sort(out, (a, b) => a.time < b.time ? -1 : 1);
-	// An access point has no internet connection of its own to reconnect.
+	// An access point has no internet connection of its own to reconnect, and a
+	// switch only restarts.
 	let can = { ...ACTIONS };
-	if (require('doorman.mode').status().mode == 'ap') delete can.wan_reconnect;
+	if (require('doorman.mode').behind()) for (let a in ['wan_reconnect', 'speed_test']) delete can[a];
+	if (require('doorman.mode').status().mode == 'switch') can = { reboot: ACTIONS.reboot };
+	if (core.small()) delete can.speed_test;
 	return { schedules: out, actions: can };
 }
 
@@ -112,6 +116,11 @@ function run(id) {
 	case 'guest_on':   require('doorman.wifi').guest_enable(true); break;
 	case 'guest_off':  require('doorman.wifi').guest_enable(false); break;
 	case 'bloat_test': require('doorman.bloat').test(false); break;
+	case 'speed_test': {
+		let r = require('doorman.diag').speedtest(false, true);
+		if (r.error) return r;
+		break;
+	}
 	case 'game_on':    require('doorman.game').set(true); break;
 	case 'game_off':   require('doorman.game').set(false); break;
 	}

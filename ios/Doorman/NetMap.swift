@@ -42,6 +42,12 @@ struct NetMap {
                 items.append(Item(id: mac, kind: .node, label: n["name"].string, sub: sub, icon: "wifi.router", color: NetMap.slow(speed) ? .orange : .teal, parent: 1, via: "wired"))
                 continue
             }
+            if n["kind"].string == "switch" {
+                let speed = n["speed"].int
+                let sub = [NetMap.portName(n["port"].string), NetMap.speedName(speed)].filter { !$0.isEmpty }.joined(separator: " · ")
+                items.append(Item(id: mac, kind: .node, label: n["name"].string, sub: sub, icon: "cable.connector.horizontal", color: NetMap.slow(speed) ? .orange : .green, parent: 1, via: "wired"))
+                continue
+            }
             items.append(Item(id: mac, kind: .node, label: n["name"].text ?? "Mesh router", sub: !linked ? "not linked" : n["signal"].exists ? "\(n["signal"].int) dBm" : "mesh",
                               icon: "wifi.router", color: linked ? .purple : .red, parent: 1, via: "mesh"))
         }
@@ -265,7 +271,7 @@ struct NetMapPage: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaInset(edge: .bottom) {
-            Text("Line: cable. Dashes: WiFi. Dots: mesh. Tap a device to open it. Add an access point's own Doorman to this app to see who is on it." + ((map?.hidden ?? 0) > 0 ? " \(map?.hidden ?? 0) more in Devices." : ""))
+            Text("Line: cable. Dashes: WiFi. Dots: mesh. Tap a device to open it. Add an access point's own Doorman to this app to see who is on it, or a switch's to see its name." + ((map?.hidden ?? 0) > 0 ? " \(map?.hidden ?? 0) more in Devices." : ""))
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8)
         }
         .navigationTitle("Network map")
@@ -293,7 +299,7 @@ struct NetMapPage: View {
     private func about(_ n: NetMap.Item, _ map: NetMap) {
         let on = map.items.filter { i in i.parent.map { map.items[$0].id == n.id } ?? false }.map { "• " + $0.label }
         var text = n.sub
-        if n.color == .orange { text += "\n\nThat is slow for an access point. Try another cable: a damaged one often falls back to 100 Mbps." }
+        if n.color == .orange { text += "\n\nThat is slow for an access point or a switch. Try another cable: a damaged one often falls back to 100 Mbps." }
         if n.id.hasPrefix("port ") { text += "\n\nProbably a switch, or an access point that isn't in this app." }
         ui.info(n.label, text + "\n\n" + (on.isEmpty ? "No devices are on it right now." : on.joined(separator: "\n")))
     }

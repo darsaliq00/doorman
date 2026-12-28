@@ -9,11 +9,17 @@ on:
     branches: [main]
     paths: ["ios/**", "tsbridge/**", ".github/workflows/ios.yml", "android/app/src/main/assets/router-setup.sh", "android/app/src/main/assets/devtypes.tsv", "router/doorman/mesh.sh"]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac to build on (Intel when the others are full)
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -59,10 +65,10 @@ jobs:
           for t in 0 1 2 3 4; do
             xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
             xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -tab $t
-            sleep 6
+            sleep 20
             xcrun simctl io "$DEV" screenshot shots/tab$t.png
           done
-          for p in device newmac same usage family profile limits timeline data speed blocks map internet vpn lag game networks forwards lan adguard outages weekly ports activity status firmware lights people access guest channel mesh package theme alerts push lock about terminal setup updates; do
+          for p in device newmac same usage family profile limits timeline data speed blocks map jacks dns speeds internet vpn lag game networks forwards lan adguard outages weekly ports activity status firmware lights people access guest channel mesh package theme alerts push lock about terminal setup updates; do
             xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
             xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -page $p
             sleep 4

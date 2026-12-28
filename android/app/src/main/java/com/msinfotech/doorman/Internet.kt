@@ -24,6 +24,7 @@ object Internet {
         val wifi = s.optJSONObject("wifi")
         return when (s.optString("how")) {
             "ap" -> "Cable to the main router (access point)"
+            "switch" -> "Cable to the main router (switch)"
             "wifi" -> "WiFi from \"${wifi?.optString("ssid")}\""
             else -> "Cable from the modem / ISP: " + when (wan?.optString("proto")) {
                 "pppoe" -> "PPPoE"; "static" -> "fixed address"; else -> "automatic (DHCP)"

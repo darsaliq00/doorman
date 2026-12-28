@@ -19,7 +19,7 @@ nft delete table inet doorman_game 2>/dev/null
 # update, if it was on).
 [ -f /usr/share/ucode/doorman/sites.uc ] && ucode -L /usr/share/ucode -e 'require("doorman.sites").wire(false)' >/dev/null 2>&1
 nft delete table inet doorman_portal 2>/dev/null
-while ip route del default metric 5 2>/dev/null; do :; done
+for r in default 0.0.0.0/1 128.0.0.0/1; do while ip route del $r metric 5 2>/dev/null; do :; done; done
 # VPN profiles are kept with the device list, and go with it.
 [ $PURGE = 1 ] && [ -f /usr/share/ucode/doorman/vpn.uc ] && ucode -L /usr/share/ucode -e 'require("doorman.vpn").purge()' >/dev/null 2>&1
 rm -f /usr/lib/sqm/doorman_game.qos /etc/doorman/game.state /etc/doorman/extras-pending

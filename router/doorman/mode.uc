@@ -32,11 +32,25 @@ function bridge_section(c, name) {
 
 function as_list(v) { return v == null ? [] : type(v) == 'array' ? v : split('' + v, /[ ,]+/); }
 
+function is_switch(c) {
+	let wan = false, radio = false;
+	c.foreach('network', 'interface', (s) => { if (match(s['.name'], /^(wan|wwan)/) && (s.proto ?? 'none') != 'none') wan = true; });
+	c.foreach('wireless', 'wifi-device', () => { radio = true; });
+	return !wan && !radio && (length(c.get('network', 'lan', 'gateway') ?? '') > 0 || c.get('network', 'lan', 'proto') == 'dhcp');
+}
+
 // Access point mode is on when Doorman turned it on and the WAN is still off
 // (after an automatic undo the WAN is back, so it counts as router mode).
+//
+// "switch": OpenWrt on a network switch. No internet port and no WiFi of its
+// own, and the way out is another router on the home network.
 function current_mode(c) {
+	if (is_switch(c)) return 'switch';
 	return c.get('doorman', 'main', 'mode') == 'ap' && c.get('network', 'wan', 'disabled') == '1' ? 'ap' : 'router';
 }
+
+// Is there a main router in front of this device, which does the internet?
+function behind() { return current_mode(core.cursor()) != 'router'; }
 
 function status() {
 	let c = core.cursor();
@@ -57,10 +71,11 @@ function status() {
 function to_ap(f) {
 	f ??= {};
 	let c0 = core.cursor();
+	if (current_mode(c0) == 'switch') return { error: 'this is a switch: the main router does the rest' };
 	if (current_mode(c0) == 'ap') return { error: 'already in access point mode' };
 	// Internet over WiFi can't feed an access point: devices behind it would get
 	// no proper address from the main router (that needs a cable).
-	if (c0.get('wireless', 'dm_uplink') == 'wifi-iface' && c0.get('wireless', 'dm_uplink', 'disabled') != '1')
+	if (c0.get('wireless', 'dm_uplink') == 'wifi-iface' && (c0.get('wireless', 'dm_uplink', 'disabled') != '1' || c0.get('wireless', 'dm_uplink', 'dm_parked')))
 		return { error: 'Internet over WiFi is on. Access point mode needs a cable to the main router: turn Internet over WiFi off first.' };
 	let addr = f.addr == 'static' ? 'static' : 'dhcp';
 	if (addr == 'static') {
@@ -153,4 +168,4 @@ function dhcp_server(on) {
 	});
 }
 
-return { status, to_ap, to_router, dhcp_server };
+return { status, behind, to_ap, to_router, dhcp_server };

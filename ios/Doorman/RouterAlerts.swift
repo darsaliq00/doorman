@@ -44,7 +44,7 @@ struct RouterAlertsView: View {
         let list = d["events"].array
         return Section(header: Text("Which alerts"), footer: Text("Every alert starts with the router's name. The same alert comes at most every 5 minutes. While the internet is down nothing can be sent: you hear about it, and how long it took, when it is back.")) {
             ForEach(list, id: \.["id"].string) { e in
-                SwitchRow(e["title"].string, on: e["on"].bool) { on in
+                SwitchRow(e["title"].string, e["note"].string.isEmpty ? nil : e["note"].string, on: e["on"].bool) { on in
                     let id = e["id"].string
                     let ids = list.filter { $0["id"].string == id ? on : $0["on"].bool }.map { $0["id"].string }
                     set("Saved", ["events": ids])

@@ -15,8 +15,9 @@ let core = require('doorman.core');
 
 const IFACE = 'wanb';
 const WIFI = 'wwan';
-const MAIN_METRIC = 10;
+const MAIN_METRIC = 10;      // given to the main connection before 4.7.0
 const FRONT = 5;             // metric of the route that takes over
+const HALVES = ['0.0.0.0/1', '128.0.0.0/1'];
 const FAILS = 3;             // checks in a row before switching
 const GOOD = 6;              // checks in a row before switching back
 const STATE = core.RUN + '/failover.json';
@@ -83,6 +84,8 @@ function status() {
 		main: { up: ml.up, ok: ml.up && (!on || (st.main_ok ?? true)), address: ml.address },
 		backup: b ? { kind: b == WIFI ? 'wifi' : 'cable', up: bl.up, ok: on ? !!st.backup_ok : bl.up, address: bl.address,
 			device: b == WIFI ? (c.get('wireless', 'dm_uplink', 'ssid') ?? '') : (c.get('network', IFACE, 'device') ?? ''),
+			// The WiFi client is off so that your own WiFi works: "range" or "same" (uplink.uc).
+			parked: b == WIFI && c.get('wireless', 'dm_uplink', 'disabled') == '1' ? (c.get('wireless', 'dm_uplink', 'dm_parked') ?? null) : null,
 			proto: c.get('network', b, 'proto') } : null,
 		candidates: cand.list, vlan: cand.vlan,
 	};
@@ -95,81 +98,123 @@ function wan_zone(c) {
 }
 
 function drop_front() {
-	for (let i = 0; i < 3 && system(sprintf('ip route del default metric %d 2>/dev/null', FRONT)) == 0; i++);
+	for (let to in ['default', ...HALVES])
+		for (let i = 0; i < 3 && system(sprintf('ip route del %s metric %d 2>/dev/null', to, FRONT)) == 0; i++);
 }
-
-// f: { on, device, proto: dhcp|pppoe|static, username, password, ipaddr,
-//      netmask, gateway, wifi }. wifi: the WiFi uplink instead of a cable.
-// Without either, the backup that exists is used.
-function set(f) {
-	f ??= {};
-	if (require('doorman.mode').status().mode == 'ap') return { error: 'this router is an access point: the main router handles the internet' };
-	let reload = ['/etc/init.d/network reload', '/etc/init.d/firewall reload'];
-	return core.apply(['network', 'firewall', 'doorman'], reload, (c) => {
-		if (c.get('network', 'wan') != 'interface') return { error: 'this router has no WAN interface' };
-		let z = wan_zone(c);
-		if (!z) return { error: 'no internet (wan) firewall zone' };
-		let br = lan_bridge(c);
-		// The port of an earlier backup goes back to the LAN.
-		let give_back = () => {
-			let port = c.get('doorman', 'failover', 'port');
-			if (port && br && !(port in as_list(br.ports))) c.set('network', br['.name'], 'ports', [...as_list(br.ports), port]);
-			c.delete('doorman', 'failover', 'port');
-			c.delete('network', IFACE);
-			c.set('firewall', z['.name'], 'network', filter(as_list(z.network), (n) => n != IFACE));
-			br = lan_bridge(c); z = wan_zone(c);
-		};
-		c.set('doorman', 'failover', 'failover');
-		if (!f.on) {
-			give_back();
-			if (c.get('network', 'wan', 'metric') == '' + MAIN_METRIC) c.delete('network', 'wan', 'metric');
-			c.delete('doorman', 'failover');
-			return null;
-		}
-		if (f.device) {
-			let proto = f.proto ?? 'dhcp';
-			if (!(proto in ['dhcp', 'pppoe', 'static'])) return { error: 'pick automatic, PPPoE or fixed address' };
-			if (!is_dev(f.device)) return { error: 'bad port' };
-			give_back();
-			let pick = filter(candidates(c).list, (x) => x.device == f.device)[0];
-			if (!pick) return { error: 'that port can\'t be used for a second connection' };
-			if (br && f.device in as_list(br.ports)) {
-				c.set('network', br['.name'], 'ports', filter(as_list(br.ports), (p) => p != f.device));
-				c.set('doorman', 'failover', 'port', f.device);
-			}
-			c.set('network', IFACE, 'interface');
-			c.set('network', IFACE, 'device', f.device);
-			c.set('network', IFACE, 'proto', proto);
-			c.set('network', IFACE, 'metric', '30');
-			if (proto == 'pppoe') {
-				if (!length('' + (f.username ?? '')) || !length('' + (f.password ?? ''))) return { error: 'PPPoE needs the user name and password from your ISP' };
-				c.set('network', IFACE, 'username', '' + f.username);
-				c.set('network', IFACE, 'password', '' + f.password);
-				c.set('network', IFACE, 'ipv6', '0');
-			} else if (proto == 'static') {
-				if (!is_ip(f.ipaddr) || !is_ip(f.gateway) || (f.netmask && !is_ip(f.netmask))) return { error: 'a fixed address needs the address, netmask and gateway' };
-				c.set('network', IFACE, 'ipaddr', f.ipaddr);
-				c.set('network', IFACE, 'netmask', f.netmask || '255.255.255.0');
-				c.set('network', IFACE, 'gateway', f.gateway);
-			}
-			c.set('firewall', z['.name'], 'network', [...as_list(z.network), IFACE]);
-		} else if (f.wifi) {
-			if (c.get('network', WIFI) != 'interface') return { error: 'join a WiFi network first' };
-			give_back();
-		} else if (!backup_iface(c)) return { error: 'pick what the second connection is plugged into, or set up internet over WiFi first' };
-		// Each connection needs its own place in line.
-		if (!c.get('network', 'wan', 'metric')) c.set('network', 'wan', 'metric', '' + MAIN_METRIC);
-		c.set('doorman', 'failover', 'on', '1');
-	});
-}
-
-// --- The watcher's side ---
 
 function answers(dev) {
 	if (!is_dev(dev)) return false;
 	for (let t in TARGETS) if (system(sprintf('ping -c 1 -W 2 -I %s %s >/dev/null 2>&1', dev, t)) == 0) return true;
 	return false;
 }
+
+// Puts the backup in front. The main connection normally has metric 0, which
+// no default route can beat, but two halves of the internet do: they are more
+// exact. Not past a VPN that takes everything, though: that keeps its place.
+function put_front(c, ml, bl) {
+	let via = length(bl.gateway ?? '') && bl.gateway != '0.0.0.0' ? 'via ' + bl.gateway + ' ' : '';
+	let other = false;
+	for (let l in split(trim(core.sh('ip route show default 2>/dev/null')), '\n')) {
+		let d = match(l, / dev ([^ ]+)/)?.[1];
+		if (d && d != ml.dev && d != bl.dev) other = true;
+	}
+	for (let to in (other || +(c.get('network', 'wan', 'metric') ?? 0) > FRONT ? ['default'] : HALVES))
+		system(sprintf('ip route replace %s %sdev %s metric %d 2>/dev/null', to, via, bl.dev, FRONT));
+}
+
+// Setting up a backup must never cost the main connection: if it worked
+// before and doesn't afterwards, "doorman wan-heal" dials again, like
+// "Reconnect now" in the app. It also covers the automatic undo.
+function heal_later() {
+	let m = live('wan');
+	if (m.up && answers(m.dev))
+		system('/usr/bin/doorman wan-heal >/dev/null 2>&1 </dev/null &');
+}
+
+function heal() {
+	let fails = 0, dialled = 0;
+	for (let i = 0; i < 16 && dialled < 2; i++) {
+		system('sleep 15');
+		let m = live('wan');
+		if (m.up && answers(m.dev)) { fails = 0; continue; }
+		// Dialling takes a while by itself.
+		if (++fails < 4) continue;
+		if (core.cursor().get('network', 'wan', 'disabled') == '1') return;
+		system('logger -t doorman "the main internet did not come back after a change: dialling again"');
+		system('ifup wan >/dev/null 2>&1');
+		fails = 0; dialled++;
+	}
+}
+
+// f: { on, device, proto: dhcp|pppoe|static, username, password, ipaddr,
+//      netmask, gateway, wifi }. wifi: the WiFi uplink instead of a cable.
+// Without either, the backup that exists is used. Edits [c]; null, or { error }.
+function change(c, f) {
+	if (c.get('network', 'wan') != 'interface') return { error: 'this router has no WAN interface' };
+	let z = wan_zone(c);
+	if (!z) return { error: 'no internet (wan) firewall zone' };
+	let br = lan_bridge(c);
+	// The port of an earlier backup goes back to the LAN.
+	let give_back = () => {
+		let port = c.get('doorman', 'failover', 'port');
+		if (port && br && !(port in as_list(br.ports))) c.set('network', br['.name'], 'ports', [...as_list(br.ports), port]);
+		c.delete('doorman', 'failover', 'port');
+		c.delete('network', IFACE);
+		c.set('firewall', z['.name'], 'network', filter(as_list(z.network), (n) => n != IFACE));
+		br = lan_bridge(c); z = wan_zone(c);
+	};
+	c.set('doorman', 'failover', 'failover');
+	if (!f.on) {
+		give_back();
+		if (c.get('network', 'wan', 'metric') == '' + MAIN_METRIC) c.delete('network', 'wan', 'metric');
+		c.delete('doorman', 'failover');
+		return null;
+	}
+	if (f.device) {
+		let proto = f.proto ?? 'dhcp';
+		if (!(proto in ['dhcp', 'pppoe', 'static'])) return { error: 'pick automatic, PPPoE or fixed address' };
+		if (!is_dev(f.device)) return { error: 'bad port' };
+		give_back();
+		let pick = filter(candidates(c).list, (x) => x.device == f.device)[0];
+		if (!pick) return { error: 'that port can\'t be used for a second connection' };
+		if (br && f.device in as_list(br.ports)) {
+			c.set('network', br['.name'], 'ports', filter(as_list(br.ports), (p) => p != f.device));
+			c.set('doorman', 'failover', 'port', f.device);
+		}
+		c.set('network', IFACE, 'interface');
+		c.set('network', IFACE, 'device', f.device);
+		c.set('network', IFACE, 'proto', proto);
+		c.set('network', IFACE, 'metric', '30');
+		if (proto == 'pppoe') {
+			if (!length('' + (f.username ?? '')) || !length('' + (f.password ?? ''))) return { error: 'PPPoE needs the user name and password from your ISP' };
+			c.set('network', IFACE, 'username', '' + f.username);
+			c.set('network', IFACE, 'password', '' + f.password);
+			c.set('network', IFACE, 'ipv6', '0');
+		} else if (proto == 'static') {
+			if (!is_ip(f.ipaddr) || !is_ip(f.gateway) || (f.netmask && !is_ip(f.netmask))) return { error: 'a fixed address needs the address, netmask and gateway' };
+			c.set('network', IFACE, 'ipaddr', f.ipaddr);
+			c.set('network', IFACE, 'netmask', f.netmask || '255.255.255.0');
+			c.set('network', IFACE, 'gateway', f.gateway);
+		}
+		c.set('firewall', z['.name'], 'network', [...as_list(z.network), IFACE]);
+	} else if (f.wifi) {
+		if (c.get('network', WIFI) != 'interface') return { error: 'join a WiFi network first' };
+		give_back();
+	} else if (!backup_iface(c)) return { error: 'pick what the second connection is plugged into, or set up internet over WiFi first' };
+	// The main connection is left alone: a new metric there would make it
+	// drop and dial again. The backups have higher ones already.
+	c.set('doorman', 'failover', 'on', '1');
+	return null;
+}
+
+function set(f) {
+	f ??= {};
+	if (require('doorman.mode').behind()) return { error: 'this router is an access point: the main router handles the internet' };
+	heal_later();
+	return core.apply(['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload'], (c) => change(c, f));
+}
+
+// --- The watcher's side ---
 
 let bad = 0, good = 0, n = 0, was_on = false;
 
@@ -192,11 +237,8 @@ function tick() {
 	let use = st.front ? 'backup' : 'main', before = st.using ?? 'main';
 	if (!st.front && bad >= FAILS && ml.up && st.backup_ok) st.front = true;
 	else if (st.front && (good >= GOOD || !ml.up || !bl.up)) { st.front = false; drop_front(); }
-	if (st.front) {
-		// Put in again each time: the backup's gateway may have changed.
-		let via = length(bl.gateway ?? '') && bl.gateway != '0.0.0.0' ? 'via ' + bl.gateway + ' ' : '';
-		system(sprintf('ip route replace default %sdev %s metric %d 2>/dev/null', via, bl.dev, FRONT));
-	}
+	// Put in again each time: the backup's gateway may have changed.
+	if (st.front) put_front(c, ml, bl);
 	use = st.front || (!ml.up && bl.up) ? 'backup' : 'main';
 	if (use != before && (use == 'main' ? ml.up : true)) {
 		st.using = use; st.since = core.now();
@@ -208,4 +250,4 @@ function tick() {
 	core.write_json(STATE, st);
 }
 
-return { status, set, tick, drop_front };
+return { status, set, change, tick, drop_front, heal_later, heal };

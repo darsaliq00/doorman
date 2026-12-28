@@ -55,6 +55,7 @@ case 'rename':  done(dev.set_fields(a[1], { name: a[2] ?? '' }));
 case 'forget':  done(dev.forget(a[1]));
 case 'enforce': done(dev.set_enforce(a[1] == 'on'));
 case 'apply':   exit(dev.apply_rules() ? 0 : 1);
+case 'ports-apply': require('doorman.jacks').apply_state(); exit(0);
 case 'revert':  exit(core.revert() ? 0 : 1);
 case 'selfcheck': out(require('doorman.report').selfcheck(a[1] == '--fix')); break;
 case 'diagnostics': print(require('doorman.report').bundle().text); break;
@@ -217,14 +218,19 @@ case 'watch':
 	alerts.boot_check();
 	require('doorman.rgb').reapply();       // a fixed light colour survives restarts
 	require('doorman.portal').apply_rules();
-	let extra = ['outages', 'history', 'online', 'presence', 'sites', 'screen', 'failover', 'block', 'ddns', 'weekly', 'push'], extras_at = core.now() + 120;
+	// A switch only looks after its ports: devices, limits and the internet
+	// are the main router's.
+	let only_switch = require('doorman.mode').status().mode == 'switch';
+	let extra = only_switch ? ['jacks', 'push'] : ['jacks', 'dns', 'outages', 'history', 'online', 'presence', 'sites', 'screen', 'uplink', 'failover', 'block', 'ddns', 'weekly', 'push'], extras_at = core.now() + 120;
 	while (true) {
-		for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
-		dev.refresh_pauses();
-		dev.wifi_bans();
+		if (!only_switch) {
+			for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
+			dev.refresh_pauses();
+			dev.wifi_bans();
+		}
 		try { require('doorman.rgb').tick(); } catch (e) {}
-		wifi.guest_timer();
-		try { wifi.rotate_timer(); } catch (e) { warn('guest password: ' + e.message + '\n'); }
+		if (!only_switch) wifi.guest_timer();
+		if (!only_switch) try { wifi.rotate_timer(); } catch (e) { warn('guest password: ' + e.message + '\n'); }
 		alerts.check();
 		for (let m in extra) try { require('doorman.' + m).tick(); } catch (e) { warn(sprintf('%s: %s\n', m, e.message)); }
 		// Doorman was installed without internet: get the optional packages once there is some.
@@ -235,6 +241,8 @@ case 'watch':
 		}
 		system(core.small() ? 'sleep 20' : 'sleep 10');
 	}
+
+case 'wan-heal': require('doorman.failover').heal(); exit(0);
 
 case 'health':
 	require('doorman.health').run();

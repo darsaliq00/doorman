@@ -15,6 +15,7 @@ class WifiPage(a: MainActivity) : Page(a) {
     private var steer: JSONObject? = null
 
     override suspend fun load() {
+        if (a.isSwitch) return
         data = a.api.get("wifi")
         steer = try { a.api.get("wifi_steer") } catch (e: Exception) { null }   // routers before 2.9.8
     }
@@ -37,6 +38,7 @@ class WifiPage(a: MainActivity) : Page(a) {
     /** The menu: a row for each WiFi, with what's behind it on a screen of its own. */
     override fun render(root: LinearLayout) {
         errorCard(root)
+        if (a.isSwitch) { root.card { row("A switch has no WiFi", "The WiFi settings are on your main router. Tap the title bar to switch to it.") }; return }
         val d = data ?: run { root.card { row("Loading WiFi…") }; return }
         val change = a.can("wifi")
 

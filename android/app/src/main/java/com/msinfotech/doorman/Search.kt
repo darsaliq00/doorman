@@ -70,6 +70,9 @@ object Search {
             Item("Restart WiFi", wifi, "reset radio", "restart wifi") { it.restartWifi() },
 
             Item("Interfaces", router, "wan lan bridge port network restart", at = "Interfaces") { Interfaces.open(it) },
+            Item("Ports and cables", router, "lan port socket cable ethernet speed 100 mbps errors loop switch vlan mirror trunk uplink turn off blink name limit cameras", popular = true) { it.openSub(PortsPage(it)) },
+            Item("DNS", router, "cloudflare google adguard 1.1.1.1 8.8.8.8 encrypted doh https private lookups names resolver") { it.openSub(DnsPage(it)) },
+            Item("Speed tests", router, "history graph every night automatic speedtest isp slow results") { it.openSub(SpeedsPage(it)) },
             Item("Networks", router, "vlan iot cameras separate subnet") { Networks.open(it) },
             Item("Internet connection", router, "wan pppoe dhcp static isp cable access point") { Internet.open(it) },
             Item("Backup internet", router, "failover dual wan second usb modem phone hotspot 4g 5g lte", popular = true) { Failover.open(it) },

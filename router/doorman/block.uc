@@ -88,7 +88,7 @@ function safe_addresses() {
 
 function no_dns() {
 	if (!fs.stat(BIN)) return 'this router has no dnsmasq, which this needs';
-	if (require('doorman.mode').status().mode == 'ap') return 'this router is an access point: the main router looks up the names';
+	if (require('doorman.mode').behind()) return 'this router is an access point: the main router looks up the names';
 	return null;
 }
 

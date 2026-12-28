@@ -16,6 +16,8 @@ struct HomeView: View {
     struct Snap {
         let info: J; let health: J; let game: J; let today: J
         let enforce: Bool; let devices: [Device]; let events: [J]; let bps: J
+        /// Only on a switch.
+        var jacks: [Jack] = []
     }
 
     private static func load(_ api: Api) async throws -> Snap {
@@ -26,7 +28,13 @@ struct HomeView: View {
         async let g = api.get("game")
         async let t = api.get("today")
         async let e = api.get("events", "since=0")
-        let info = try await i, list = try await l
+        let info = try await i
+        if info["mode"].string == "switch" {
+            let news: [J] = Array(((try? await e)?["events"].array ?? []).suffix(3).reversed())
+            let jacks = (try? await api.get("jacks"))?["ports"].array ?? []
+            return Snap(info: info, health: J(nil), game: J(nil), today: J(nil), enforce: false, devices: [], events: news, bps: J(nil), jacks: jacks.map { Jack(j: $0) })
+        }
+        let list = try await l
         let devices = list["devices"].array.map { Device(j: $0) }
         let events: [J] = Array(((try? await e)?["events"].array ?? []).suffix(3).reversed())
         return Snap(info: info, health: (try? await h) ?? J(nil), game: (try? await g) ?? J(nil), today: (try? await t) ?? J(nil),
@@ -36,30 +44,39 @@ struct HomeView: View {
     var body: some View {
         Loader(load: { try await HomeView.load($0) }) { d in
             List {
-                Group {
+                if d.info["mode"].string == "switch" {
                     update
-                    hero(d)
                     if d.info["pending_change"].exists { pending }
-                    waiting(d)
-                    Section { tiles(d) }.listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
-                    if app.can("terminal") { Section { PlaceRow(place: Places.tools[0]) } }
-                    favourites
-                }
-                Group {
-                    network(d)
-                    connection(d.health)
-                    Section { game(d.game) }
-                    recent(d.events)
-                    if app.can("restart", "wifi") { quick(d) }
-                    SupportCard()
-                }
+                    SwitchHome(ui: ui, info: d.info, events: d.events, jacks: d.jacks)
+                } else { whole(d) }
             }
+            .task(id: app.currentId + d.info["mode"].string) { app.isSwitch = d.info["mode"].string == "switch" }
         }
         .navigationTitle("Home")
         .popups(ui)
         .navigationDestination(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) { if let open { open.page() } }
         .task(id: app.currentId) { await live() }
         .task(id: "\(app.currentId)-\(app.reload)") { if let m = try? await NetOthers.load(app.api) { links = m } }
+    }
+
+    @ViewBuilder private func whole(_ d: Snap) -> some View {
+        Group {
+            update
+            hero(d)
+            if d.info["pending_change"].exists { pending }
+            waiting(d)
+            Section { tiles(d) }.listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+            if app.can("terminal") { Section { PlaceRow(place: Places.tools[0]) } }
+            favourites
+        }
+        Group {
+            network(d)
+            connection(d.health)
+            Section { game(d.game) }
+            recent(d.events)
+            if app.can("restart", "wifi") { quick(d) }
+            SupportCard()
+        }
     }
 
     /// The speeds, every few seconds while Home is on the screen.

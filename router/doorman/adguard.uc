@@ -281,4 +281,4 @@ function web() {
 	return { ok: true, port: p, auth: 'Basic ' + b64enc(cr.user + ':' + cr.pass) };
 }
 
-return { running, wired, summary, login, setup, wire, unwire, set_protection, set_filter, refresh, querylog, rule, web, installed };
+return { running, wired, call, lookup_works, summary, login, setup, wire, unwire, set_protection, set_filter, refresh, querylog, rule, web, installed };

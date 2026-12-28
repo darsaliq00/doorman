@@ -21,6 +21,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
     var filter = R.id.chipAll
 
     override suspend fun load() {
+        if (a.isSwitch) return
         snap = a.api.list()
         rates = a.api.speed()
         usage = try { a.api.usage() } catch (e: Exception) { emptyMap() }
@@ -49,6 +50,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
     }.toString() + s?.enforce
 
     override suspend fun tick(): Boolean {
+        if (a.isSwitch) return false
         rates = try { a.api.speed() } catch (e: Exception) { return false }
         // Every third tick (~9 s) also look for new devices, approvals and
         // devices going online or offline. Speeds alone update in place.
@@ -90,6 +92,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
     override fun render(root: LinearLayout) {
         errorCard(root)
         live.clear()
+        if (a.isSwitch) { root.card { row("Devices are on the main router", "A switch only passes their traffic on. Tap the title bar to switch to your main router: this switch is on its network map.") }; return }
         val inf = LayoutInflater.from(a)
         val all = snap?.devices.orEmpty()
         root.addView(inf.inflate(R.layout.item_header, root, false).also { bindHeader(it, all) })

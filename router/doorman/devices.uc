@@ -649,6 +649,7 @@ function move(from, to) {
 }
 
 function set_enforce(on) {
+	if (on && require('doorman.mode').status().mode == 'switch') return { error: 'a switch lets everything through: turn protection on at the main router' };
 	let c = core.cursor();
 	c.set('doorman', 'main', 'enforce', on ? '1' : '0');
 	c.commit('doorman');

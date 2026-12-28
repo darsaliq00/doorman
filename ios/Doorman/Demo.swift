@@ -126,6 +126,27 @@ extension Demo {
             let upstairs: [String: Any] = ["mac": "02:00:00:00:00:11", "name": "Upstairs", "ip": "192.168.1.2", "linked": true, "signal": -61]
             let office: [String: Any] = ["mac": "02:00:00:00:00:22", "name": "Office", "kind": "ap", "linked": true, "port": "lan3", "speed": 1000]
             return ["links": links, "nodes": [upstairs, office], "ports": ["lan2": ["speed": 1000], "lan3": ["speed": 1000]], "mode": "router"]
+        case "jacks":
+            func jack(_ id: String, _ title: String, _ speed: Int, _ more: [String: Any] = [:]) -> [String: Any] {
+                let base: [String: Any] = ["id": id, "title": title, "name": "", "on": true, "up": speed > 0, "speed": speed, "rx": 310_000_000, "tx": 5_200_000_000, "errors": 0, "drops": 0, "job": "lan", "can_blink": true, "devices": [String]()]
+                return base.merging(more) { _, b in b }
+            }
+            let slow: [String: Any] = ["level": "warn", "title": "Only 100 Mbps", "text": "Both ends can do 1000 Mbps. Often a bad cable or a loose plug."]
+            func job(_ id: String, _ title: String, _ text: String) -> [String: Any] { ["id": id, "title": title, "text": text] }
+            return ["kind": "dsa", "mode": "router", "can": ["off": true, "restart": true, "blink": true, "jobs": true], "uplink": "wan", "time": now, "switch": NSNull(),
+                    "jobs": [job("lan", "Home", "The same network as your other devices"), job("guest", "Guest", "Internet only, not your other devices"), job("cameras", "Cameras, no internet", "You can watch them at home, but they cannot reach the internet")],
+                    "ports": [jack("wan", "WAN", 2500, ["wan": true, "uplink": true, "job": NSNull()]), jack("lan1", "LAN 1", 0), jack("lan2", "TV", 1000, ["name": "TV", "devices": [tv]]),
+                              jack("lan3", "LAN 3", 100, ["trouble": slow, "errors": 214]), jack("lan4", "Camera", 1000, ["name": "Camera", "job": "cameras"])]]
+        case "dns":
+            func dns(_ id: String, _ title: String, _ text: String) -> [String: Any] { ["id": id, "title": title, "text": text] }
+            return ["via": "router", "provider": "cloudflare", "encrypted": true, "installed": true, "fallback": false, "isp": ["203.0.113.53"],
+                    "providers": [dns("cloudflare", "Cloudflare", "Fast, keeps little"), dns("google", "Google", "Fast, everywhere"), dns("adguard", "AdGuard", "Also blocks ads and trackers")]]
+        case "speeds":
+            let tests: [[String: Any]] = (0..<24).map { i in
+                let wave = sin(Double(i) * 1.3) * 40_000_000, dip = i == 15 ? 150_000_000.0 : 0
+                return ["time": now - (24 - i) * 86_400, "down": 250_000_000 + wave - dip, "up": 92_000_000 + wave / 5, "ping": 12 + i % 4, "auto": true]
+            }
+            return ["on": true, "time": "04:10", "entries": tests, "megabytes": 33, "can": true, "upload_needs": NSNull()]
         case "push":
             let titles: [(String, String, Bool)] = [("internet", "Internet was down", true), ("new_device", "New device", true), ("reboot", "Power cuts and unexpected restarts", true),
                                                     ("temp", "Router running hot", true), ("login", "SSH or LuCI login", true), ("loss", "ISP dropping packets", false), ("presence", "A device came home or left", false)]
@@ -143,7 +164,9 @@ extension Demo {
         case "game_ping": return ["ping_ms": 19.4, "jitter_ms": 1.2, "lost": 0]
         case "router_status":
             let features: [String: Any] = ["failover": ["on": true, "ready": true, "active": "main"] as [String: Any], "vpn": ["count": 1, "on": 1, "devices": 1, "connected": 1],
-                                           "ddns": ["on": true, "host": "home.example.org"] as [String: Any], "networks": 2, "schedules": 2, "people": 1]
+                                           "ddns": ["on": true, "host": "home.example.org"] as [String: Any], "networks": 2, "schedules": 2, "people": 1,
+                                           "ports": ["mode": "router", "count": 5, "up": 4, "trouble": 1] as [String: Any], "dns": ["via": "router", "provider": "cloudflare", "encrypted": true] as [String: Any],
+                                           "speed_test": ["on": true, "last": ["down": 261_000_000]] as [String: Any]]
             func program(_ name: String, _ cpu: Double, _ memory: Double) -> [String: Any] { ["name": name, "cpu": cpu, "memory": memory] }
             let programs: [String: Any] = ["cpu": [program("uhttpd", 3.1, 9_000_000), program("tailscaled", 1.4, 48_000_000)], "memory": [program("tailscaled", 1.4, 48_000_000), program("uhttpd", 3.1, 9_000_000)]]
             return ["problems": [[String: Any]](), "model": "OpenWrt One", "firmware": "OpenWrt 25.12.6", "uptime": 412_800, "loads": [0.18, 0.12, 0.09], "cores": 2, "cpu": 7,
@@ -303,6 +326,9 @@ struct DemoPage: View {
         switch name {
         case "timeline": UseTimeline(who: "Sara", query: "id=p_1", target: ["id": "p_1"])
         case "map": NetMapPage()
+        case "jacks": PortsView()
+        case "dns": DnsView()
+        case "speeds": SpeedsView()
         case "internet": InternetView()
         case "vpn": VpnView()
         case "lag": LagView()

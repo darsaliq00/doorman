@@ -18,6 +18,13 @@ class HomePage(a: MainActivity) : Page(a) {
 
     override suspend fun load() {
         info = a.api.get("info")
+        a.isSwitch = info?.optString("mode") == "switch"
+        if (a.isSwitch) {
+            jacks = try { a.api.get("jacks").optJSONArray("ports")?.objects().orEmpty().map { Jack(it) } } catch (e: Exception) { emptyList() }
+            events = a.api.events(0).optJSONArray("events")?.objects()?.takeLast(8)?.reversed().orEmpty()
+            Updater.checkInBackground(a, force)
+            return
+        }
         health = a.api.get("health", "hours=24&minutes=180")
         events = a.api.events(0).optJSONArray("events")?.objects()?.takeLast(8)?.reversed().orEmpty()
         rates = a.api.speed()
@@ -28,6 +35,7 @@ class HomePage(a: MainActivity) : Page(a) {
         Updater.checkInBackground(a, force)
     }
 
+    private var jacks: List<Jack> = emptyList()
     private var snap: Snapshot? = null
     private var today: JSONObject? = null
     private var netmap: NetMap? = null
@@ -37,6 +45,7 @@ class HomePage(a: MainActivity) : Page(a) {
     private var ticks = 0
 
     override suspend fun tick(): Boolean {
+        if (a.isSwitch) return false
         rates = try { a.api.speed() } catch (e: Exception) { return false }
         speed?.show(null)
         miniMap?.setRates(rates)
@@ -54,6 +63,7 @@ class HomePage(a: MainActivity) : Page(a) {
         val i = info ?: run { root.card { row("Connecting to your router…", if (a.api.direct) "Over this phone's own network" else "Through the app's own Tailscale connection") }; return }
         val wan = i.optJSONObject("wan") ?: JSONObject()
         Updater.card(a, root)
+        if (a.isSwitch) { switchHome(root, i); return }
 
         val up = wan.optBoolean("up")
         val hs = health?.optJSONObject("summary")
@@ -160,6 +170,43 @@ class HomePage(a: MainActivity) : Page(a) {
         GameMode.card(a, root, game, GameMode.lastPing)
         recent(root)
         Support.card(a, root)
+    }
+
+    /** Home on a switch: its sockets instead of the internet, WiFi and devices. */
+    private fun switchHome(root: LinearLayout, i: JSONObject) {
+        val bad = jacks.filter { it.warns }
+        root.heroCard {
+            addView(TextView(context).apply {
+                text = if (bad.isEmpty()) "Switch is working" else "${bad.size} port${if (bad.size == 1) " needs" else "s need"} a look"
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall)
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(2))
+            })
+            note(i.optString("model").ifEmpty { "OpenWrt" }).apply { setTextColor(android.graphics.Color.WHITE); alpha = 0.85f }
+        }
+        if (!i.isNull("pending_change")) root.card(a.color(R.color.waiting_bg)) {
+            row("A change is waiting for confirmation", "The switch undoes it automatically if the app can't confirm it.")
+            buttons("Keep change" to { a.act("Change kept") { a.api.post("confirm") } })
+        }
+        val open = { a.openSub(PortsPage(a)) }
+        root.tiles(listOfNotNull(
+            Tile("${jacks.count { it.up }}", "ports in use of ${jacks.size}") { open() },
+            Tile(formatDuration(i.optLong("uptime")), "running"),
+            if (i.isNull("temperature")) null else Tile("${i.optInt("temperature")}°C", "temperature"),
+            i.optJSONObject("memory")?.let { Tile(formatBytes(it.optLong("available")), "memory free") },
+        ))
+        if (jacks.isNotEmpty()) {
+            root.sectionTitle("Ports")
+            root.card {
+                addView(JacksView(context, jacks) { open() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { setMargins(a.dp(10), a.dp(10), a.dp(10), 0) })
+                bad.forEach { j -> note("${j.title}: ${j.trouble!!.optString("title")}") }
+                buttons("Ports and cables" to { open() }, outlined = true)
+            }
+        }
+        if (a.can("terminal")) root.card { row("Terminal", "Command line on the switch") { TerminalActivity.open(a) } }
+        if (a.can("restart")) root.buttons("Reboot" to { a.reboot() }, outlined = true)
+        recent(root)
     }
 
     private fun quickButtons(root: LinearLayout) {

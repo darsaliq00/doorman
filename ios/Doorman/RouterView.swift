@@ -24,10 +24,14 @@ enum Places {
         Place("Backup internet", "Takes over when the main one fails", "arrow.triangle.branch", "failover dual wan second usb modem phone hotspot 4g 5g lte") { FailoverView() },
         Place("VPN", "WireGuard for chosen devices", "lock.shield", "wireguard tunnel privacy country kill switch") { VpnView() },
         Place("Dynamic DNS", "A name that leads to your home", "at", "ddns duckdns no-ip name address public ip") { DdnsView() },
+        Place("DNS", "Cloudflare, Google or AdGuard, encrypted", "text.magnifyingglass", "1.1.1.1 8.8.8.8 doh https private lookups names resolver provider") { DnsView() },
+        Place("Speed tests", "Results over time, a test every night", "gauge.with.dots.needle.67percent", "speedtest history graph automatic isp slow results") { SpeedsView() },
         Place("Lag under load", "Bufferbloat test and SQM", "timer", "bufferbloat grade test ping games calls sqm smart queue cake qos speed") { LagView() },
         Place("Outages", "When the internet was down, to show your ISP", "bolt.slash", "history down offline power cut isp report") { OutagesView() },
     ]
+    static let ports = Place("Ports and cables", "What is plugged in where, and how fast", "cable.connector.horizontal", "lan port socket ethernet speed 100 mbps errors loop switch vlan mirror trunk uplink turn off blink name limit cameras") { PortsView() }
     static let home: [Place] = [
+        ports,
         Place("DHCP and addresses", "Router address, fixed addresses", "number", "ip lan 192.168 netmask subnet dhcp range pool lease static reserve fixed") { LanView() },
         Place("Port forwarding", "Open a port to a device at home", "arrow.left.arrow.right", "open port nat game server") { ForwardsView() },
         Place("Networks", "Keep IoT, cameras, guests apart", "square.3.layers.3d", "vlan iot cameras separate subnet") { NetworksView() },
@@ -132,6 +136,7 @@ struct RouterView: View {
         async let a = optional(api, "adguard")
         async let b = optional(api, "bloat")
         (status, lan, ads, lag) = await (s, l, a, b)
+        if let mode = status?["features"]["ports"]["mode"].text { app.isSwitch = mode == "switch" }
     }
     private func optional(_ api: Api, _ action: String) async -> J? {
         guard let r = try? await api.get(action), !r["error"].exists || r["installed"].exists else { return nil }
@@ -140,10 +145,16 @@ struct RouterView: View {
 
     @ViewBuilder private var menu: some View {
         if let s = status { Section { NavigationLink { StatusView() } label: { StatusCard(s: s) } } }
-        group("Internet", Places.internet)
-        group("Home network", Places.home)
-        group("Tools", Places.tools)
-        group("This router", Places.router)
+        if app.isSwitch {
+            group("This switch", [Places.ports])
+            group("Tools", Places.tools.filter { $0.id != "Weekly report" })
+            group("This router", Places.router.filter { $0.id != "Quick setup" })
+        } else {
+            group("Internet", Places.internet)
+            group("Home network", Places.home)
+            group("Tools", Places.tools)
+            group("This router", Places.router)
+        }
         if app.can("restart") {
             Section {
                 TapRow("Restart the router", "The internet is off for about a minute", danger: true) { app.askReboot(ui) }
@@ -176,6 +187,15 @@ struct RouterView: View {
         case "Dynamic DNS":
             guard let d = on?["ddns"], d.exists else { return nil }
             return !d["on"].bool ? "Off" : d["error"].exists ? "Problem: tap to see it" : d["host"].text ?? "On"
+        case "DNS":
+            guard let d = on?["dns"], d.exists else { return nil }
+            return DnsView.summary(d)
+        case "Speed tests":
+            guard let t = on?["speed_test"], t.exists else { return nil }
+            return SpeedsView.summary(t)
+        case "Ports and cables":
+            guard let p = on?["ports"], p.exists else { return nil }
+            return PortsView.summary(p)
         case "Lag under load":
             guard let b = lag else { return nil }
             let sqm = b["sqm"]["configured"].bool && b["sqm"]["enabled"].bool

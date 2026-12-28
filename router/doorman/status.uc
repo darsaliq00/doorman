@@ -77,6 +77,9 @@ function features(who) {
 			devices: through },
 		ddns: dd ? { on: !!dd.on, host: dd.host, error: dd.error } : null,
 		networks: attempt(() => length(require('doorman.networks').list().networks)),
+		ports: attempt(() => { let l = require('doorman.jacks').status(true); return { mode: l.mode, count: length(l.ports), up: length(filter(l.ports, (p) => p.up)), trouble: length(filter(l.ports, (p) => p.trouble && p.trouble.level != 'info')) }; }),
+		dns: attempt(() => { let d = require('doorman.dns').status(true); return { via: d.via, provider: d.provider, encrypted: d.encrypted }; }),
+		speed_test: attempt(() => { let s = require('doorman.diag').speeds(); return { on: s.on, last: s.entries[-1] ?? null }; }),
 		schedules: attempt(() => length(filter(require('doorman.sched').list().schedules, (s) => s.enabled))),
 		people: who?.role == 'owner' ? users : null,
 	};

@@ -180,6 +180,11 @@ class GuardService : Service() {
             "data_limit" to "Device reached its data limit",
             "data_day_80" to "Device used 80% of its daily data",
             "data_day_limit" to "Device reached its daily data limit",
+            "port_slow" to "A cable or port got slow",
+            "port_errors" to "Cable errors",
+            "port_drops" to "A port keeps losing its link",
+            "port_loop" to "Loop on the switch",
+            "dns_plain" to "Encrypted DNS stopped / works again",
             "schedule" to "Scheduled action ran",
             "selfcheck" to "Problem found after an update",
         )
@@ -236,15 +241,24 @@ class GuardService : Service() {
             "data_day_limit" -> "${who(d)} reached its daily data limit" to
                 "${formatBytes(d.optLong("used"))} of ${formatBytes(d.optLong("cap"))} today." +
                     if (d.optBoolean("paused")) " Its internet is paused until midnight (or until you resume it)." else ""
+            "port_slow" -> "${port(d)} is only ${NetMap.speedName(d.optInt("speed"))}" to
+                "It can do ${NetMap.speedName(d.optInt("could", 1000))}. Often a bad cable or a loose plug."
+            "port_errors" -> "Cable errors on ${port(d)}" to "${d.optInt("errors")} damaged packets in the last hour. Try another cable."
+            "port_drops" -> "${port(d)} keeps losing its link" to "${d.optInt("times")} times in ${d.optInt("minutes")} min. Often a loose plug or a bad cable."
+            "port_loop" -> "Loop on ${port(d)}" to "A cable leads back to the switch. Unplug it, or the whole network gets slow."
+            "dns_plain" -> "Encrypted DNS doesn't answer" to "The router asks ${d.optString("provider")} without encryption until it is back."
+            "dns_encrypted" -> "Encrypted DNS works again" to "Lookups through ${d.optString("provider")} are encrypted again."
             "schedule" -> "Scheduled: ${d.optString("title")}" to "Done by the router's schedule."
             else -> null
         }
+
+        private fun port(d: JSONObject) = d.optString("name").ifEmpty { NetMap.portName(d.optString("port")) }
 
         private fun who(d: JSONObject) = d.optString("name").ifEmpty { d.optString("mac") }
 
         /** Kinds muted together with their "all clear" follow-up. */
         fun muteKey(kind: String) = when (kind) {
-            "wan_up" -> "wan_down"; "failback" -> "failover"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"
+            "wan_up" -> "wan_down"; "failback" -> "failover"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"; "dns_encrypted" -> "dns_plain"
             "app_used" -> "time_used"
             "came_home", "left_home" -> "presence"; else -> kind
         }

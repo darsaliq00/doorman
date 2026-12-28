@@ -147,7 +147,13 @@ function snapshot() {
 	let mesh = require('doorman.mesh').status();
 	let nodes = map(mesh.routers ?? [], (r) => ({ mac: r.mac, name: r.name ?? '', ip: r.ip ?? '', linked: !!r.linked, signal: r.signal }));
 	let map_ = build(iw, fdb_entries(), mpp, signals, nodes, parse_arp(fs.readfile('/proc/net/arp')));
-	return { ...map_, ...hardware(map_.links), mode: require('doorman.mode').status().mode };
+	let hw = hardware(map_.links), mode = require('doorman.mode').status().mode;
+	// A switch doesn't say who is where, but it knows which sockets are in use.
+	if (mode == 'switch') {
+		hw.ports = {};
+		for (let p in require('doorman.jacks').status(true).ports) if (p.up) hw.ports[p.id] = { speed: p.speed };
+	}
+	return { ...map_, ...hw, mode };
 }
 
-return { snapshot, build, port_name, parse_iw, parse_showmacs, parse_fdb, parse_mpp, parse_signals, parse_arp, band };
+return { snapshot, build, fdb_entries, port_name, parse_iw, parse_showmacs, parse_fdb, parse_mpp, parse_signals, parse_arp, band };

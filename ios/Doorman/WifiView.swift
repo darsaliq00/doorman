@@ -7,6 +7,12 @@ struct WifiView: View {
     @StateObject private var ui = Popups()
 
     var body: some View {
+        if app.isSwitch {
+            NotOnSwitch(title: "A switch has no WiFi", text: "The WiFi settings are on your main router. Switch to it under Router, Routers and Tailscale.").navigationTitle("WiFi")
+        } else { wifi }
+    }
+
+    private var wifi: some View {
         Loader(load: { api -> (J, J) in
             async let d = api.get("wifi")
             async let s = api.get("wifi_steer")

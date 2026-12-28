@@ -3,6 +3,8 @@ package com.msinfotech.doorman
 /** The icon and colour of a menu row or choice, found by how its title starts. */
 enum class RowIcon(val drawable: Int, val color: Int, vararg val titles: String) {
     INTERFACES(R.drawable.ic_m_settings_ethernet, R.color.i_teal, "Interfaces", "Add VLAN"),
+    SOCKETS(R.drawable.ic_m_settings_ethernet, R.color.i_green, "Ports and cables"),
+    DNS(R.drawable.ic_m_dns, R.color.i_violet, "DNS"),
     NETWORKS(R.drawable.ic_m_lan, R.color.i_violet, "Networks"),
     INTERNET(R.drawable.ic_m_public, R.color.i_blue, "Internet connection", "Internet and home"),
     BACKUP_NET(R.drawable.ic_m_swap_horiz, R.color.i_orange, "Backup internet"),
