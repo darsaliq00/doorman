@@ -128,7 +128,7 @@ class GuardService : Service() {
                 continue
             }
             // One alert per device for who came or left; other kinds replace their last one.
-            Notify.event(this, "$pre$title", text, if (muteKey(kind) == "presence") "$routerId/presence/${d.optString("mac")}" else "$routerId/$kind")
+            Notify.event(this, "$pre$title", text, if (muteKey(kind) == "presence") "$routerId/presence/${d.optString("mac")}" else if (d.has("profile")) "$routerId/$kind/${d.optString("id")}/${d.optString("app")}" else "$routerId/$kind")
         }
         if (events.isNotEmpty()) prefs.setLastEvent(routerId, events.maxOf { it.optLong("seq") })
     }
@@ -161,6 +161,10 @@ class GuardService : Service() {
             "isp_loss" to "ISP dropping packets",
             "unexpected_reboot" to "Power cuts and unexpected restarts",
             "time_request" to "A child asks for more time",
+            "time_used" to "A child's time is used up",
+            "new_app" to "A child uses a new app",
+            "night_use" to "A child is online late",
+            "vpn_likely" to "A child may be going around the rules",
             "presence" to "A device came home or left",
             "weekly_report" to "Weekly report on Sundays",
             "guest_password" to "New guest WiFi password",
@@ -202,6 +206,12 @@ class GuardService : Service() {
                     "${OutagesPage.span(d.optLong("from"), d.optLong("to"))}. Probably a power cut, or someone pulled the plug."
                 else "Router restarted unexpectedly" to "It started again without being told to: a short power cut, or it crashed."
             "time_request" -> "${who(d)} asks for more time" to "${Family.minutes(d.optInt("minutes"))} more internet."
+            "time_used" -> "${d.optString("profile")}'s time is used up" to "${ScreenTime.text(d.optInt("minutes"))} of internet today. Paused until midnight, unless you give extra time."
+            "app_used" -> "${d.optString("profile")}: no more ${d.optString("app")} today" to "${ScreenTime.text(d.optInt("minutes"))} are used up. Blocked until midnight, unless you give extra time."
+            "new_app" -> "${d.optString("profile")} uses ${d.optString("app")}" to "For the first time since the alerts are on, on ${who(d)}."
+            "night_use" -> "${d.optString("profile")} is online late" to "${who(d)} is being used."
+            "vpn_likely" -> "${d.optString("profile")} may be going around the rules" to (if (d.optString("why") == "dns") "${who(d)} uses Private DNS, so limits and blocked sites may not work on it."
+                else "${who(d)} seems to use a VPN, so limits and blocked sites may not work on it.")
             "came_home" -> "${who(d)} came home" to "Joined the network at ${OutagesPage.hm(d.optLong("at"))}."
             "left_home" -> "${who(d)} left" to "Last seen on the network at ${OutagesPage.hm(d.optLong("at"))}."
             "weekly_report" -> "Your network this week" to Weekly.text(d)
@@ -235,6 +245,7 @@ class GuardService : Service() {
         /** Kinds muted together with their "all clear" follow-up. */
         fun muteKey(kind: String) = when (kind) {
             "wan_up" -> "wan_down"; "failback" -> "failover"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"
+            "app_used" -> "time_used"
             "came_home", "left_home" -> "presence"; else -> kind
         }
 

@@ -94,7 +94,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         val all = snap?.devices.orEmpty()
         root.addView(inf.inflate(R.layout.item_header, root, false).also { bindHeader(it, all) })
         if (filter != R.id.chipVpn) root.card {
-            row("Family", "A child's devices together: pause, schedule, blocked sites, extra time") { a.openSub(FamilyPage(a)) }
+            row("Family", "A child's devices together: pause, time limits, blocked sites, timeline") { a.openSub(FamilyPage(a)) }
             row("MAC filter", "Allowed ${all.count { it.state == "approved" }} · blocked ${all.count { it.state == "blocked" }} · add devices by MAC",
                 icon = R.drawable.ic_shield) { MacFilter.open(a) }
             row("Data use", if (a.can("sites")) "Graphs, and the top sites and apps at home" else "Graphs for the whole home") {
@@ -313,6 +313,8 @@ class DevicesPage(a: MainActivity) : Page(a) {
             add("Family", "Bedtime schedule", d.schedule?.let { "Off ${it.from}–${it.to}" } ?: "None") { schedule(d) }
             if (d.blocks != null) add("Family", "Blocked sites", Family.blockText(d.blocks, null)) { Family.editDeviceBlocks(a, d) }
         }
+        if (d.state == "approved" && d.timeline != null && a.can("sites"))
+            add("Family", "Timeline", if (d.timeline) "Which site or app, when, and how much" else "Off") { a.openSub(TimelinePage(a, d.label, d.mac, null)) }
         if (internet) {
             if (d.state == "approved") add("Network", "Internet through", d.vpnName?.let { "VPN: $it" } ?: "The normal connection") { Vpn.pickFor(a, d) }
             if (d.ip.isNotEmpty()) add("Network", "Always give it ${d.ip}", "A fixed address, for port forwarding and the like") {

@@ -36,6 +36,7 @@ object Weekly {
         }
         val fresh = r.optJSONArray("new_devices")?.strings().orEmpty()
         add("New devices" to if (fresh.isEmpty()) "none" else fresh.take(5).joinToString() + if (fresh.size > 5) " and ${fresh.size - 5} more" else "")
+        r.optJSONArray("children")?.objects().orEmpty().forEach { add(it.optString("name") to ScreenTime.week(it)) }
         if (!r.isNull("avg_ping")) add("Average ping" to "%.0f ms".format(r.optDouble("avg_ping")))
     }
 

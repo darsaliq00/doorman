@@ -71,6 +71,7 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
         val state = when {
             until > 0 -> "Extra time until ${OutagesPage.hm(until)}"
             p.optBoolean("paused") -> "Paused"
+            p.optJSONObject("over")?.optBoolean("time") == true -> "Paused until midnight, today's time is used up"
             paused -> "Paused by the schedule"
             else -> "Internet on"
         }
@@ -81,10 +82,11 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
         root.card {
             row("$name, ${macs.size} device${if (macs.size == 1) "" else "s"}", state +
                 (if (macs.isEmpty()) "" else "\n" + macs.joinToString { nameOf(it) }), icon = R.drawable.ic_m_group)
-            if (!change) return@card
+            if (!change) { ScreenTime.rows(a, this, p, data?.optJSONObject("apps") ?: JSONObject(), false); return@card }
             if (p.optBoolean("paused")) buttons("Resume" to { set("$name can use the internet", "paused", false) })
             else buttons("Pause" to { set("$name is paused", "paused", true) })
             if (paused) buttons("+30 min" to { Family.bonus(a, id = id, minutes = 30) }, "+1 hour" to { Family.bonus(a, id = id, minutes = 60) }, outlined = true)
+            else if (p.optJSONObject("over")?.optJSONArray("apps")?.length() ?: 0 > 0) buttons("+30 min for everything" to { Family.bonus(a, id = id, minutes = 30) }, outlined = true)
             else if (until > 0) buttons("End extra time" to { Family.bonus(a, id = id, minutes = 0) }, outlined = true)
             row("Schedule", sched?.let { "Off ${it.from} to ${it.to}, ${Family.days(it.days)}" } ?: "No set times") {
                 Family.pickSchedule(a, name, sched) { s -> set(if (s == null) "Schedule removed" else "Schedule saved", "schedule", s?.let { Family.json(it) } ?: JSONObject.NULL) }
@@ -100,6 +102,7 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
             row("Blocked sites", Family.blockText(p.optJSONObject("blocks"), data?.optJSONObject("apps"))) {
                 Family.editBlocks(a, name, p.optJSONObject("blocks"), data?.optJSONObject("apps") ?: JSONObject()) { set("Saved", "blocks", it) }
             }
+            ScreenTime.rows(a, this, p, data?.optJSONObject("apps") ?: JSONObject(), true)
             row("Devices", "Choose which devices belong to $name") { pickDevices("Devices of $name", id, macs.toSet()) { set("Saved", "macs", JSONArray(it)) } }
             row("Edit profile", "Rename or remove it") { edit(id, name) }
         }
