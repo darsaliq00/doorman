@@ -37,6 +37,8 @@ class ActionReceiver : BroadcastReceiver() {
 /** Starts watching again after the phone reboots. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) GuardService.start(context)
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        // Android 15 sends this again after a force stop, and then doesn't let the service start: opening the app starts it.
+        try { GuardService.start(context) } catch (e: IllegalStateException) { }
     }
 }

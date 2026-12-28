@@ -109,4 +109,5 @@ class OutagesPage(a: MainActivity) : SubPage(a) {
     }
 }
 
+const val NEEDS_450 = "This needs Doorman 4.5.0 on the router: Router → Check for updates."
 const val NEEDS_410 = "This needs Doorman 4.1.0 on the router: Router → Check for updates."

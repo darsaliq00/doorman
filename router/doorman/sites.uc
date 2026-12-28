@@ -63,6 +63,9 @@ const APPS = {
 let app_of = {};
 for (let name, list in APPS) for (let d in list) app_of[d] = name;
 
+function known(name) { return APPS[name] != null; }
+function domains(name) { return APPS[name] ?? []; }
+
 // "r3---sn-x.googlevideo.com" -> "YouTube"; "www.bbc.co.uk" -> "bbc.co.uk"
 function site_of(name) {
 	let p = split(lc(name), '.'), n = length(p);
@@ -96,6 +99,10 @@ function guard(on) {
 }
 
 function enabled() { return core.cursor().get('doorman', 'main', 'sites') == '1'; }
+
+// The timeline and the time limits (screen.uc) need the names as well. The
+// top sites themselves are kept only when they are turned on.
+function wanted() { return enabled() || require('doorman.screen').needed(); }
 
 // dnsmasq writes its log to LOG while this is on; what was set before is
 // remembered and put back.
@@ -133,7 +140,7 @@ function wire(on) {
 
 function set(on) {
 	if (on && core.small()) return { error: 'this router has too little memory for this (small-router mode is on)' };
-	let r = wire(on);
+	let r = wire(on || require('doorman.screen').needed());
 	if (r.error) return r;
 	let c = core.cursor();
 	if (on) c.set('doorman', 'main', 'sites', '1'); else c.delete('doorman', 'main', 'sites');
@@ -141,6 +148,9 @@ function set(on) {
 	if (!on) fs.unlink(FILE);
 	return { ok: true, on: !!on };
 }
+
+// After a change of the limits or timelines.
+function rewire() { return wire(wanted()); }
 
 // --- The watcher's side ---
 
@@ -166,17 +176,19 @@ function read_log() {
 	// dnsmasq appends, so emptying the file under it is safe.
 	fs.writefile(LOG, '');
 	for (let line in split(txt, '\n')) {
+		// Several dnsmasq write here (block.uc), each with its own numbers.
 		// "... dnsmasq[1]: 812 192.168.1.5/40112 query[A] i.ytimg.com from 192.168.1.5"
 		// "... dnsmasq[1]: 812 192.168.1.5/40112 reply i.ytimg.com is 142.250.1.2"
 		let i = index(line, ']: ');
 		if (i < 0) continue;
 		let w = split(substr(line, i + 3), ' ');
 		if (length(w) < 5) continue;
+		let nr = substr(line, rindex(substr(line, 0, i), '['), 12) + w[0];
 		if (substr(w[2], 0, 6) == 'query[') {
 			if (++asked_n > 4000) { asked = {}; asked_n = 1; }
-			asked[w[0]] = [norm_ip(split(w[1], '/')[0]), site_of(w[3])];
-		} else if (w[4] == 'is' && w[5] && asked[w[0]] && match(w[5], /^[0-9a-fA-F.:]+$/) && match(w[5], /[.:]/)) {
-			let q = asked[w[0]], ip = norm_ip(w[5]);
+			asked[nr] = [norm_ip(split(w[1], '/')[0]), site_of(w[3])];
+		} else if (w[4] == 'is' && w[5] && asked[nr] && match(w[5], /^[0-9a-fA-F.:]+$/) && match(w[5], /[.:]/)) {
+			let q = asked[nr], ip = norm_ip(w[5]);
 			learn(q[0] + '|' + ip, q[1]);
 			learn(ip, q[1]);
 		}
@@ -200,7 +212,7 @@ function is_local(ip) {
 function line_proto(line) { return match(line, /^[^ ]+ +[0-9]+ +([^ ]+)/)?.[1] ?? ''; }
 
 function read_flows(now) {
-	let macs = neighbours(), next = {}, add = {};
+	let macs = neighbours(), next = {}, add = {}, ways = {}, bare = {};
 	let f = fs.open('/proc/net/nf_conntrack', 'r');
 	if (!f) return;
 	for (let line = f.read('line'); length(line); line = f.read('line')) {
@@ -214,7 +226,7 @@ function read_flows(now) {
 			else if (substr(x, 0, 6) == 'bytes=') { if (up == null) up = +substr(x, 6); else down ??= +substr(x, 6); }
 		}
 		if (src == null || dst == null || up == null || down == null || !macs[src] || is_local(dst)) continue;
-		let mac = macs[src], key = join(' ', [line_proto(line), src, dst, sp, dp]);
+		let proto = line_proto(line), mac = macs[src], key = join(' ', [proto, src, dst, sp, dp]);
 		let old = flows?.[key];
 		let site = old?.[2] ?? names[src + '|' + dst] ?? names[dst] ?? null;
 		let du = old && up >= old[0] ? up - old[0] : up, dd = old && down >= old[1] ? down - old[1] : down;
@@ -222,11 +234,17 @@ function read_flows(now) {
 		if (flows && (du > 0 || dd > 0)) {
 			let b = (add[mac] ??= {})[site ?? 'Other'] ??= [0, 0];
 			b[0] += dd; b[1] += du;
+			// Private DNS, WireGuard and OpenVPN have ports of their own.
+			if (dd > 0 && dp == '853') ways[mac] ??= 'dns';
+			else if (dd > 0 && ((proto == 'udp' && dp == '51820') || dp == '1194')) ways[mac] = 'vpn';
+			if (site == null && dp == '443') { let u = bare[mac] ??= {}; u[dst] = (u[dst] ?? 0) + du + dd; }
 		}
 	}
 	f.close();
 	flows = next;
 	if (!length(add)) return;
+	require('doorman.screen').note(add, ways, bare, now);
+	if (!enabled()) return;
 
 	let data = core.read_json(FILE, {}), day = require('doorman.history').day_key(now);
 	let today = data[day] ??= {};
@@ -247,7 +265,8 @@ function read_flows(now) {
 
 // Called by the watcher every loop.
 function tick() {
-	if (!enabled()) {
+	if (!wanted()) {
+		if (fs.stat(LOG)) wire(false);
 		if (flows) { flows = null; names = {}; names_n = 0; asked = {}; asked_n = 0; }
 		return;
 	}
@@ -287,4 +306,4 @@ function forget(mac) {
 	core.write_json(FILE, data);
 }
 
-return { enabled, set, wire, tick, get, forget, site_of, full6 };
+return { enabled, wanted, set, wire, rewire, tick, get, forget, site_of, known, domains, full6, LOG };

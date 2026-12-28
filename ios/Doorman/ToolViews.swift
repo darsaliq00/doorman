@@ -187,6 +187,7 @@ struct WeeklyView: View {
         }
         let new = r["new_devices"].strings
         out.append(("New devices", new.isEmpty ? "None" : new.prefix(5).joined(separator: ", ") + (new.count > 5 ? " and \(new.count - 5) more" : "")))
+        for c in r["children"].array { out.append((c["name"].string, ScreenTime.week(c))) }
         if r["avg_ping"].exists { out.append(("Average ping", String(format: "%.0f ms", r["avg_ping"].double))) }
         return out
     }

@@ -23,13 +23,16 @@ function as_list(v) { return type(v) == 'array' ? v : length(v ?? '') ? split(v,
 
 // Every profile: id -> { name, paused, schedule, bonus_until, blocks }.
 function profiles(c) {
-	let out = {};
+	let out = {}, screen = require('doorman.screen');
 	c.foreach('doorman', 'profile', (s) => {
+		let time = screen.read(s);
 		out[s['.name']] = {
 			id: s['.name'], name: s.name ?? '', paused: s.paused == '1',
 			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
 			bonus_until: +(s.bonus_until ?? 0), speed: require('doorman.slow').read(s),
 			blocks: { apps: as_list(s.block_app), sites: as_list(s.block_site) },
+			safe: s.safe == '1', adult: s.adult == '1', time,
+			over: screen.counted(time) ? screen.over(s['.name'], time) : { time: false, apps: [], used: 0, used_apps: {} },
 		};
 	});
 	return out;
@@ -47,6 +50,7 @@ function done(c) {
 	c.commit('doorman');
 	core.bump();
 	let dev = require('doorman.devices');
+	require('doorman.sites').rewire();
 	require('doorman.block').apply();
 	return dev.apply_rules() ? { ok: true } : { error: 'firewall update failed: ' + (dev.rules_error() ?? 'unknown error') };
 }
@@ -74,7 +78,7 @@ function add(name, macs) {
 	return r.error ? r : { ok: true, id };
 }
 
-// f: any of { name, paused, schedule, macs, blocks, speed }.
+// f: any of { name, paused, schedule, macs, blocks, speed, time, watch, safe, adult }.
 function set(id, f) {
 	let c = core.cursor();
 	f ??= {};
@@ -99,6 +103,10 @@ function set(id, f) {
 		let e = require('doorman.block').save(c, id, f.blocks);
 		if (e) return { error: e };
 	}
+	let e = require('doorman.block').save_filter(c, id, f);
+	if ('time' in f) e ??= require('doorman.screen').save(c, id, f.time);
+	if ('watch' in f) e ??= require('doorman.screen').save_watch(c, id, f.watch);
+	if (e) return { error: e };
 	// One speed limit that all its devices share (slow.uc).
 	if ('speed' in f) {
 		let e = require('doorman.slow').save(c, id, f.speed);
@@ -111,7 +119,7 @@ function set(id, f) {
 		done(c);
 		return r;
 	}
-	if (!r.error && ('blocks' in f || 'macs' in f)) dev.cut(map(filter(dev.all(), (d) => d.profile == id), (d) => d.mac));
+	if (!r.error && ('blocks' in f || 'macs' in f || 'safe' in f || 'adult' in f || 'time' in f)) dev.cut(map(filter(dev.all(), (d) => d.profile == id), (d) => d.mac));
 	return r;
 }
 
@@ -122,6 +130,7 @@ function del(id) {
 	set_members(c, id, []);
 	c.delete('doorman', id);
 	let r = done(c);
+	require('doorman.screen').forget_profile(id);
 	return r.error ? r : { ok: true, name };
 }
 
@@ -219,7 +228,12 @@ function list() {
 	for (let id, p in profiles(c)) {
 		p.macs = map(filter(devs, (d) => d.profile == id), (d) => d.mac);
 		if (p.bonus_until <= now) p.bonus_until = 0;
-		p.paused_now = !p.bonus_until && (p.paused || dev.in_window(p.schedule));
+		p.paused_now = !p.bonus_until && (p.paused || dev.in_window(p.schedule) || p.over.time);
+		let mine = filter(devs, (d) => d.profile == id);
+		p.timeline = length(mine) > 0 && !length(filter(mine, (d) => !d.timeline));
+		for (let a in p.time.apps) { a.title = require('doorman.screen').title(a.what); a.used = p.over.used_apps[a.what] ?? 0; }
+		p.used = p.over.used;
+		p.over = { time: p.over.time, apps: p.over.apps };
 		push(out, p);
 	}
 	sort(out, (a, b) => lc(a.name) < lc(b.name) ? -1 : 1);

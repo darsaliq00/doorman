@@ -63,7 +63,7 @@ const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 
 	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
 	'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
-	'sites_set', 'portal_set', 'portal_kick',
+	'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
 	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
 function keep() { return core.small() ? 100 : 500; }
@@ -183,6 +183,10 @@ function describe(a, b, q, res) {
 		if ('paused' in f) return (f.paused ? 'paused ' : 'resumed ') + 'family profile ' + n;
 		if ('schedule' in f) return (f.schedule ? 'set a schedule for ' : 'removed the schedule of ') + 'family profile ' + n;
 		if ('blocks' in f) return 'changed the blocked sites of family profile ' + n;
+		if ('time' in f) return 'changed the time limits of family profile ' + n;
+		if ('safe' in f) return sprintf('turned safe search for %s %s', n, on_off(!!f.safe));
+		if ('adult' in f) return sprintf('turned the adult site filter for %s %s', n, on_off(!!f.adult));
+		if ('watch' in f) return sprintf('turned the alerts for %s %s', n, on_off(!!f.watch?.on));
 		return 'changed family profile ' + n;
 	}
 	case 'bonus': {
@@ -197,6 +201,7 @@ function describe(a, b, q, res) {
 	case 'ddns_set':    return b.set?.on ? sprintf('set up dynamic DNS for %s', b.set?.host ?? '') : 'turned dynamic DNS off';
 	case 'guest_rotate': return b.now ? 'gave guest WiFi a new password'
 		: b.every ? sprintf('set a new guest password every %s', b.every) : 'turned the automatic guest password off';
+	case 'timeline_set': return sprintf('turned the timeline of %s %s', b.id ? (core.cursor().get('doorman', b.id, 'name') ?? '') : device_name(mac), on_off(!!b.on));
 	case 'sites_set':   return 'turned top sites ' + on_off(!!b.on);
 	case 'failover_set': return 'turned backup internet ' + on_off(!!b.set?.on);
 	case 'portal_set':  return 'turned the guest login page ' + on_off(!!b.set?.on);

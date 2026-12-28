@@ -85,7 +85,7 @@ let routes = {
 		for (let i = 0; i < 25 && core.seq() <= since; i++) system('sleep 1');
 		return { seq: core.seq() };
 	}],
-	events:          ['GET',  () => ({ seq: core.seq(), events: core.events(+(q.since ?? 0)) })],
+	events:          ['GET',  () => ({ seq: core.seq(), events: users.events(who, core.events(+(q.since ?? 0))) })],
 	confirm:         ['POST', () => core.confirm()],
 
 	// Devices
@@ -126,7 +126,7 @@ let routes = {
 	guest_rotate:    ['POST', () => body.now ? wifi().guest_rotate_now() : wifi().guest_rotate(body.every ?? '')],
 
 	// Family profiles, bonus time, asking for more time, usage hours
-	family:          ['GET',  () => require('doorman.family').list()],
+	family:          ['GET',  () => users.family(who, require('doorman.family').list())],
 	family_add:      ['POST', () => require('doorman.family').add(body.name, body.macs)],
 	family_set:      ['POST', () => require('doorman.family').set(body.id, body.set ?? {})],
 	family_del:      ['POST', () => require('doorman.family').del(body.id)],
@@ -142,7 +142,7 @@ let routes = {
 	outages:         ['GET',  () => require('doorman.outages').list()],
 	outages_set:     ['POST', () => require('doorman.outages').set(!!body.on)],
 	outages_clear:   ['POST', () => require('doorman.outages').clear()],
-	weekly:          ['GET',  () => require('doorman.weekly').report()],
+	weekly:          ['GET',  () => users.weekly(who, require('doorman.weekly').report())],
 	ports:           ['GET',  () => require('doorman.ports').last()],
 	ports_scan:      ['POST', () => require('doorman.ports').scan()],
 	ddns:            ['GET',  () => require('doorman.ddns').status()],
@@ -207,6 +207,14 @@ let routes = {
 			sites: users.has(who, 'sites') ? { allowed: true, ...require('doorman.sites').get(mac) } : { allowed: false } };
 	}],
 	sites_set:       ['POST', () => require('doorman.sites').set(!!body.on)],
+
+	// When a device, or a profile's devices, used which site.
+	timeline:        ['GET',  () => {
+		let mac = q.mac ? dev().norm_mac(q.mac) : null, macs = [];
+		for (let d in dev().all()) if (q.id ? d.profile == q.id : d.mac == mac) push(macs, d.mac);
+		return length(macs) ? require('doorman.screen').get(macs, q.day) : { error: q.id ? 'this profile has no devices yet' : 'unknown device' };
+	}],
+	timeline_set:    ['POST', () => require('doorman.screen').set_lines(body.mac, body.id, !!body.on)],
 
 	// Live traffic (the web app's Traffic page).
 	conns:           ['GET',  () => require('doorman.traffic').conns()],

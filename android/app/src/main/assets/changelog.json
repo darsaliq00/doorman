@@ -1,5 +1,10 @@
 [
 {
+"tag_name": "v4.5.0",
+"published_at": "2026-12-28",
+"body": "## Doorman 4.5.0\n\n**New**\n- **Timeline:** which site or app a device used, from when to when, and how much data. Turn it on for one device, or for a family profile. Only you see it, and people you allow to. Kept for 7 days in the router's memory.\n- **Time limits per child:** internet for so long a day, on all their devices together, and limits for YouTube, TikTok, Instagram, games or any site. Used up means paused or blocked until midnight. Extra time still works.\n- **Safe search** for Google, Bing and YouTube, and **Block adult sites**, one switch each for every child.\n- **Alerts for a child:** a new app, internet late in the evening, a likely VPN or Private DNS.\n- **Weekly report:** each child's time, compared with the week before, with top apps and the busiest hour.\n\n**Fixed**\n- The app could close right after opening when it had been force stopped (Android 15 and newer).\n\n**Good to know**\n- All of this needs Doorman 4.5.0 on the router and is under Devices → Family.\n- Times are estimates. Mobile data and VPN apps get around the limits.\n"
+},
+{
 "tag_name": "v4.4.1",
 "published_at": "2026-12-28",
 "body": "## Doorman 4.4.1\n\n**New**\n- **Pause a router** ([#43](https://github.com/darsaliq00/doorman/issues/43)): the app stops checking it in the background, so a router that is switched off no longer says \"Can't reach router, retrying\". Tap the title bar, or Router → Alerts. With every router paused, nothing runs in the background. The router itself keeps working as before.\n\n**Fixed**\n- **WiFi as backup internet** ([#31](https://github.com/darsaliq00/doorman/issues/31)): \"Search WiFi networks\" was missing when a backup was already set up. It's always there now, and the network you join becomes the backup right away.\n- **Firmware page:** after an upgrade it still offered the version just installed. It now says which version the router runs.\n- **Invites from People without Tailscale:** on OpenWrt 25 the QR code could hold an address the app can't open. Make a new invite after updating the router.\n"

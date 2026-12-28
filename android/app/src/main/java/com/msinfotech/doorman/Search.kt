@@ -47,7 +47,7 @@ object Search {
             Item("Reboot", home, "restart router", "restart") { it.reboot() },
 
             Item("Protect network", devices, "approve new devices unknown security enforce block"),
-            Item("Family", devices, "child kids profile parental control pause bedtime schedule block youtube tiktok games sites extra bonus more time", popular = true) { it.openSub(FamilyPage(it)) },
+            Item("Family", devices, "child kids profile parental control pause bedtime schedule block youtube tiktok games sites extra bonus more time screen time limit safe search adult timeline history alerts", popular = true) { it.openSub(FamilyPage(it)) },
             Item("MAC filter", devices, "allow block list address whitelist blacklist") { MacFilter.open(it) },
             Item("Data use", devices, "graph history usage traffic download upload top sites apps websites month day", popular = true) { a ->
                 a.devicesPage?.let { a.openSub(DataPage(a, null, it)) }

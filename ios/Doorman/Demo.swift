@@ -95,7 +95,9 @@ enum Demo {
             let sara: [String: Any] = ["id": "p_1", "name": "Sara", "macs": [kid], "paused": true, "paused_now": true, "bonus_until": 0,
                                        "schedule": ["from": "21:30", "to": "07:00", "days": "12345"],
                                        "speed": ["down": 10000, "up": 10000, "on": true, "until": 0] as [String: Any],
-                                       "blocks": ["apps": ["tiktok"], "sites": [String]()]]
+                                       "time": ["minutes": 180, "apps": [["what": "youtube", "title": "YouTube", "minutes": 60, "used": 42] as [String: Any]], "watch": true, "from": "22:00", "to": "06:00"] as [String: Any],
+                                       "used": 95, "safe": true, "adult": true, "timeline": true, "over": ["time": false, "apps": [String]()] as [String: Any],
+                                       "blocks": ["apps": ["tiktok"], "sites": [String]()] as [String: Any]]
             let ayaan: [String: Any] = ["id": "p_2", "name": "Ayaan", "macs": ["3c:22:fb:10:aa:01"], "paused": false, "paused_now": false, "bonus_until": 0,
                                         "schedule": NSNull(), "speed": NSNull(), "blocks": ["apps": [String](), "sites": [String]()]]
             return J(["profiles": [sara, ayaan], "ask": true, "requests": [["mac": kid, "minutes": 30, "time": now - 240] as [String: Any]],
@@ -165,7 +167,14 @@ extension Demo {
         case "weekly":
             func top(_ name: String, _ bytes: Double) -> [String: Any] { ["name": name, "bytes": bytes] }
             return ["counted": true, "down": 71_000_000_000, "up": 8_200_000_000, "top": [top("Living room TV", 38_000_000_000), top("Ayaan's iPhone", 14_000_000_000)],
-                    "outages": ["on": true, "count": 1, "off_count": 1, "seconds": 840] as [String: Any], "new_devices": ["Galaxy-A54"], "avg_ping": 18.6]
+                    "outages": ["on": true, "count": 1, "off_count": 1, "seconds": 840] as [String: Any], "new_devices": ["Galaxy-A54"], "avg_ping": 18.6,
+                    "children": [["name": "Sara", "minutes": 840, "before": 960, "busiest": 19, "apps": [["name": "YouTube", "minutes": 310] as [String: Any]]] as [String: Any]]]
+        case "timeline":
+            func use(_ site: String, _ ago: Int, _ minutes: Int, _ mb: Double) -> [String: Any] {
+                ["mac": kid, "site": site, "start": now - ago * 60, "end": now - (ago - minutes) * 60, "down": mb * 1_000_000, "up": mb * 40_000]
+            }
+            return ["on": true, "all": true, "small": false, "day": "2026-12-28", "today": "2026-12-28", "days": ["2026-12-28", "2026-12-27", "2026-12-25"], "more": false,
+                    "items": [use("YouTube", 50, 42, 610), use("Instagram", 85, 20, 140), use("wikipedia.org", 120, 5, 3), use("Roblox", 200, 35, 88)]]
         case "ports":
             func port(_ n: Int, _ name: String, _ high: Bool, _ why: String) -> [String: Any] { ["port": n, "name": name, "high": high, "why": why] }
             return ["time": now - 3600, "checked": 6, "forwards": [["port": "25565", "device": "Work laptop"]],
@@ -269,6 +278,7 @@ struct DemoPage: View {
         case "usage": DemoUsage()
         case "family": FamilyView()
         case "profile": ProfileView(id: "p_1")
+        case "limits": NavigationStack { LimitsForm(now: Demo.answer("family", nil)["profiles"][0]["time"], apps: Demo.answer("family", nil)["apps"]) { _ in } }
         case "data": DataView()
         case "speed": SpeedLimitForm(who: "Kids' tablet", now: SpeedCap(down: 5000, up: 2000, schedule: Schedule(from: "20:00", to: "23:00"))) { _, _ in }
         case "blocks": BlocksForm(who: "Sara", now: Blocks(apps: ["tiktok", "games"], sites: ["reddit.com"]),
@@ -279,6 +289,7 @@ struct DemoPage: View {
 
     @ViewBuilder private var more: some View {
         switch name {
+        case "timeline": UseTimeline(who: "Sara", query: "id=p_1", target: ["id": "p_1"])
         case "map": NetMapPage()
         case "internet": InternetView()
         case "vpn": VpnView()
