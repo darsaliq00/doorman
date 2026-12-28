@@ -288,6 +288,8 @@ struct UplinkView: View {
 
 /// Networks the router hears; joining one closes the page.
 struct UplinkScanView: View {
+    /// Join it as the backup connection, instead of only as an uplink.
+    var backup = false
     @EnvironmentObject var app: AppState
     @Environment(\.dismiss) var dismiss
     @StateObject private var ui = Popups()
@@ -331,8 +333,18 @@ struct UplinkScanView: View {
         var set: [String: Any] = ["radio": n["radio"].string, "ssid": name, "bssid": n["bssid"].string, "channel": n["channel"].int, "encryption": enc]
         func join() {
             let body: [String: Any] = ["on": true, "set": set]
-            ui.ask("Join \"\(name)\"?", "The router uses it for internet. Your WiFi on the same radio moves to channel \(n["channel"].int). If the router stops answering, it undoes this after 90 seconds.", "Join") {
-                app.act("Joined \"\(name)\"") { try await app.api.change("uplink_set", body) }
+            ui.ask("Join \"\(name)\"?", (backup ? "It becomes the backup connection." : "The router uses it for internet.") + " Your WiFi on the same radio moves to channel \(n["channel"].int). If the router stops answering, it undoes this after 90 seconds.", "Join") {
+                let api = app.api, backup = self.backup
+                app.act("Joined \"\(name)\"") {
+                    try await api.change("uplink_set", body)
+                    guard backup else { return }
+                    let use: [String: Any] = ["on": true, "wifi": true]
+                    try await api.change("failover_set", ["set": use])
+                    // Before 4.4.1 the router kept the cable.
+                    if try await api.get("failover")["backup"]["kind"].string != "wifi" {
+                        throw AppError("The router kept the cable. Update Doorman on the router first.")
+                    }
+                }
                 dismiss()
             }
         }
@@ -396,8 +408,8 @@ struct FailoverView: View {
             }
         }
         TapRow(on ? "Change the backup" : "Cable or USB", "A second cable, USB modem or phone") { pick(s) }
-        if !wifi && !on {
-            LinkRow("Search WiFi networks", "Join another router's WiFi or a phone's hotspot as the backup") { UplinkScanView() }
+        LinkRow("Search WiFi networks", wifi ? "Use another WiFi network instead of \"\(b["device"].string)\"" : "Join another router's WiFi or a phone's hotspot as the backup") {
+            UplinkScanView(backup: true)
         }
         if on {
             TapRow("Turn off backup internet", "Only the main connection is used", danger: true) {

@@ -111,7 +111,10 @@ function router_name() {
 }
 
 function pair_url(token) {
-	let ip = trim(core.sh('tailscale ip -4 2>/dev/null | head -1')) || core.cursor().get('network', 'lan', 'ipaddr');
+	// ipaddr may be a list of "192.168.1.1/24" (OpenWrt 25) or a plain address.
+	let lan = core.cursor().get('network', 'lan', 'ipaddr') ?? '';
+	if (type(lan) == 'array') lan = lan[0] ?? '';
+	let ip = trim(core.sh('tailscale ip -4 2>/dev/null | head -1')) || replace(lan, /\/.*/, '');
 	let enc = (s) => replace(s, /[^A-Za-z0-9._~-]/g, (ch) => sprintf('%%%02X', ord(ch)));
 	return sprintf('doorman://pair?u=%s&t=%s&n=%s', enc('http://' + ip + ':8099'), token, enc(router_name()));
 }

@@ -1,6 +1,7 @@
 package com.msinfotech.doorman
 
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Base64
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -19,6 +20,8 @@ class RouterPage(a: MainActivity) : Page(a) {
     private var lan: JSONObject? = null
     private var leds: JSONObject? = null
     private var firmware: JSONObject? = null
+    private var firmwareOn = ""        // the OpenWrt version when [firmware] was looked up
+    private var nowOn: String? = null  // set once the router turned out to run another one
     private var bloat: JSONObject? = null
     private var adguard: JSONObject? = null
     private var usb: JSONObject? = null
@@ -63,11 +66,12 @@ class RouterPage(a: MainActivity) : Page(a) {
         }, ::bloatCard)
         LIGHTS -> Part(name, { lan = a.api.get("lan"); leds = a.api.get("leds"); usb = optional("usb") }) { root -> lights(root); usbCard(root) }
         DIAGNOSTICS -> Part(name, {}, ::diagnostics)
-        FIRMWARE -> Part(name, {}, ::firmwareAndBackup)
+        FIRMWARE -> Part(name, { forgetOldFirmware() }, ::firmwareAndBackup)
         ON_ROUTER -> Part(name, {}, ::onRouter)
         ALERTS -> Part(name, {}) { root ->
             root.card {
                 row("Background alerts", if (Prefs(a).alertsOn) "On: instant alerts" else "Off: checks only when you open the app (saves battery)") { a.backgroundAlerts() }
+                row("Pause a router", Routers.pausedText(a)) { Routers.watching(a) }
                 row("Which alerts to show", "Turn off the kinds you don't need on this phone") { Manage.alerts(a) }
             }
             root.note("To hear when someone comes home or leaves, open their device in Devices and turn on \"Home or away alerts\".")
@@ -152,7 +156,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.sectionTitle("This app")
         root.card {
             part(LOOK, Look.text(a))
-            part(ALERTS, if (Prefs(a).alertsOn) "On, instant" else "Only when you open the app")
+            part(ALERTS, if (!Prefs(a).alertsOn) "Only when you open the app" else if (Prefs(a).current?.paused == true) "Paused for this router" else "On, instant")
             row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On, to open Doorman"
                 AppLock.ACTIONS -> "On, before changes"; else -> "Off" }) { AppLock.settings(a) }
             row("App settings", "Router address, token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
@@ -261,7 +265,7 @@ class RouterPage(a: MainActivity) : Page(a) {
         root.sectionTitle("Firmware")
         root.card {
             val f = firmware
-            if (f == null) row("Check for new firmware", "Upgrades keep your settings and packages (owut)") { checkFirmware() }
+            if (f == null) row("Check for new firmware", (nowOn?.let { "The router runs OpenWrt $it now. " } ?: "") + "Upgrades keep your settings and packages (owut)") { checkFirmware() }
             else if (!f.optBoolean("available")) row("Upgrade tool missing", "Install owut to check and upgrade", onClick = a.may("software") {
                 a.act("owut installed") { a.api.post("install", JSONObject().put("package", "owut")) }
             }) else {
@@ -620,31 +624,73 @@ class RouterPage(a: MainActivity) : Page(a) {
 
     private fun checkFirmware() {
         a.toast("Checking for updates…")
-        a.act { firmware = a.api.get("firmware") }
+        a.act { lookUpFirmware(a.api) }
+    }
+
+    private suspend fun lookUpFirmware(api: Api) {
+        val on = version(api)
+        firmware = api.get("firmware")
+        firmwareOn = on
+        nowOn = null
+    }
+
+    private suspend fun version(api: Api) = try { api.get("info").optString("version") } catch (e: Exception) { "" }
+
+    /** After an upgrade the last check still offers the version the router now runs: drop it. */
+    private suspend fun forgetOldFirmware() {
+        if (firmware == null || firmwareOn.isEmpty()) return
+        val v = version(a.api)
+        if (v.isNotEmpty() && v != firmwareOn) { firmware = null; nowOn = v }
     }
 
     /** Starts the upgrade and stays with it, so one that fails doesn't look like one that is still going. */
     private fun startUpgrade() {
         a.act {
-            a.api.post("firmware_upgrade")
+            val api = a.api          // stays this router when another one is picked
+            val started = SystemClock.elapsedRealtime()
+            val uptime = try { api.get("info").optLong("uptime") } catch (e: Exception) { 0L }
+            api.post("firmware_upgrade")
             firmware?.remove("last_upgrade")   // an earlier failure says nothing about this one
             a.toast("Upgrade started. The new firmware is being built, this takes several minutes.")
-            a.lifecycleScope.launch { watchUpgrade() }
+            a.lifecycleScope.launch { watchUpgrade(api) { uptime + (SystemClock.elapsedRealtime() - started) / 1000 } }
         }
     }
 
-    private suspend fun watchUpgrade() {
+    /** [uptime]: how long the router would be on by now if it had not restarted. */
+    private suspend fun watchUpgrade(api: Api, uptime: () -> Long) {
         val end = System.currentTimeMillis() + 45 * 60_000L
         while (System.currentTimeMillis() < end) {
             delay(5000)
-            val j = try { a.api.get("firmware_log") } catch (e: Exception) { continue }
+            val j = try { api.get("firmware_log") } catch (e: Exception) { continue }
             when (j.optString("state")) {
                 "running" -> continue
                 "failed" -> result("The upgrade failed", "The router still runs its old firmware.\n\n${j.optString("reason")}")
-                "unchanged" -> a.toast("No newer firmware was found, nothing was changed.")
-                "installing" -> a.toast("Installing the new firmware. The router restarts by itself, don't unplug it.")
+                "unchanged" -> {
+                    a.toast("No newer firmware was found, nothing was changed.")
+                    a.act { lookUpFirmware(api) }     // so the page stops offering it
+                }
+                "installing" -> {
+                    a.toast("Installing the new firmware. The router restarts by itself, don't unplug it.")
+                    awaitRestart(api, uptime)
+                }
+                // Restarted between two looks (its log is gone), or an older Doorman, which reports no state.
+                else -> awaitRestart(api, uptime)
             }
-            return   // also a router with an older Doorman, which reports no state
+            return
+        }
+    }
+
+    private suspend fun awaitRestart(api: Api, uptime: () -> Long) {
+        val end = SystemClock.elapsedRealtime() + 20 * 60_000L
+        while (SystemClock.elapsedRealtime() < end) {
+            delay(10_000)
+            val i = try { api.get("info") } catch (e: Exception) { continue }
+            if (i.optString("version").isEmpty() || i.optLong("uptime") > uptime() - 60) continue
+            firmware = null
+            nowOn = i.optString("version")
+            a.toast("The router is back. It runs OpenWrt $nowOn now.")
+            a.refresh()
+            return
         }
     }
 

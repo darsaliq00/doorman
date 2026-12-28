@@ -56,8 +56,11 @@ object Failover {
             })
             box.row(if (on) "Change the backup" else "Cable or USB", "A second cable, USB modem or phone",
                 icon = R.drawable.ic_m_settings_ethernet, onClick = go { pick(a, s) })
-            if (!wifi && !on) box.row("Search WiFi networks", "2.4 and 5 GHz. Join another router's WiFi or a phone's hotspot as the backup",
-                icon = R.drawable.ic_wifi, onClick = go { WifiUplink.scan(a) { open(a) } })
+            box.row("Search WiFi networks", if (wifi) "Use another WiFi network instead of \"${backup?.optString("device")}\""
+                else "2.4 and 5 GHz. Join another router's WiFi or a phone's hotspot as the backup",
+                icon = R.drawable.ic_wifi, onClick = go {
+                    WifiUplink.scan(a, "It becomes the backup" + (if (on && !wifi) " instead of ${name(backup)}" else "") + ".") { useWifi(a) }
+                })
             if (on) box.row("Turn off backup internet", "Only the main connection is used", onClick = go {
                 a.confirm("Turn off backup internet?", "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off") {
                     save(a, JSONObject().put("on", false))
@@ -67,6 +70,15 @@ object Failover {
         val dlg = MaterialAlertDialogBuilder(a).setTitle("Backup internet")
             .setView(ScrollView(a).apply { addView(box) }).setNegativeButton("Close", null).show()
         dismiss = { dlg.dismiss() }
+    }
+
+    /** The router just joined a WiFi network: make that the backup, also when a cable was it before. */
+    private suspend fun useWifi(a: MainActivity) {
+        a.api.change("failover_set", JSONObject().put("set", JSONObject().put("on", true).put("wifi", true)))
+        // Before 4.4.1 the router kept the cable.
+        if (a.api.get("failover").optJSONObject("backup")?.optString("kind") != "wifi")
+            throw IllegalStateException("the router kept the cable. Update Doorman on the router first")
+        open(a)
     }
 
     private fun pick(a: MainActivity, s: JSONObject) {

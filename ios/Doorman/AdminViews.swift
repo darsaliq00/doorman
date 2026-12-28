@@ -202,19 +202,37 @@ struct FirmwareView: View {
     private func upgrade() async {
         upgrading = true
         defer { upgrading = false }
-        do { try await app.api.post("firmware_upgrade") } catch { app.show("Failed: " + error.localizedDescription); return }
+        let api = app.api, started = Date()
+        let before = (try? await api.get("info"))?["uptime"].int ?? 0
+        do { try await api.post("firmware_upgrade") } catch { app.show("Failed: " + error.localizedDescription); return }
         app.show("Upgrade started. The new firmware is being built, this takes several minutes.")
-        let api = app.api
         for _ in 0..<540 {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard let j = try? await api.get("firmware_log") else { continue }
             switch j["state"].string {
             case "running": continue
             case "failed": ui.info("The upgrade failed", "The router still runs its old firmware.\n\n" + j["reason"].string)
-            case "unchanged": app.show("No newer firmware was found, nothing was changed.")
-            case "installing": ui.info("Installing the new firmware", "The router restarts by itself. Don't unplug it.")
-            default: break
+            case "unchanged":
+                app.show("No newer firmware was found, nothing was changed.")
+                await check()          // so the page stops offering it
+            case "installing":
+                ui.info("Installing the new firmware", "The router restarts by itself. Don't unplug it.")
+                await awaitRestart(api, before, started)
+            // Restarted between two looks (its log is gone), or an older Doorman, which reports no state.
+            default: await awaitRestart(api, before, started)
             }
+            return
+        }
+    }
+
+    /// The last check still offers the version the router installs now: drop it once the router is back.
+    private func awaitRestart(_ api: Api, _ before: Int, _ started: Date) async {
+        for _ in 0..<120 {
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard let i = try? await api.get("info") else { continue }
+            if i["version"].string.isEmpty || i["uptime"].int > before + Int(Date().timeIntervalSince(started)) - 60 { continue }
+            found = nil
+            app.show("The router is back. It runs OpenWrt \(i["version"].string) now.")
             return
         }
     }

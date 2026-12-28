@@ -40,7 +40,7 @@ enum class RowIcon(val drawable: Int, val color: Int, vararg val titles: String)
     LOG(R.drawable.ic_m_history, R.color.i_teal, "Activity log"),
     SYSTEM_LOG(R.drawable.ic_m_description, R.color.i_orange, "System log", "Logs"),
     STATUS(R.drawable.ic_m_check_circle, R.color.i_green, "Router status"),
-    BACKGROUND(R.drawable.ic_m_notifications_active, R.color.i_orange, "Background alerts", "Which alerts"),
+    BACKGROUND(R.drawable.ic_m_notifications_active, R.color.i_orange, "Background alerts", "Which alerts", "Pause a router"),
     ALERTS(R.drawable.ic_m_notifications, R.color.i_orange, "Alerts"),
     CHECK(R.drawable.ic_m_health_and_safety, R.color.i_green, "Router check"),
     TERMINAL(R.drawable.ic_m_terminal, R.color.i_violet, "Terminal"),

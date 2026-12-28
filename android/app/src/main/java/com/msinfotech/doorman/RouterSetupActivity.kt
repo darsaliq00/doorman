@@ -250,7 +250,7 @@ class RouterSetupActivity : AppCompatActivity() {
         val before = prefs.routers.firstOrNull { it.token == pair.getString("token") }
         val id = before?.id ?: prefs.newRouterId()
         val name = before?.name ?: pair.optString("name").takeIf { it.isNotBlank() && it != "OpenWrt" } ?: if (prefs.routers.isEmpty()) "Home" else "Router ${prefs.routers.size + 1}"
-        prefs.saveRouter(Router(id, name, url, pair.getString("token"), direct))
+        prefs.saveRouter(Router(id, name, url, pair.getString("token"), direct, before?.paused == true))
 
         step("Checking the app can reach Doorman")
         var reached = false
