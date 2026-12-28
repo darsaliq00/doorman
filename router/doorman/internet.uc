@@ -43,17 +43,17 @@ function status() {
 	let mode = require('doorman.mode').status();
 	let wifi = require('doorman.uplink').status();
 	let wan = wan_status();
-	let how = mode.mode == 'ap' ? 'ap' : (wifi.on && !(wan?.up)) ? 'wifi' : 'wan';
+	let how = mode.mode != 'router' ? mode.mode : (wifi.on && !(wan?.up)) ? 'wifi' : 'wan';
 	let online = system('ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1') == 0;
 	// can_reconnect: the app shows "Reconnect now".
-	return { how, online, mode, wifi, wan, can_reconnect: how != 'ap' };
+	return { how, online, mode, wifi, wan, can_reconnect: mode.mode == 'router' };
 }
 
 // f: { proto: 'dhcp' | 'pppoe' | 'static', username, password, ipaddr,
 //      netmask, gateway, dns }
 function wan_set(f) {
 	f ??= {};
-	if (require('doorman.mode').status().mode == 'ap')
+	if (require('doorman.mode').behind())
 		return { error: 'this router is an access point now; switch back to router mode first' };
 	let proto = f.proto;
 	if (!(proto in ['dhcp', 'pppoe', 'static'])) return { error: 'pick automatic, PPPoE or fixed address' };
@@ -93,7 +93,7 @@ function wan_set(f) {
 // after it was made; doing it at night moves that moment.
 function reconnect() {
 	let c = core.cursor();
-	if (require('doorman.mode').status().mode == 'ap')
+	if (require('doorman.mode').behind())
 		return { error: 'this router is an access point: the main router makes the internet connection' };
 	let name = require('doorman.system').wan_status().interface;
 	if (!(name in ['wan', 'wwan'])) name = 'wan';

@@ -36,16 +36,19 @@ const EVENTS = [
 	{ id: 'new_device', title: 'New device', kinds: ['new_device'], on: true },
 	{ id: 'reboot', title: 'Power cuts and unexpected restarts', kinds: ['unexpected_reboot'], on: true },
 	{ id: 'temp', title: 'Router running hot', kinds: ['temp_high', 'temp_ok'], on: true },
-	{ id: 'login', title: 'SSH or LuCI login', kinds: ['login'], on: true },
+	{ id: 'login', title: 'SSH or LuCI login', kinds: ['login'], on: true, note: 'At most once an hour for the same address' },
 	{ id: 'flash', title: 'Router storage almost full', kinds: ['flash_low'], on: true },
 	{ id: 'selfcheck', title: 'Problem after an update', kinds: ['selfcheck', 'reverted'], on: true },
+	{ id: 'ports', title: 'Bad cable or port', kinds: ['port_slow', 'port_errors', 'port_drops', 'port_loop'], on: true },
+	{ id: 'dns', title: 'Encrypted DNS stopped or works again', kinds: ['dns_plain', 'dns_encrypted'], on: false },
 	{ id: 'failover', title: 'Switched to backup internet', kinds: ['failover', 'failback'], on: true },
 	{ id: 'loss', title: 'ISP dropping packets', kinds: ['isp_loss', 'isp_ok'], on: false },
 	{ id: 'wan_ip', title: 'Internet address changed', kinds: ['wan_ip', 'ddns'], on: false },
 	{ id: 'firmware', title: 'Firmware update available', kinds: ['firmware_available'], on: false },
 	{ id: 'more_time', title: 'A child asks for more time', kinds: ['time_request'], on: false },
 	{ id: 'limits', title: 'Device reached its data limit', kinds: ['data_limit', 'data_day_limit'], on: false },
-	{ id: 'presence', title: 'A device came home or left', kinds: ['came_home', 'left_home'], on: false },
+	{ id: 'presence', title: 'A device came home or left', kinds: ['came_home', 'left_home'], on: false,
+		note: 'Pick the devices under Devices. "Left" comes 10 to 15 minutes after a device is gone, because phones also drop off while they sleep' },
 	{ id: 'schedule', title: 'Scheduled action ran', kinds: ['schedule'], on: false },
 ];
 
@@ -91,6 +94,12 @@ function describe(kind, d) {
 	case 'reverted': return ['Settings change undone', 'The router undid a change because the app couldn\'t confirm it.'];
 	case 'failover': return ['Using the backup internet', 'The main connection has no internet, so the router switched over.', true];
 	case 'failback': return ['Back on the main internet', 'The main connection works again.'];
+	case 'port_slow': return [sprintf('%s is only %d Mbps', d.name ?? d.port, d.speed ?? 0), sprintf('It can do %d Mbps. Often a bad cable or a loose plug.', d.could ?? 1000)];
+	case 'port_errors': return [sprintf('Cable errors on %s', d.name ?? d.port), sprintf('%d damaged packets in the last hour. Try another cable.', d.errors ?? 0)];
+	case 'port_drops': return [sprintf('%s keeps losing its link', d.name ?? d.port), sprintf('%d times in %d min. Often a loose plug or a bad cable.', d.times ?? 0, d.minutes ?? 60)];
+	case 'port_loop': return [sprintf('Loop on %s', d.name ?? d.port), 'A cable leads back to the switch. Unplug it, or the whole network gets slow.', true];
+	case 'dns_plain': return ['Encrypted DNS does not answer', sprintf('The router asks %s without encryption until it is back.', d.provider ?? '')];
+	case 'dns_encrypted': return ['Encrypted DNS works again', sprintf('Lookups through %s are encrypted again.', d.provider ?? '')];
 	case 'isp_loss': return ['Your ISP is dropping packets', sprintf('%d of 60 pings lost in the last minute.', max(d.isp_lost ?? 0, d.net_lost ?? 0))];
 	case 'isp_ok': return ['Connection back to normal', 'No more packet loss to your ISP.'];
 	case 'wan_ip': return ['Internet address changed', sprintf('%s is now %s.', d.old ?? '', d.new ?? '')];
@@ -115,7 +124,7 @@ function request(f, router, m) {
 	let title = sprintf('[%s] %s', router, m.title);
 	let text = m.text;
 	// Late, because there was no internet: say when it was.
-	if (core.now() - m.time > 600) { let t = localtime(m.time); text += sprintf(' (at %02d:%02d)', t.hour, t.min); }
+	if (f.service != 'discord' && core.now() - m.time > 600) { let t = localtime(m.time); text += sprintf(' (at %02d:%02d)', t.hour, t.min); }
 	switch (f.service) {
 	case 'ntfy': {
 		let p = match(f.url, /^(https?:\/\/.+)\/([A-Za-z0-9_-]{1,64})\/?$/);
@@ -124,9 +133,14 @@ function request(f, router, m) {
 	}
 	case 'telegram':
 		return { url: 'https://api.telegram.org/bot' + f.token + '/sendMessage', body: { chat_id: f.chat, text: title + '\n' + text, disable_web_page_preview: true } };
-	case 'discord':
-		// A device can call itself "@everyone".
-		return { url: f.url, body: { content: clip('**' + replace(title, /[*_`~|]/g, ' ') + '**\n' + text, 1900), allowed_mentions: { parse: [] } } };
+	case 'discord': {
+		// A card for each alert, with its own time: Discord runs plain messages
+		// that come close together into one. A device can call itself "@everyone".
+		let t = gmtime(m.time);
+		return { url: f.url, body: { embeds: [{ title: clip(replace(title, /[*_`~|]/g, ' '), 250), description: clip(text, 1900),
+			color: m.urgent ? 0xE5484D : 0x3B82F6, timestamp: sprintf('%04d-%02d-%02dT%02d:%02d:%02dZ', t.year, t.mon, t.mday, t.hour, t.min, t.sec) }],
+			allowed_mentions: { parse: [] } } };
+	}
 	}
 	return { url: f.url, auth: f.token, body: { router, event: m.kind, title: m.title, text, urgent: !!m.urgent, time: m.time } };
 }
@@ -182,6 +196,14 @@ function load() {
 	return { seq: up < 900 ? 0 : core.seq(), queue: [], last: {}, sent: [] };
 }
 
+// When the outage began that ends with event e, if it is still in the list:
+// alerts may have been turned on in the middle of it.
+function down_before(e) {
+	let last = null;
+	for (let x in core.events(0)) if (x.seq < e.seq && x.kind in ['wan_down', 'wan_up']) last = x;
+	return last?.kind == 'wan_down' ? last.data?.since ?? last.time : null;
+}
+
 function save(st) { core.ensure_dir(core.RUN); core.write_json(STATE, st); }
 
 function enqueue(st, e, d, now) {
@@ -189,12 +211,13 @@ function enqueue(st, e, d, now) {
 	if (e.kind == 'wan_down') { st.down ??= d.since ?? e.time; return; }
 	let w;
 	if (e.kind == 'wan_up') {
-		if (!st.down) return;
+		st.down ??= down_before(e);
+		if (!st.down) { delete st.down; return; }
 		w = ['Internet is back', sprintf('It was down for %s.', length_text(max(1, e.time - st.down)))];
 		delete st.down;
 	} else w = describe(e.kind, d);
 	if (!w) return;
-	let key = e.kind + ' ' + (d.mac ?? d.from ?? '');
+	let key = e.kind + ' ' + (d.mac ?? d.from ?? d.port ?? '');
 	if (now - (st.last[key] ?? 0) < COOLDOWN) return;
 	st.last[key] = now;
 	st.sent = filter(st.sent, (t) => now - t < 3600);
@@ -251,7 +274,7 @@ function status() {
 		on: f.on, service: f.service, has_url: !!length(f.url), has_token: !!length(f.token), has_chat: !!length(f.chat),
 		// Enough to recognise it, without what gives it away.
 		where: length(f.url) ? (match(f.url, /^https?:\/\/([^\/:@]+)/)?.[1] ?? '') : '',
-		events: map(EVENTS, (e) => ({ id: e.id, title: e.title, on: e.id in f.events })),
+		events: map(EVENTS, (e) => ({ id: e.id, title: e.title, note: e.note ?? null, on: e.id in f.events })),
 		services: map(keys(SERVICES), (id) => ({ id, ...SERVICES[id] })),
 		error: f.on ? (st.error ?? null) : null, waiting: length(st.queue ?? []), last_ok: st.ok ?? 0,
 	};
@@ -260,7 +283,7 @@ function status() {
 function check(f) {
 	if (f.service == 'ntfy' && !match(f.url, /^https?:\/\/[^ "\\\/]+(\/[^ "\\]+)*\/[A-Za-z0-9_-]{1,64}\/?$/))
 		return 'the ntfy address looks like https://ntfy.sh/your-topic';
-	if (f.service == 'discord' && !match(f.url, /^https:\/\/([a-z]+\.)?(discord|discordapp)\.com\/api\/(v[0-9]+\/)?webhooks\/[0-9]+\/[A-Za-z0-9_-]+$/))
+	if (f.service == 'discord' && !match(f.url, /^https:\/\/([a-z]+\.)?(discord|discordapp)\.com\/api\/(v[0-9]+\/)?webhooks\/[0-9]+\/[A-Za-z0-9_-]+(\?[A-Za-z0-9_=&-]+)?$/))
 		return 'copy the webhook link from Discord: Edit channel, Integrations, Webhooks';
 	if (f.service == 'webhook' && !match(f.url, /^https?:\/\/[^ "\\]+$/)) return 'the address must start with https:// or http://';
 	if (f.service == 'telegram') {
@@ -285,6 +308,7 @@ function set(f) {
 			// A token goes only to the address it was entered for.
 			if (!length(n[k]) && same && !(k == 'token' && length(f.url ?? ''))) n[k] = old[k];
 			if (!(k in s.needs) && !(k in s.optional)) n[k] = '';
+			if (k == 'url' && f.service == 'discord') n[k] = replace(n[k], /\/+(\?|$)/, '$1');
 			if (k in s.needs && !length(n[k])) return { error: { url: 'enter the address', token: 'enter the token', chat: 'enter the chat ID' }[k] };
 		}
 		let bad = check(n);
@@ -305,7 +329,10 @@ function set(f) {
 	}
 	c.commit('doorman');
 	// Another place, or on again: from now on, not what happened before.
-	if ('service' in f || n.on != old.on) save({ seq: core.seq(), queue: [], last: {}, sent: [] });
+	// Otherwise what waits is kept, and tried right away.
+	if (n.on != old.on || n.service != old.service || n.url != old.url || n.token != old.token || n.chat != old.chat)
+		save({ seq: core.seq(), queue: [], last: {}, sent: [] });
+	else if ('service' in f) { let st = load(); st.next = 0; save(st); }
 	return { ok: true };
 }
 
@@ -315,7 +342,12 @@ function test() {
 	if (!SERVICES[f.service]) return { error: 'pick a service first' };
 	let bad = outcome(f, core.sh(command(request(f, router_name(),
 		{ kind: 'test', title: 'Test alert', text: 'Alerts from your router arrive here.', time: core.now() }), TEST)), TEST);
-	return bad ? { error: bad.error } : { ok: true };
+	if (bad) return { error: bad.error };
+	// It works, so an earlier problem is over and what waits can go.
+	let st = load();
+	st.ok = core.now(); st.error = null; st.tries = 0; st.next = 0;
+	save(st);
+	return { ok: true };
 }
 
 return { tick, status, set, test, describe, request };

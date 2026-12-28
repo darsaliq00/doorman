@@ -145,6 +145,17 @@ let routes = {
 	weekly:          ['GET',  () => users.weekly(who, require('doorman.weekly').report())],
 	ports:           ['GET',  () => require('doorman.ports').last()],
 	ports_scan:      ['POST', () => require('doorman.ports').scan()],
+	// The sockets on the back, and a switch's own settings
+	jacks:           ['GET',  () => require('doorman.jacks').status(q.fast == '1')],
+	jack_set:        ['POST', () => require('doorman.jacks').set(body.id, body.set ?? {})],
+	jack_restart:    ['POST', () => require('doorman.jacks').restart(body.id)],
+	jack_blink:      ['POST', () => require('doorman.jacks').blink(body.id, body.on !== false)],
+	switch_set:      ['POST', () => require('doorman.jacks').set_switch(body.set ?? {})],
+
+	dns:             ['GET',  () => require('doorman.dns').status()],
+	dns_set:         ['POST', () => require('doorman.dns').set(body.set ?? {})],
+	speeds:          ['GET',  () => diag().speeds()],
+	speeds_set:      ['POST', () => diag().speeds_set(body.set ?? {})],
 	ddns:            ['GET',  () => require('doorman.ddns').status()],
 	ddns_set:        ['POST', () => require('doorman.ddns').set(body.set ?? {})],
 

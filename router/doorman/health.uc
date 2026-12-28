@@ -105,6 +105,8 @@ function record(m) {
 
 function run() {
 	let ts_n = 0;
+	// The main router measures the line; a switch has no use for it.
+	while (require('doorman.mode').status().mode == 'switch') sleep(600000);
 	while (true) {
 		// While the internet connection is down (or still coming up after a
 		// boot), pings can't answer: that's an outage, not packet loss, and

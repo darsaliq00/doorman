@@ -33,7 +33,10 @@ const KEEP_DROPS = 40, DROP_EVERY = 300;
 const CYCLE_MIN = 3600, CYCLE_SLACK = 300, CYCLE_DAYS = 14;
 const OFF_MIN = 420;                       // shorter than this is a restart, not a power cut
 
-function on(c) { return (c ?? core.cursor()).get('doorman', 'outages', 'on') != '0'; }
+// A switch isn't on the line itself: the main router keeps the log.
+function on(c) {
+	return (c ?? core.cursor()).get('doorman', 'outages', 'on') != '0' && require('doorman.mode').status().mode != 'switch';
+}
 
 function uptime() { return +(split(fs.readfile('/proc/uptime') ?? '0', ' ')[0]); }
 

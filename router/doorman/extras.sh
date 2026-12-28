@@ -13,6 +13,9 @@ mkdir $LOCK 2>/dev/null || exit 0
 trap 'rmdir $LOCK' EXIT
 mkdir -p /etc/doorman
 
+# A switch only passes traffic on: neither package has anything to do there.
+if doorman info 2>/dev/null | grep -q '"mode": "switch"'; then rm -f $PEND; exit 0; fi
+
 if [ -x /usr/bin/apk ]; then UPDATE="apk --wait 60 update"; ADD="apk --wait 60 add"
 else UPDATE="opkg update"; ADD="opkg install"; fi
 

@@ -169,7 +169,7 @@ function need(p, actions) { for (let a in split(actions, ' ')) NEEDS[a] = p; }
 need('devices', 'approve block forget rename device_move mac_add mac_bulk wifi_block enforce wake');
 need('limits', 'family_add family_set family_del bonus ask_set ask_answer offload_off');
 need('guest', 'guest_setup guest_enable guest_rotate portal_set portal_kick');
-need('tests', 'ping traceroute speedtest bloat_test ports_scan');
+need('tests', 'speeds_set ping traceroute speedtest bloat_test ports_scan');
 need('wifi', 'wifi_set radio_set wifi_scan wifi_steer_set mesh_setup mesh_remove mesh_link mesh_link_close mesh_profile mesh_node_add mesh_node_del');
 need(['restart', 'wifi'], 'wifi_restart');
 need(['restart', 'internet'], 'wan_reconnect');
@@ -177,7 +177,7 @@ need('restart', 'reboot led_set lights port_lights rgb_set');
 need('adblock', 'adguard_login adguard_setup adguard_dns adguard_set adguard_filter adguard_refresh adguard_rule adguard_web');
 need('internet', 'lan_set fixed_add fixed_del forward_add forward_set forward_del ddns_set sqm_set game_set game_gamers failover_set wan_set ' +
 	'iface_action iface_edit iface_add iface_delete device_edit uplink_scan uplink_set network_access network_add network_delete ' +
-	'vpn_add vpn_set vpn_delete mode_set dhcp_server vlan_add vlan_edit vlan_delete');
+	'jack_set jack_restart jack_blink switch_set dns_set vpn_add vpn_set vpn_delete mode_set dhcp_server vlan_add vlan_edit vlan_delete');
 need('logs', 'diagnostics');
 need('sites', 'sites_set timeline_set');
 need('software', 'install pkg_install pkg_remove pkg_update pkg_refresh pkg_cancel');

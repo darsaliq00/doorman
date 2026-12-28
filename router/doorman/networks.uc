@@ -146,12 +146,13 @@ function free_subnet(c) {
 	return null;
 }
 
-// f: { name, ports: [{port, tagged}], vid, ssid, key, preset: internet|isolated|trusted }
+// Make a network, inside somebody's core.apply(). Returns an error or null.
+// f: { name, ports: [{port, tagged}], vid, ssid, key, preset: internet|isolated|trusted, watch }
+//   watch     the main network can reach it, whatever the preset
 //   internet  internet only (no other networks, not the router)  e.g. IoT, guests
 //   isolated  nothing but DHCP/DNS (cameras that must not phone home)
 //   trusted   internet + the main network can reach it and it can reach back
-function add(f, addr) {
-	f ??= {};
+function create(c, f) {
 	let name = lc(trim('' + (f.name ?? '')));
 	if (!is_name(name)) return { error: 'name: 2-12 lowercase letters, digits or _, starting with a letter' };
 	let ports = f.ports ?? [];
@@ -159,76 +160,79 @@ function add(f, addr) {
 	if (length(ssid) && (length(ssid) > 32 || length('' + (f.key ?? '')) < 8 || length('' + f.key) > 63))
 		return { error: 'WiFi name 1-32 characters and password 8-63 characters' };
 	let preset = f.preset in ['internet', 'isolated', 'trusted'] ? f.preset : 'internet';
-	return core.apply(['network', 'dhcp', 'firewall', 'wireless', 'doorman'], RELOAD, (c) => {
-		if (c.get('network', name) || zone_by_name(c, name)) return { error: 'that name is taken' };
-		let x = free_subnet(c);
-		if (x == null) return { error: 'no free 192.168.x.0/24 network left' };
-		let dev;
-		if (length(ports)) {
-			// Wired ports: a VLAN on the LAN bridge.
-			let vid = +(f.vid ?? x);
-			if (vid < 2 || vid > 4094) return { error: 'VLAN id must be 2-4094' };
-			let bridge = replace(c.get('network', 'lan', 'device') ?? 'br-lan', /\.[0-9]+$/, '');
-			if (ifaces.bridge_vlan_section(c, bridge, vid)) return { error: 'VLAN ' + vid + ' already exists' };
-			ifaces.start_filtering(c, bridge);
-			let sec = c.add('network', 'bridge-vlan');
-			c.set('network', sec, 'device', bridge);
-			c.set('network', sec, 'vlan', '' + vid);
-			let e = ifaces.set_bridge_ports(c, sec, bridge, ports);
-			if (e) return e;
-			dev = bridge + '.' + vid;
-		} else {
-			// WiFi only: a bridge of its own.
-			let b = 'br-' + name;
-			c.set('network', 'dmbr_' + name, 'device');
-			c.set('network', 'dmbr_' + name, 'type', 'bridge');
-			c.set('network', 'dmbr_' + name, 'name', b);
-			c.set('network', 'dmbr_' + name, 'bridge_empty', '1');
-			dev = b;
-		}
-		c.set('network', name, 'interface');
-		c.set('network', name, 'proto', 'static');
-		c.set('network', name, 'device', dev);
-		c.set('network', name, 'ipaddr', sprintf('192.168.%d.1', x));
-		c.set('network', name, 'netmask', '255.255.255.0');
-
-		c.set('dhcp', name, 'dhcp');
-		c.set('dhcp', name, 'interface', name);
-		c.set('dhcp', name, 'start', '100');
-		c.set('dhcp', name, 'limit', '150');
-		c.set('dhcp', name, 'leasetime', '12h');
-
-		let zid = 'dmz_' + name;
-		c.set('firewall', zid, 'zone');
-		c.set('firewall', zid, 'name', name);
-		c.set('firewall', zid, 'network', [name]);
-		c.set('firewall', zid, 'input', 'REJECT');
-		c.set('firewall', zid, 'output', 'ACCEPT');
-		c.set('firewall', zid, 'forward', 'REJECT');
-
-		if (length(ssid)) c.foreach('wireless', 'wifi-device', (r) => {
-			let id = 'dmw_' + name + '_' + r['.name'];
-			c.set('wireless', id, 'wifi-iface');
-			c.set('wireless', id, 'device', r['.name']);
-			c.set('wireless', id, 'mode', 'ap');
-			c.set('wireless', id, 'network', name);
-			c.set('wireless', id, 'ssid', ssid);
-			c.set('wireless', id, 'encryption', 'sae-mixed');
-			c.set('wireless', id, 'key', '' + f.key);
-		});
-
-		c.set('doorman', 'net_' + name, 'network');
-		c.set('doorman', 'net_' + name, 'preset', preset);
-
-		let others = map(list().networks, (n) => n.zone);
-		let main = zone_of(c, 'lan')?.name ?? 'lan';
-		let a = preset == 'trusted' ? { internet: true, router: true, reach: [main] }
-			: preset == 'isolated' ? { internet: false, router: false, reach: [] }
-			: { internet: true, router: false, reach: [] };
-		let e = apply_access(c, name, a, others);
+	if (c.get('network', name) || zone_by_name(c, name)) return { error: 'that name is taken' };
+	let x = free_subnet(c);
+	if (x == null) return { error: 'no free 192.168.x.0/24 network left' };
+	let dev;
+	if (length(ports)) {
+		// Wired ports: a VLAN on the LAN bridge.
+		let vid = +(f.vid ?? x);
+		if (vid < 2 || vid > 4094) return { error: 'VLAN id must be 2-4094' };
+		let bridge = replace(c.get('network', 'lan', 'device') ?? 'br-lan', /\.[0-9]+$/, '');
+		if (ifaces.bridge_vlan_section(c, bridge, vid)) return { error: 'VLAN ' + vid + ' already exists' };
+		ifaces.start_filtering(c, bridge);
+		let sec = c.add('network', 'bridge-vlan');
+		c.set('network', sec, 'device', bridge);
+		c.set('network', sec, 'vlan', '' + vid);
+		let e = ifaces.set_bridge_ports(c, sec, bridge, ports);
 		if (e) return e;
-		if (preset == 'trusted') set_forward(c, main, name, true);
+		dev = bridge + '.' + vid;
+	} else {
+		// WiFi only: a bridge of its own.
+		let b = 'br-' + name;
+		c.set('network', 'dmbr_' + name, 'device');
+		c.set('network', 'dmbr_' + name, 'type', 'bridge');
+		c.set('network', 'dmbr_' + name, 'name', b);
+		c.set('network', 'dmbr_' + name, 'bridge_empty', '1');
+		dev = b;
+	}
+	c.set('network', name, 'interface');
+	c.set('network', name, 'proto', 'static');
+	c.set('network', name, 'device', dev);
+	c.set('network', name, 'ipaddr', sprintf('192.168.%d.1', x));
+	c.set('network', name, 'netmask', '255.255.255.0');
+
+	c.set('dhcp', name, 'dhcp');
+	c.set('dhcp', name, 'interface', name);
+	c.set('dhcp', name, 'start', '100');
+	c.set('dhcp', name, 'limit', '150');
+	c.set('dhcp', name, 'leasetime', '12h');
+
+	let zid = 'dmz_' + name;
+	c.set('firewall', zid, 'zone');
+	c.set('firewall', zid, 'name', name);
+	c.set('firewall', zid, 'network', [name]);
+	c.set('firewall', zid, 'input', 'REJECT');
+	c.set('firewall', zid, 'output', 'ACCEPT');
+	c.set('firewall', zid, 'forward', 'REJECT');
+
+	if (length(ssid)) c.foreach('wireless', 'wifi-device', (r) => {
+		let id = 'dmw_' + name + '_' + r['.name'];
+		c.set('wireless', id, 'wifi-iface');
+		c.set('wireless', id, 'device', r['.name']);
+		c.set('wireless', id, 'mode', 'ap');
+		c.set('wireless', id, 'network', name);
+		c.set('wireless', id, 'ssid', ssid);
+		c.set('wireless', id, 'encryption', 'sae-mixed');
+		c.set('wireless', id, 'key', '' + f.key);
 	});
+
+	c.set('doorman', 'net_' + name, 'network');
+	c.set('doorman', 'net_' + name, 'preset', preset);
+
+	let others = map(list().networks, (n) => n.zone);
+	let main = zone_of(c, 'lan')?.name ?? 'lan';
+	let a = preset == 'trusted' ? { internet: true, router: true, reach: [main] }
+		: preset == 'isolated' ? { internet: false, router: false, reach: [] }
+		: { internet: true, router: false, reach: [] };
+	let e = apply_access(c, name, a, others);
+	if (e) return e;
+	if (preset == 'trusted' || f.watch) set_forward(c, main, name, true);
+	return null;
+}
+
+function add(f, addr) {
+	return core.apply(['network', 'dhcp', 'firewall', 'wireless', 'doorman'], RELOAD, (c) => create(c, f ?? {}));
 }
 
 // Remove a network made here (or any but lan / the app's own network).
@@ -277,4 +281,4 @@ function del(name, addr) {
 	});
 }
 
-return { list, set_access, add, del };
+return { list, set_access, create, add, del };

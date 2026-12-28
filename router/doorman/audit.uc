@@ -49,6 +49,8 @@ const UNDOABLE = {
 	network_access: [['firewall'], ['/etc/init.d/firewall reload']],
 	uplink_set: [['network', 'wireless', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', 'wifi reload']],
 	failover_set: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload']],
+	jack_set:   [['network', 'dhcp', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', '/usr/bin/doorman ports-apply']],
+	switch_set: [['network', 'doorman'], ['/etc/init.d/network reload']],
 	wan_set:    [['network'], ['/etc/init.d/network reload']],
 	vpn_add: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
 	vpn_set: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
@@ -62,7 +64,7 @@ const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_set', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
-	'wan_reconnect', 'push_set', 'push_test', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
+	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
 	'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
 	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
@@ -241,6 +243,28 @@ function describe(a, b, q, res) {
 	case 'wifi_scan':   return 'scanned for nearby WiFi';
 	case 'schedule_add': return 'added a schedule: ' + (b.action ?? '') + ' at ' + (b.time ?? '');
 	case 'wan_reconnect': return 'reconnected the internet';
+	case 'jack_restart': return sprintf('restarted the link of port %s', b.id ?? '');
+	case 'jack_set': {
+		let f = b.set ?? {}, n = b.id ?? '';
+		if ('on' in f) return sprintf('turned port %s %s', n, on_off(!!f.on));
+		if ('job' in f) return sprintf('moved port %s to the network %s', n, f.job == 'lan' ? 'home' : f.job);
+		if ('vlan' in f) return sprintf('put port %s in VLAN %s', n, '' + f.vlan);
+		if ('limit' in f) return (f.limit?.down || f.limit?.up) ? sprintf('set a speed limit for port %s', n) : sprintf('removed the speed limit of port %s', n);
+		return sprintf('renamed port %s to "%s"', n, f.name ?? '');
+	}
+	case 'switch_set': {
+		let f = b.set ?? {};
+		if ('uplink' in f) return f.uplink ? sprintf('set port %s as the one to the main router', f.uplink) : 'let the switch find the port to the main router';
+		if ('loop' in f) return 'turned loop detection ' + on_off(!!f.loop);
+		if ('igmp' in f) return 'turned IGMP snooping ' + on_off(!!f.igmp);
+		if ('mirror' in f) return f.mirror ? sprintf('copied the traffic of port %s to port %s', f.mirror.from, f.mirror.to) : 'stopped copying a port';
+		return 'changed the joined ports';
+	}
+	case 'dns_set': {
+		let f = b.set ?? {};
+		return f.provider == 'auto' ? 'set DNS back to automatic' : sprintf('set DNS to %s%s', f.provider ?? '?', f.encrypted ? ', encrypted' : '');
+	}
+	case 'speeds_set': return b.set?.clear ? 'cleared the speed test history' : 'turned the nightly speed test ' + on_off(!!b.set?.on);
 	case 'push_test':   return 'sent a test alert from the router';
 	case 'push_set':
 		if ('service' in (b.set ?? {})) return 'changed where the router sends its alerts';

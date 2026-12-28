@@ -105,6 +105,17 @@ The devices and numbers shown are examples.
   while your phone sleeps. Off until you set it up.
 - **Weekly report** every Sunday: data, top devices, outages, new devices, ping.
 - **Diagnostics** from the router: ping, traceroute, speed test.
+- **Ports and cables**: every port as a picture, with its speed, traffic, cable
+  errors and what is plugged in. Name a port, turn it off, restart its link, blink
+  its light, or give it a job: home, guests, or cameras without internet. An alert
+  when a cable gets slow, has errors or keeps losing its link.
+- **Switches with OpenWrt**: Doorman runs on a managed switch too, with VLAN and speed
+  limit per port, loop detection, port mirroring and joined ports. The switch shows
+  on your main router's network map.
+- **DNS**: Cloudflare, Google or AdGuard, encrypted if you like. Every change is
+  tested, and taken back when it doesn't work.
+- **Speed tests over time**: a graph of the results, and a test every night if you
+  turn it on.
 - **Lag under load (bufferbloat) test**: pings while loading the line in
   each direction and grades the extra delay A+ to F. Suggests and applies
   **SQM (cake)** at the right speed, or checks the SQM you already have.
@@ -113,7 +124,8 @@ The devices and numbers shown are examples.
 - **Reboot**, restart WiFi, **router lights** on/off (status LEDs, and
   Ethernet port lights where the hardware allows).
 - **Backup internet**: a second cable, USB modem, phone or WiFi network takes over
-  when the main connection fails.
+  when the main connection fails. A backup WiFi that is out of reach never keeps
+  your own WiFi off the air.
 - Home network address and DHCP range, **port forwarding**.
 - **Firmware updates** that keep your packages and settings (via `owut`).
 - **Backup** all settings to your phone, and restore them.
@@ -234,9 +246,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.6.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.6.0-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.6.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.7.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.7.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.7.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -346,11 +358,13 @@ or the router undoes them.
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `weekly`, `ports`, `ports_scan` |
+| Ports | `jacks` (`fast=1` skips the search for the port to the main router), `jack_set` (`name`, `on`, `job`, `vlan`, `limit`), `jack_restart`, `jack_blink`, `switch_set` (`loop`, `igmp`, `mirror`, `trunks`, `uplink`) |
+| DNS | `dns`, `dns_set` (`provider`, `encrypted`) |
 | Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
 | People / log | `whoami`, `users`, `user_add` (owner), `user_set` (owner), `user_del` (owner), `log`, `undo` |
-| Diagnostics | `syslog&n=500`, `ping`, `traceroute`, `speedtest`, `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
+| Diagnostics | `syslog&n=500`, `ping`, `traceroute`, `speedtest`, `speeds`, `speeds_set` (`on`, `time`, `clear`), `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
 
 ## Limits
 
