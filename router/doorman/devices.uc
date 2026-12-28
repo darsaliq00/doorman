@@ -62,7 +62,7 @@ function all() {
 			limit: +(s.limit_mb ?? 0) > 0 ? { mb: +s.limit_mb, action: s.limit_action ?? 'alert' } : null,
 			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
 			speed: require('doorman.slow').read(s), presence: s.presence == '1',
-			vpn: s.vpn ?? null, profile: s.profile ?? null, bonus_until: +(s.bonus_until ?? 0),
+			vpn: s.vpn ?? null, timeline: s.timeline == '1', profile: s.profile ?? null, bonus_until: +(s.bonus_until ?? 0),
 			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] }, was: as_list(s.was),
 		});
 	});
@@ -91,7 +91,7 @@ function paused_now() {
 	return map(filter(all(), (d) => {
 		let p = d.profile ? profs[d.profile] : null;
 		if (d.bonus_until > now || p?.bonus_until > now) return false;
-		return d.paused || in_window(d.schedule) || p?.paused || in_window(p?.schedule);
+		return d.paused || in_window(d.schedule) || p?.paused || in_window(p?.schedule) || p?.over?.time;
 	}), (d) => d.mac);
 }
 
@@ -189,7 +189,7 @@ table bridge doorman {
 }
 `;
 	core.ensure_dir(core.RUN);
-	fs.writefile(PAUSED, join(' ', sort(pz)) + '|' + require('doorman.slow').key(devs, profs, norm_mac));
+	fs.writefile(PAUSED, join(' ', sort(pz)) + '|' + require('doorman.slow').key(devs, profs, norm_mac) + '|' + require('doorman.block').key(devs));
 	// One transaction: the old tables go and the new ones come in together,
 	// so if the new rules don't load, the old ones stay in place (before, the
 	// old tables were deleted first and a failed load left no filtering).
@@ -225,8 +225,8 @@ function remove_rules() {
 // Called every loop: re-apply only when other devices are paused or slowed
 // down than before.
 function refresh_pauses() {
-	let pz = join(' ', sort(paused_now())) + '|' +
-		require('doorman.slow').key(all(), require('doorman.family').profiles(core.cursor()), norm_mac);
+	let devs = all(), pz = join(' ', sort(paused_now())) + '|' +
+		require('doorman.slow').key(devs, require('doorman.family').profiles(core.cursor()), norm_mac) + '|' + require('doorman.block').key(devs);
 	if (pz != trim(fs.readfile(PAUSED) ?? '')) {
 		apply_rules();
 		core.bump();
@@ -596,7 +596,7 @@ function forget(mac) {
 	let was = as_list(c.get('doorman', sid(mac), 'was'));
 	c.delete('doorman', sid(mac));
 	c.commit('doorman');
-	for (let m in [mac, ...was]) require('doorman.sites').forget(m);
+	for (let m in [mac, ...was]) { require('doorman.sites').forget(m); require('doorman.screen').forget(m); }
 	core.bump();
 	apply_rules();
 	return { ok: true };

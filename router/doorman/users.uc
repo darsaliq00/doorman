@@ -21,7 +21,7 @@ let core = require('doorman.core');
 // added here needs no new app. strong: amounts to full control of the router.
 const PERMS = [
 	{ id: 'devices', title: 'Approve and block devices', text: 'Also rename, forget and wake them, and turn protection on or off' },
-	{ id: 'limits', title: 'Pause and limit devices', text: 'Bedtimes, speed and data limits, blocked sites, family profiles, more time' },
+	{ id: 'limits', title: 'Pause and limit devices', text: 'Bedtimes, time, speed and data limits, blocked sites, family profiles' },
 	{ id: 'guest', title: 'Guest WiFi', text: 'On and off, timer, name, password and login page' },
 	{ id: 'tests', title: 'Tests', text: 'Speed test, lag test, ping and open port check' },
 	{ id: 'wifi', title: 'WiFi settings', text: 'Names, passwords, channels, mesh. A mistake can take every device offline' },
@@ -29,7 +29,7 @@ const PERMS = [
 	{ id: 'adblock', title: 'Ad blocking', text: 'Set up, pause and change AdGuard Home' },
 	{ id: 'internet', title: 'Internet and home network', text: 'Internet connection, VPN, ports, addresses, networks, SQM and game mode' },
 	{ id: 'logs', title: 'Logs', text: 'System log, live connections and diagnostics' },
-	{ id: 'sites', title: 'Sites people use', text: 'The top sites and apps of every device, and counting them on or off' },
+	{ id: 'sites', title: 'Sites people use', text: 'The top sites and the timeline of every device, and counting them on or off' },
 	{ id: 'software', title: 'Store', text: 'Install, update and remove packages' },
 	{ id: 'system', title: 'Firmware and backups', text: 'Also schedules, USB sharing and the outage log. A backup holds every password', strong: true },
 	{ id: 'terminal', title: 'Terminal and LuCI', text: 'Root on the router', strong: true },
@@ -178,7 +178,7 @@ need('internet', 'lan_set fixed_add fixed_del forward_add forward_set forward_de
 	'iface_action iface_edit iface_add iface_delete device_edit uplink_scan uplink_set network_access network_add network_delete ' +
 	'vpn_add vpn_set vpn_delete mode_set dhcp_server vlan_add vlan_edit vlan_delete');
 need('logs', 'diagnostics');
-need('sites', 'sites_set');
+need('sites', 'sites_set timeline_set');
 need('software', 'install pkg_install pkg_remove pkg_update pkg_refresh pkg_cancel');
 need('system', 'firmware_upgrade backup restore schedule_add schedule_del schedule_set usb_share usb_tv outages_set outages_clear');
 need('terminal', 'terminal terminal_stop luci_session');
@@ -188,7 +188,7 @@ need('doorman', 'pkg_upload pkg_updates_set remote_set');
 need(ALL, 'confirm undo');
 
 // Looking is open to everyone, except this.
-const READS = { users: 'owner', syslog: 'logs', conns: 'logs', ports: ['logs', 'tests'] };
+const READS = { users: 'owner', syslog: 'logs', conns: 'logs', timeline: 'sites', ports: ['logs', 'tests'] };
 
 function has(who, p) {
 	if (who.role == 'owner') return true;
@@ -203,6 +203,23 @@ function needs(action, b) {
 	for (let f in (b ? keys(b) : ['name', 'paused', 'vpn']))
 		if (f != 'mac') out[f in ['name', 'presence'] ? 'devices' : f == 'vpn' ? 'internet' : 'limits'] = true;
 	return length(out) ? keys(out) : ['devices'];
+}
+
+// What children do isn't for everyone who may look: events without what this
+// person may not see.
+const EVENT_NEEDS = { new_app: 'sites', app_used: ['limits', 'sites'], time_used: ['limits', 'sites'], night_use: ['limits', 'sites'], vpn_likely: ['limits', 'sites'] };
+function weekly(who, r) {
+	if (has(who, 'sites')) return r;
+	return { ...r, children: has(who, 'limits') ? map(r.children ?? [], (c) => ({ ...c, apps: [] })) : [] };
+}
+function events(who, list) {
+	return map(filter(list, (e) => !EVENT_NEEDS[e.kind] || has(who, EVENT_NEEDS[e.kind])),
+		(e) => e.kind == 'weekly_report' ? { ...e, data: weekly(who, e.data) } : e);
+}
+function family(who, r) {
+	if (has(who, ['limits', 'sites'])) return r;
+	for (let p in r.profiles ?? []) { delete p.used; for (let a in p.time?.apps ?? []) delete a.used; }
+	return r;
 }
 
 // Why this person may not do this, or null when they may.
@@ -221,4 +238,4 @@ function refusal(who, action, method, q, b) {
 	return null;
 }
 
-return { list, page, from_token, by_id, add, set, del, has, needs, refusal, pair_url, router_name };
+return { list, page, from_token, by_id, add, set, del, has, needs, refusal, weekly, events, family, pair_url, router_name };

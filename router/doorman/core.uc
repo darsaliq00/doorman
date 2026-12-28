@@ -109,7 +109,9 @@ function event(kind, data) {
 	let keep = small() ? 100 : MAX_EVENTS;
 	if (length(list) > keep) list = slice(list, -keep);
 	write_json(EVENTS, list);
-	system(sprintf('logger -t doorman %s', shq(kind + ' ' + sprintf('%J', data ?? {}))));
+	// The system log is for more eyes than these.
+	let quiet = kind in ['new_app', 'app_used', 'time_used', 'night_use', 'vpn_likely', 'weekly_report'];
+	system(sprintf('logger -t doorman %s', shq(kind + (quiet ? '' : ' ' + sprintf('%J', data ?? {})))));
 	return n;
 }
 

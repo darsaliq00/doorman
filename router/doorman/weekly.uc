@@ -41,6 +41,7 @@ function report() {
 		time: now, counted: !!h.available, down, up,
 		top: map(slice(h.top_month ?? [], 0, 5), (t) => ({ mac: t.mac, name: names[t.mac] ?? t.mac, bytes: t.down + t.up })),
 		outages: { on: o.on, ...o.week }, new_devices: fresh, avg_ping: n ? sum / n : null,
+		children: require('doorman.screen').week(now),
 	};
 }
 

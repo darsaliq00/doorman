@@ -40,6 +40,19 @@ const AROUND = ['use-application-dns.net', 'mask.icloud.com', 'mask-h2.icloud.co
 	'one.one.one.one', 'dns.quad9.net', 'dns.adguard-dns.com', 'dns.adguard.com', 'doh.opendns.com', 'dns.nextdns.io', 'doh.cleanbrowsing.org',
 	'dns.mullvad.net', 'freedns.controld.com', 'doh.dns.sb'];
 
+// Search engines and YouTube have an address that only gives filtered results.
+const SAFE = {
+	'forcesafesearch.google.com': [['216.239.38.120'], map(['com', 'co.in', 'co.uk', 'com.pk', 'com.bd', 'lk', 'com.np', 'ae', 'com.sa', 'ca', 'com.au', 'de', 'fr', 'es', 'it',
+		'nl', 'pl', 'se', 'ch', 'at', 'be', 'pt', 'ru', 'com.ua', 'com.tr', 'com.br', 'com.mx', 'com.ar', 'co.id', 'com.my', 'com.sg', 'com.ph', 'co.th', 'com.vn',
+		'co.jp', 'co.kr', 'com.hk', 'com.tw', 'co.za', 'com.ng', 'com.eg', 'co.ke', 'ie', 'dk', 'no', 'fi', 'cz', 'gr', 'hu', 'ro', 'co.il', 'co.nz'], (t) => 'www.google.' + t)],
+	'restrict.youtube.com': [['216.239.38.120'], ['www.youtube.com', 'm.youtube.com', 'youtubei.googleapis.com', 'youtube.googleapis.com', 'www.youtube-nocookie.com']],
+	'strict.bing.com': [['150.171.27.16', '150.171.28.16'], ['www.bing.com']],
+};
+const SAFE_FILE = core.RUN + '/safe.json';
+// Cloudflare's DNS for families: it doesn't answer for adult sites and malware.
+// So no list has to fit into the router's memory.
+const FAMILY_DNS = ['1.1.1.3', '1.0.0.3'];
+
 function apps() { let o = {}; for (let id, a in APPS) o[id] = a[0]; return o; }
 
 // "https://www.Example.com/page" -> "example.com"; null when it isn't a site.
@@ -49,6 +62,48 @@ function site(x) {
 	x = replace(x, /\.$/, '');
 	if (length(x) > 253 || !match(x, /^([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z0-9-]*[a-z][a-z0-9-]*$/)) return null;
 	return x;
+}
+
+// Everything that belongs to an app from the list above, or to a site.
+function domains(what) {
+	if (APPS[what]) return APPS[what][1];
+	let sites = require('doorman.sites'), name = sites.site_of(what);
+	return sites.known(name) ? uniq([what, ...sites.domains(name)]) : [what];
+}
+
+// Today's addresses of the filtered search pages, looked up once a day; the
+// ones above when that fails.
+function safe_addresses() {
+	let d = core.read_json(SAFE_FILE, {}), now = core.now();
+	if (d.ip && now - d.time < 86400 && now >= d.time) return d.ip;
+	let ip = {};
+	for (let h, x in SAFE) {
+		let got = [];
+		for (let m in match(core.sh('nslookup -type=a ' + h + ' 127.0.0.1'), /\nAddress[^:]*: *([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\r?(\n|$)/g) ?? []) if (m[1] != '127.0.0.1') push(got, m[1]);
+		ip[h] = length(got) ? sort(uniq(got)) : d.ip?.[h] ?? x[0];
+	}
+	core.write_json(SAFE_FILE, { time: now, ip });
+	return ip;
+}
+
+function no_dns() {
+	if (!fs.stat(BIN)) return 'this router has no dnsmasq, which this needs';
+	if (require('doorman.mode').status().mode == 'ap') return 'this router is an access point: the main router looks up the names';
+	return null;
+}
+
+// Safe search and no adult sites, for a profile. Returns an error, or null.
+function save_filter(c, sec, f) {
+	for (let o in ['safe', 'adult']) {
+		if (!(o in f)) continue;
+		if (!f[o]) { c.delete('doorman', sec, o); continue; }
+		let e = no_dns();
+		if (e) return e;
+		if (o == 'adult' && !match(core.sh('nslookup -type=a example.com ' + FAMILY_DNS[0] + ' 2>/dev/null'), /Name:/))
+			return 'the filter (1.1.1.3) doesn\'t answer on your internet connection, so nothing was changed';
+		c.set('doorman', sec, o, '1');
+	}
+	return null;
 }
 
 // Write a device's or profile's list into its section. Returns an error, or null.
@@ -62,50 +117,75 @@ function save(c, sec, b) {
 	}
 	if (length(sites) > MAX_SITES) return 'up to ' + MAX_SITES + ' sites';
 	if (length(ids) || length(sites)) {
-		if (!fs.stat(BIN)) return 'this router has no dnsmasq, which this needs';
-		if (require('doorman.mode').status().mode == 'ap') return 'this router is an access point: the main router looks up the names';
+		let e = no_dns();
+		if (e) return e;
 	}
 	for (let o, v in { block_app: ids, block_site: sites })
 		if (length(v)) c.set('doorman', sec, o, sort(keys(v))); else c.delete('doorman', sec, o);
 	return null;
 }
 
-// The different lists in use: [{ names, macs, port }]. A device has its own
-// list and its profile's together.
+// The different lists in use: [{ names, macs, port, safe, adult }]. A device
+// has its own list and its profile's together, and the profile's apps whose
+// time is used up for today. A profile with app limits always has one, so its
+// devices use a DNS the router can count by.
 function lists(devs) {
-	let by = {}, profs = null, out = [];
+	let by = {}, profs = null, out = [], now = core.now();
 	for (let d in devs) {
 		let own = d.blocks ?? {}, all = {};
-		let prof = null;
-		if (d.profile) { profs ??= require('doorman.family').profiles(core.cursor()); prof = profs[d.profile]?.blocks; }
-		for (let b in [own, prof ?? {}]) {
+		let p = null;
+		if (d.profile) { profs ??= require('doorman.family').profiles(core.cursor()); p = profs[d.profile]; }
+		for (let b in [own, p?.blocks ?? {}]) {
 			for (let a in b.apps ?? []) for (let n in APPS[a]?.[1] ?? []) all[n] = true;
 			for (let n in b.sites ?? []) if (site(n) == n) all[n] = true;
 		}
-		if (!length(all)) continue;
-		let key = join(' ', sort(keys(all)));
+		// Extra time opens the used-up apps again.
+		if (p && !(p.bonus_until > now) && !(d.bonus_until > now))
+			for (let w in p.over.apps) for (let n in domains(w)) all[n] = true;
+		if (!length(all) && !p?.safe && !p?.adult && !length(p?.time?.apps ?? [])) continue;
+		let key = (p?.safe ? 's' : '-') + (p?.adult ? 'a' : '-') + join(' ', sort(keys(all)));
 		by[key] ??= [];
 		push(by[key], d.mac);
 	}
 	for (let key in sort(keys(by))) {
+		let safe = substr(key, 0, 1) == 's', adult = substr(key, 1, 1) == 'a', names = length(key) > 2 ? split(substr(key, 2), ' ') : [];
 		// More lists than that: the rest share one with everything in it, so
 		// nobody's block is dropped.
 		if (length(out) >= MAX_LISTS) {
 			let l = out[MAX_LISTS - 1], all = {};
-			for (let n in [...l.names, ...split(key, ' ')]) all[n] = true;
+			for (let n in [...l.names, ...names]) all[n] = true;
 			l.names = sort(keys(all)); push(l.macs, ...by[key]);
+			l.safe ||= safe; l.adult ||= adult;
 			continue;
 		}
-		push(out, { names: split(key, ' '), macs: by[key], port: PORT + length(out) });
+		push(out, { names, macs: by[key], port: PORT + length(out), safe, adult });
+	}
+	return out;
+}
+
+// Safe search: these names get the filtered address, and no other answer.
+function safe_lines(l) {
+	let out = [], blocked = (n) => length(filter(l.names, (b) => n == b || substr(n, -length(b) - 1) == '.' + b)) > 0;
+	for (let h, ips in safe_addresses()) for (let n in SAFE[h]?.[1] ?? []) {
+		if (blocked(n)) continue;
+		push(out, 'local=/' + n + '/');
+		for (let ip in ips) push(out, 'address=/' + n + '/' + ip);
 	}
 	return out;
 }
 
 function config(l, lan) {
+	let sites = require('doorman.sites'), c = core.cursor(), dom = null;
+	c.foreach('dhcp', 'dnsmasq', (s) => { dom ??= s.domain; });
+	// With the adult filter the names go there; the home's own stay here.
+	let up = l.adult ? [...map(FAMILY_DNS, (s) => 'server=' + s), 'server=/' + (match(dom ?? '', /^[a-z0-9.-]+$/) ? dom : 'lan') + '/127.0.0.1#53', 'server=/168.192.in-addr.arpa/127.0.0.1#53']
+		: ['server=127.0.0.1#53'];
 	return join('\n', [
 		'# Doorman: blocked sites (block.uc)', 'port=' + l.port, 'interface=' + lan, 'except-interface=lo', 'bind-dynamic',
-		'no-resolv', 'no-hosts', 'no-poll', 'server=127.0.0.1#53', 'cache-size=300', 'user=dnsmasq',
+		'no-resolv', 'no-hosts', 'no-poll', ...up, 'cache-size=300', 'user=dnsmasq',
 		'pid-file=' + PREFIX + l.port + '.pid',
+		...(sites.wanted() ? ['log-queries=extra', 'log-facility=' + sites.LOG] : []),
+		...(l.safe ? safe_lines(l) : []),
 		...map([...l.names, ...AROUND], (n) => 'local=/' + n + '/'), '']);
 }
 
@@ -160,4 +240,7 @@ function rules(devs, uniq, lan) {
 		'\tchain block_dot {\n\t\ttype filter hook forward priority filter - 6; policy accept;\n' + dot + '\t}\n';
 }
 
-return { apps, site, save, lists, rules, apply, stop_all, tick: apply };
+// Changes when other devices are on the lists.
+function key(devs) { return join(' ', map(lists(devs), (l) => l.port + '=' + join(',', sort(l.macs)))); }
+
+return { apps, site, domains, save, save_filter, key, lists, rules, apply, stop_all, tick: apply };
