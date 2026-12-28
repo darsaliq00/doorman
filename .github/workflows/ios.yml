@@ -9,11 +9,17 @@ on:
     branches: [main]
     paths: ["ios/**", "tsbridge/**", ".github/workflows/ios.yml", "android/app/src/main/assets/router-setup.sh", "android/app/src/main/assets/devtypes.tsv", "router/doorman/mesh.sh"]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac to build on (Intel when the others are full)
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
