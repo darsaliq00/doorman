@@ -65,7 +65,7 @@ jobs:
           for t in 0 1 2 3 4; do
             xcrun simctl terminate "$DEV" com.msinfotech.doorman || true
             xcrun simctl launch "$DEV" com.msinfotech.doorman -demo -tab $t
-            sleep 6
+            sleep 20
             xcrun simctl io "$DEV" screenshot shots/tab$t.png
           done
           for p in device newmac same usage family profile limits timeline data speed blocks map jacks dns speeds internet vpn lag game networks forwards lan adguard outages weekly ports activity status firmware lights people access guest channel mesh package theme alerts push lock about terminal setup updates; do
