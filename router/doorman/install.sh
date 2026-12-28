@@ -27,8 +27,8 @@ rm -rf $lib
 put() { cp "$1" "$3" && chmod "$2" "$3"; }
 
 mkdir -p /usr/share/ucode/doorman /www-doorman/cgi-bin /www-doorman-portal/cgi-bin /www-doorman-ask/cgi-bin /usr/share/doorman
-for m in core devices wifi lan system diag health doctor bloat users audit alerts terminal adguard rgb pkgs limits game wifidoc sched ifaces mode networks uplink report usb internet vpn history sites screen failover portal mesh netmap web traffic remote outages online family block weekly ddns ports; do
-	put "$m.uc" 0644 "/usr/share/ucode/doorman/$m.uc"
+for m in *.uc; do
+	put "$m" 0644 "/usr/share/ucode/doorman/$m"
 done
 put doorman 0755 /usr/bin/doorman
 put doorman.init 0755 /etc/init.d/doorman
@@ -42,6 +42,7 @@ put mesh.sh 0755 /usr/share/doorman/mesh.sh
 put ts-zone.sh 0755 /usr/share/doorman/ts-zone.sh
 put uninstall.sh 0755 /usr/share/doorman/uninstall.sh
 put web.sh 0755 /usr/share/doorman/web.sh
+put hints.sh 0755 /usr/share/doorman/hints.sh
 
 # The web app (http://doorman.lan), when this folder has it: a www/ folder
 # beside this script, copied from www/ in the doorman-console repository.

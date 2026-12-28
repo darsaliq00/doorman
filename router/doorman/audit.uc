@@ -62,7 +62,7 @@ const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_set', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
-	'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
+	'wan_reconnect', 'push_set', 'push_test', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
 	'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
 	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
@@ -114,6 +114,7 @@ function describe(a, b, q, res) {
 		if ('blocks' in b) return 'changed the blocked sites of ' + device_name(mac);
 		if ('profile' in b) return sprintf('changed the family profile of %s', device_name(mac));
 		if ('speed' in b) return (!b.speed ? 'removed the speed limit of ' : b.speed.on === false ? 'turned off the speed limit of ' : 'set a speed limit for ') + device_name(mac);
+		if ('kind' in b) return sprintf('changed what kind of device %s is', device_name(mac));
 		if ('presence' in b) return sprintf('turned home or away alerts %s for %s', on_off(!!b.presence), device_name(mac));
 		if ('vpn' in b) return sprintf(b.vpn ? 'sent %s through a VPN' : 'took %s off the VPN', device_name(mac));
 		return 'changed ' + device_name(mac);
@@ -239,6 +240,12 @@ function describe(a, b, q, res) {
 	case 'game_gamers': return 'changed the game mode devices';
 	case 'wifi_scan':   return 'scanned for nearby WiFi';
 	case 'schedule_add': return 'added a schedule: ' + (b.action ?? '') + ' at ' + (b.time ?? '');
+	case 'wan_reconnect': return 'reconnected the internet';
+	case 'push_test':   return 'sent a test alert from the router';
+	case 'push_set':
+		if ('service' in (b.set ?? {})) return 'changed where the router sends its alerts';
+		if ('events' in (b.set ?? {})) return 'changed which alerts the router sends';
+		return 'turned alerts sent by the router ' + on_off(!!b.set?.on);
 	case 'schedule_del': return 'removed a schedule';
 	case 'schedule_set': return (b.enabled ? 'turned on' : 'turned off') + ' a schedule';
 	}

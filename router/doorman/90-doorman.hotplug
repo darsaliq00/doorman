@@ -9,6 +9,10 @@ case "$INTERFACE" in
 		exit 0 ;;
 	*) exit 0 ;;
 esac
+# A reconnect made by the app or a schedule is nothing to alert about
+# (outages.uc does, if the connection doesn't come back).
+planned=$(cat /tmp/doorman/planned_wan 2>/dev/null)
+[ -n "$planned" ] && [ $(($(date +%s) - planned)) -lt 180 ] && exit 0
 kind=wan_up
 [ "$ACTION" = ifdown ] && kind=wan_down
 ucode -e "require('doorman.core').event('$kind', { interface: '$INTERFACE' })" 2>/dev/null

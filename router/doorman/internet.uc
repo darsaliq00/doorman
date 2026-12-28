@@ -45,7 +45,8 @@ function status() {
 	let wan = wan_status();
 	let how = mode.mode == 'ap' ? 'ap' : (wifi.on && !(wan?.up)) ? 'wifi' : 'wan';
 	let online = system('ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1') == 0;
-	return { how, online, mode, wifi, wan };
+	// can_reconnect: the app shows "Reconnect now".
+	return { how, online, mode, wifi, wan, can_reconnect: how != 'ap' };
 }
 
 // f: { proto: 'dhcp' | 'pppoe' | 'static', username, password, ipaddr,
@@ -87,4 +88,22 @@ function wan_set(f) {
 	});
 }
 
-return { status, wan_set };
+// Hang up and dial again, without a restart: devices, WiFi and the home
+// network stay as they are. Some providers cut the connection a fixed time
+// after it was made; doing it at night moves that moment.
+function reconnect() {
+	let c = core.cursor();
+	if (require('doorman.mode').status().mode == 'ap')
+		return { error: 'this router is an access point: the main router makes the internet connection' };
+	let name = require('doorman.system').wan_status().interface;
+	if (!(name in ['wan', 'wwan'])) name = 'wan';
+	if (c.get('network', name) != 'interface' || c.get('network', name, 'disabled') == '1')
+		return { error: 'this router has no internet connection of its own to reconnect' };
+	if (core.pending_change()) return { error: 'another change is waiting for confirmation' };
+	require('doorman.outages').planned();
+	// A moment later, so the answer still gets out when the app is away from home.
+	system(sprintf('(sleep 2; ifup %s) >/dev/null 2>&1 </dev/null &', core.shq(name)));
+	return { ok: true, interface: name };
+}
+
+return { status, wan_set, reconnect };

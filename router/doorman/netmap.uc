@@ -1,6 +1,10 @@
 // Doorman network map: where each device is connected. Wired (and on which
 // port), on the router's own WiFi (and which band), or behind a mesh router.
 // The app draws the map from this, the device list and the live speeds.
+//
+// An access point on a cable is another router with its own Doorman. "self"
+// (this router's own addresses) lets the app find it behind a port of the
+// main router, and its own map says which devices are on it.
 'use strict';
 
 let fs = require('fs');
@@ -71,12 +75,18 @@ function parse_arp(txt) {
 	return out;
 }
 
+// The port a cable is in: "lan1" for "lan1.10" (a VLAN on it), or null for
+// something that isn't a port.
+function port_name(dev) {
+	return match(dev, /^((lan|wan|eth|sfp|port|swp|en)[a-z0-9-]*)(\.[0-9]+)?$/)?.[1] ?? null;
+}
+
 // One port: wired, the router's WiFi, or the mesh.
 function kind(port, iw) {
 	let i = iw[port];
 	if (i?.type == 'AP') return { via: 'wifi', band: band(i.mhz) };
 	if (i?.type == 'mesh point') return { via: 'mesh' };
-	return { via: 'wired', port: match(port, /^(lan|eth)[0-9]+$/) ? port : null };
+	return { via: 'wired', port: port_name(port) };
 }
 
 function build(iw, fdb, mpp, signals, nodes, arp) {
@@ -113,6 +123,21 @@ function fdb_entries() {
 	return out;
 }
 
+// This router's own addresses, and the state of the ports in use. speed: Mbit/s.
+function hardware(links) {
+	let net = '/sys/class/net/', self = {}, ports = {};
+	for (let n in fs.lsdir(net) ?? []) {
+		let mac = lc(trim(fs.readfile(net + n + '/address') ?? ''));
+		if (match(mac, /^[0-9a-f:]{17}$/) && mac != '00:00:00:00:00:00') self[mac] = true;
+	}
+	for (let mac, l in links) {
+		if (l.via != 'wired' || !l.port || ports[l.port]) continue;
+		let speed = +(trim(fs.readfile(net + l.port + '/speed') ?? '') || 0);
+		ports[l.port] = { speed: speed > 0 ? speed : null };
+	}
+	return { self: keys(self), ports };
+}
+
 function snapshot() {
 	let iw = parse_iw(core.sh('iw dev')), mpp = {}, signals = {};
 	for (let name, i in iw) {
@@ -121,7 +146,8 @@ function snapshot() {
 	}
 	let mesh = require('doorman.mesh').status();
 	let nodes = map(mesh.routers ?? [], (r) => ({ mac: r.mac, name: r.name ?? '', ip: r.ip ?? '', linked: !!r.linked, signal: r.signal }));
-	return build(iw, fdb_entries(), mpp, signals, nodes, parse_arp(fs.readfile('/proc/net/arp')));
+	let map_ = build(iw, fdb_entries(), mpp, signals, nodes, parse_arp(fs.readfile('/proc/net/arp')));
+	return { ...map_, ...hardware(map_.links), mode: require('doorman.mode').status().mode };
 }
 
-return { snapshot, build, parse_iw, parse_showmacs, parse_fdb, parse_mpp, parse_signals, parse_arp, band };
+return { snapshot, build, port_name, parse_iw, parse_showmacs, parse_fdb, parse_mpp, parse_signals, parse_arp, band };

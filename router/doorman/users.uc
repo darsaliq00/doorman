@@ -31,7 +31,7 @@ const PERMS = [
 	{ id: 'logs', title: 'Logs', text: 'System log, live connections and diagnostics' },
 	{ id: 'sites', title: 'Sites people use', text: 'The top sites and the timeline of every device, and counting them on or off' },
 	{ id: 'software', title: 'Store', text: 'Install, update and remove packages' },
-	{ id: 'system', title: 'Firmware and backups', text: 'Also schedules, USB sharing and the outage log. A backup holds every password', strong: true },
+	{ id: 'system', title: 'Firmware and backups', text: 'Also schedules, USB sharing, the outage log and alerts sent by the router. A backup holds every password', strong: true },
 	{ id: 'terminal', title: 'Terminal and LuCI', text: 'Root on the router', strong: true },
 	{ id: 'doorman', title: 'Package files and web address', text: 'Install a package from a file, allow package updates, open the web app away from home', strong: true },
 ];
@@ -172,6 +172,7 @@ need('guest', 'guest_setup guest_enable guest_rotate portal_set portal_kick');
 need('tests', 'ping traceroute speedtest bloat_test ports_scan');
 need('wifi', 'wifi_set radio_set wifi_scan wifi_steer_set mesh_setup mesh_remove mesh_link mesh_link_close mesh_profile mesh_node_add mesh_node_del');
 need(['restart', 'wifi'], 'wifi_restart');
+need(['restart', 'internet'], 'wan_reconnect');
 need('restart', 'reboot led_set lights port_lights rgb_set');
 need('adblock', 'adguard_login adguard_setup adguard_dns adguard_set adguard_filter adguard_refresh adguard_rule adguard_web');
 need('internet', 'lan_set fixed_add fixed_del forward_add forward_set forward_del ddns_set sqm_set game_set game_gamers failover_set wan_set ' +
@@ -180,7 +181,7 @@ need('internet', 'lan_set fixed_add fixed_del forward_add forward_set forward_de
 need('logs', 'diagnostics');
 need('sites', 'sites_set timeline_set');
 need('software', 'install pkg_install pkg_remove pkg_update pkg_refresh pkg_cancel');
-need('system', 'firmware_upgrade backup restore schedule_add schedule_del schedule_set usb_share usb_tv outages_set outages_clear');
+need('system', 'firmware_upgrade backup restore schedule_add schedule_del schedule_set usb_share usb_tv outages_set outages_clear push_set push_test');
 need('terminal', 'terminal terminal_stop luci_session');
 need('doorman', 'pkg_upload pkg_updates_set remote_set');
 // Keeping a change after it worked, for everyone who can make one; undo looks
@@ -188,7 +189,7 @@ need('doorman', 'pkg_upload pkg_updates_set remote_set');
 need(ALL, 'confirm undo');
 
 // Looking is open to everyone, except this.
-const READS = { users: 'owner', syslog: 'logs', conns: 'logs', timeline: 'sites', ports: ['logs', 'tests'] };
+const READS = { users: 'owner', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
 
 function has(who, p) {
 	if (who.role == 'owner') return true;
@@ -201,7 +202,7 @@ function needs(action, b) {
 	if (action != 'device_set') return [NEEDS[action] ?? 'owner'];
 	let out = {};
 	for (let f in (b ? keys(b) : ['name', 'paused', 'vpn']))
-		if (f != 'mac') out[f in ['name', 'presence'] ? 'devices' : f == 'vpn' ? 'internet' : 'limits'] = true;
+		if (f != 'mac') out[f in ['name', 'presence', 'kind'] ? 'devices' : f == 'vpn' ? 'internet' : 'limits'] = true;
 	return length(out) ? keys(out) : ['devices'];
 }
 

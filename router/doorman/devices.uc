@@ -63,7 +63,7 @@ function all() {
 			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
 			speed: require('doorman.slow').read(s), presence: s.presence == '1',
 			vpn: s.vpn ?? null, timeline: s.timeline == '1', profile: s.profile ?? null, bonus_until: +(s.bonus_until ?? 0),
-			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] }, was: as_list(s.was),
+			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] }, was: as_list(s.was), kind: s.kind ?? null,
 		});
 	});
 	return out;
@@ -371,9 +371,11 @@ function same_as(d, devs, old) {
 
 function list() {
 	let s = load_seen(), t = core.now(), out = [];
+	let hints = require('doorman.hints').all();
 	let pz = paused_now(), vpns = require('doorman.vpn').names(core.cursor()), profs = require('doorman.family').profiles(core.cursor());
 	for (let d in all()) {
 		let v = s[d.mac] ?? {};
+		d.hints = hints[d.mac] ?? null;
 		d.ip = v.ip ?? '';
 		d.last_seen = v.last ?? 0;
 		d.online = v.last && !v.gone ? (t - v.last) < 90 : false;
@@ -556,6 +558,12 @@ function set_fields(mac, f) {
 	if ('speed' in f) {
 		let e = require('doorman.slow').save(c, sid(mac), f.speed);
 		if (e) return { error: e };
+	}
+	// What kind of device it is, or null to let the app work it out.
+	if ('kind' in f) {
+		if (f.kind && !(f.kind in require('doorman.hints').KINDS)) return { error: 'no such kind of device' };
+		if (f.kind) c.set('doorman', sid(mac), 'kind', f.kind);
+		else c.delete('doorman', sid(mac), 'kind');
 	}
 	// Tell when it comes home or leaves (presence.uc).
 	if ('presence' in f) {
