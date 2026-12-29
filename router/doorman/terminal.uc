@@ -43,10 +43,11 @@ function stop() {
 // The tailscale firewall zone only lets in what Doorman allows.
 function ensure_firewall() {
 	let c = core.cursor();
-	if (!c.get('firewall', 'tailscale') || c.get('firewall', 'doorman_term')) return;
+	let zone = core.ts_zone(c);
+	if (!zone || c.get('firewall', 'doorman_term')) return;
 	c.set('firewall', 'doorman_term', 'rule');
 	c.set('firewall', 'doorman_term', 'name', 'Allow-Doorman-Terminal');
-	c.set('firewall', 'doorman_term', 'src', 'tailscale');
+	c.set('firewall', 'doorman_term', 'src', zone);
 	c.set('firewall', 'doorman_term', 'proto', 'tcp');
 	c.set('firewall', 'doorman_term', 'dest_port', '' + PORT);
 	c.set('firewall', 'doorman_term', 'target', 'ACCEPT');
