@@ -97,7 +97,7 @@ final class Alerts: ObservableObject {
         Alerts.plan()
         guard on else { return }
         let routers = AppState.stored()
-        for r in routers {
+        for r in routers where !r.isPaused {
             for (kind, title, text) in await news(Api(router: r, demo: false), r.id) {
                 let c = UNMutableNotificationContent()
                 c.title = routers.count > 1 ? r.name + ": " + title : title
@@ -194,7 +194,7 @@ struct AlertsView: View {
 
     var body: some View {
         List {
-            Section(footer: Text("iPhones don't let an app keep watching while it's closed. iOS wakes Doorman now and then, so an alert can come late, sometimes hours, and not at all after you swipe the app away. While Doorman is open it shows what happens right away.")) {
+            Section(footer: Text("iPhones don't let an app keep watching while it's closed. iOS wakes Doorman now and then, so an alert can come late, sometimes hours, and not at all after you swipe the app away. While Doorman is open it shows what happens right away. Routers you paused in Settings are left out.")) {
                 SwitchRow("Alerts on this phone", "The router's news as notifications", on: alerts.on) { alerts.set($0, app) }
             }
             Section("Tell me about") {

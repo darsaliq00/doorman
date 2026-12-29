@@ -14,7 +14,7 @@ actor NetOthers {
     static func load(_ api: Api) async throws -> J {
         let main = try await api.get("netmap")
         guard !api.demo, main["mode"].string == "router", let me = api.router else { return main }
-        let others = AppState.stored().filter { $0.id != me.id }
+        let others = AppState.stored().filter { $0.id != me.id && !$0.isPaused }
         if others.isEmpty { return main }
         let found = await shared.answers(Array(others.prefix(8)))
         let aps = merge(main, found.filter { $0.1["mode"].string == "ap" })

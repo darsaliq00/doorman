@@ -36,6 +36,9 @@ struct Router: Codable, Identifiable, Equatable {
     var url: String
     var token: String
     var direct: Bool
+    /// Only looked at while the app is open. Optional: routers saved by older versions don't have it.
+    var paused: Bool?
+    var isPaused: Bool { paused == true }
 }
 
 /// Small Keychain wrapper: the routers (with their tokens) live here, not in plain settings.

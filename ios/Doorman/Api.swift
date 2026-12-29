@@ -63,8 +63,9 @@ struct Api {
     }
 
     @discardableResult
-    func post(_ action: String, _ body: [String: Any] = [:]) async throws -> J {
-        if !demo { try await Lock.shared.check(action) }
+    func post(_ action: String, _ body: [String: Any] = [:], quiet: Bool = false) async throws -> J {
+        // quiet: catching up on a change that was allowed before, so the lock isn't asked again.
+        if !demo && !quiet { try await Lock.shared.check(action) }
         let r = try await send("POST", action, body: body)
         if r["error"].exists { throw AppError(r["error"].string) }
         return r

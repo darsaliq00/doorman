@@ -29,6 +29,15 @@ struct WifiView: View {
                     LinkRow("Guest WiFi", guestText(g), icon: "person.2.wave.2") { GuestView() }
                     SteerRow(s: steer, ui: ui)
                 }
+                if app.can("wifi") && d.has("stamp") {
+                    Section {
+                        LinkRow("Passwords per person", "Take one away without a new password for everyone", icon: "person.2") { WifiKeysView(guest: false) }
+                        LinkRow(WifiCopy.title, copyText, icon: "square.on.square") { WifiCopyView() }
+                    }
+                    if let from = d["copied"]["from"].text {
+                        Section { Text("This WiFi comes from " + from).subtitle(d["copied"]["changed"].bool ? "It was changed here since. The next copy from there replaces that." : "Change names and passwords there: the next copy replaces what is changed here.") }
+                    }
+                }
                 Section("Tools") {
                     LinkRow("WiFi doctor", "Signal of every device", icon: "stethoscope") { WifiDoctorView() }
                     if app.can("wifi") { LinkRow("Best channel", "Listens to the WiFi around you and offers a quieter channel", icon: "chart.bar") { ChannelView() } }
@@ -48,9 +57,15 @@ struct WifiView: View {
                     }
                 }
             }
+            .onAppear { WifiCopy.catchUp(app, stamp: d["stamp"].string) }
         }
         .navigationTitle("WiFi")
         .popups(ui)
+    }
+
+    private var copyText: String {
+        let to = app.current.map { WifiCopy.followers(app, $0.id) } ?? []
+        return to.isEmpty ? "Change the name or password once, for all your routers" : "Followed by " + to.map(\.name).joined(separator: ", ")
     }
 
     private func guestText(_ g: J) -> String {
@@ -67,6 +82,12 @@ enum Wifi {
     static func width(_ h: String) -> String {
         let n = String(h.reversed().prefix { $0.isNumber }.reversed())
         return n.isEmpty ? h : n + " MHz"
+    }
+    /// What phones read from a WiFi's QR code.
+    static func qrText(_ ssid: String, _ key: String, _ enc: String, _ hidden: Bool) -> String {
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: #"([\\;,:"])"#, with: #"\\$1"#, options: .regularExpression) }
+        let t = enc == "none" ? "nopass" : (enc.hasPrefix("sae") && !enc.contains("mixed") ? "SAE" : "WPA")
+        return "WIFI:T:\(t);S:\(esc(ssid));P:\(esc(key));H:\(hidden);;"
     }
     static func qrImage(_ s: String) -> UIImage? {
         let f = CIFilter.qrCodeGenerator()
@@ -110,10 +131,8 @@ extension AppState {
                 let full = try await api.get("wifi", "reveal=1")
                 let all = full["networks"].array + full["guest"]["networks"].array
                 guard let n = all.first(where: { $0["id"].string == id }) else { return }
-                func esc(_ s: String) -> String { s.replacingOccurrences(of: #"([\\;,:"])"#, with: #"\\$1"#, options: .regularExpression) }
-                let enc = n["encryption"].string, name = n["ssid"].string, key = n["key"].string
-                let t = enc == "none" ? "nopass" : (enc.hasPrefix("sae") && !enc.contains("mixed") ? "SAE" : "WPA")
-                let payload = "WIFI:T:\(t);S:\(esc(name));P:\(esc(key));H:\(n["hidden"].bool);;"
+                let name = n["ssid"].string, key = n["key"].string
+                let payload = Wifi.qrText(name, key, n["encryption"].string, n["hidden"].bool)
                 ui.open { QRView(title: name, payload: payload, note: "Scan with a phone camera to join.", secret: key.isEmpty ? nil : "Password: " + key) }
             } catch { show("Failed: " + error.localizedDescription) }
         }
@@ -164,7 +183,10 @@ struct WifiNetworkView: View {
     }
 
     private func set(_ done: String, _ v: [String: Any]) {
-        app.act(done) { try await app.api.change("wifi_set", v.merging(["id": id]) { a, _ in a }) }
+        app.act(done) {
+            try await app.api.change("wifi_set", v.merging(["id": id]) { a, _ in a })
+            if v["enabled"] == nil { await WifiCopy.after(app, ui) }
+        }
     }
 }
 
@@ -192,6 +214,7 @@ struct GuestView: View {
                             if g["rotate"].exists { TapRow("New guest password", rotateText(g)) { rotate(first["id"].string) } }
                         }
                     }
+                    LinkRow("Guest passes", "A QR code that stops working after some hours") { WifiKeysView(guest: true) }
                     LinkRow("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { PortalView() }
                 }
             }
@@ -349,7 +372,7 @@ struct SteerRow: View {
             SwitchRow("One WiFi name for 2.4 and 5 GHz", text(nets, on), on: on) { want in
                 if want { turnOn(nets); return }
                 ui.ask("Separate names again?", "The networks get their old names back. Devices on the 5 GHz network have to join it again.", "Separate") {
-                    app.act("Separate names again") { try await app.api.change("wifi_steer_set", ["on": false]) }
+                    app.act("Separate names again") { try await app.api.change("wifi_steer_set", ["on": false]); await WifiCopy.after(app, ui) }
                 }
             }.disabled(!app.can("wifi"))
         }
@@ -389,7 +412,7 @@ struct SteerRow: View {
             if !ok { throw AppError("usteer didn't install: see Store for details") }
         }
         let r = try await api.change("wifi_steer_set", ["on": true, "set": set])
-        if !r["checking"].bool { app.show("One WiFi name on"); return }
+        if !r["checking"].bool { app.show("One WiFi name on"); await WifiCopy.after(app, ui); return }
         // The router checks in the background that the WiFi comes back (up to
         // about a minute). The phone may drop off WiFi meanwhile.
         app.show("Checking the WiFi comes back (up to a minute)…")
@@ -397,7 +420,7 @@ struct SteerRow: View {
             try await Task.sleep(nanoseconds: 2_500_000_000)
             guard let c = try? await api.get("wifi_steer")["check"], c.exists, c["state"].string != "checking" else { continue }
             if c["state"].string == "failed" { ui.info("One WiFi name didn't work", c["error"].string) }
-            else if let note = c["note"].text { ui.info("One WiFi name on", note) } else { app.show("One WiFi name on") }
+            else if let note = c["note"].text { ui.info("One WiFi name on", note) } else { app.show("One WiFi name on"); await WifiCopy.after(app, ui) }
             return
         }
         ui.info("One WiFi name", "The router is still checking. Open the WiFi page again in a minute to see if one name stayed on.")
