@@ -6,6 +6,7 @@
 #   opts:   DHCP option 55, the numbers of the settings it asks for, in its order
 #   mud:    the link to its maker's description (RFC 8520)
 #   vendor: the maker of its network chip, from the MAC address
+#   both:   the maker, then options 60 and 55, with spaces between
 60	name	printer|laserjet|officejet|deskjet|ecotank|^(hp|npi|brn|brw|epson|canon)[0-9a-f]{6}	printer	
 60	name	watch	watch	
 60	name	\btv\b|tv$|chromecast|fire-?tv|fire-?stick|^aft[a-z]|\broku|bravia|webos|tizen|google-?tv|set-?top	tv	
@@ -16,10 +17,11 @@
 60	name	laptop|macbook|\bmbp\b|notebook|thinkpad|ideapad|zenbook|vivobook|chromebook	laptop	
 60	name	desktop|imac|mac-?mini|mac-?studio|\bpc\b|-pc$|workstation|windows|ubuntu|debian|fedora	desktop	
 60	name	\bnas\b|synology|diskstation|qnap|truenas|proxmox|raspberry|server|home-?assistant	server	
-60	name	openwrt|router|extender|repeater|access-? ?point|jiofi|tp-?link|netgear|mikrotik|unifi|mesh	router	
+60	name	openwrt|router|extender|repeater|access-? ?point|jiofi|tp-?link|netgear|mikrotik|unifi|mesh|\bjidu	router	
 60	name	iphone	phone	Apple iPhone
-60	name	android|oneplus|galaxy|\bvivo|redmi|realme|\boppo|pixel|phone|\bpoco|xiaomi|huawei|\bhonor|motorola|\bmoto\b|nokia|samsung|\bsm-[aefgmns][0-9]	phone	
-55	name	^esp[-_ 0-9]|espressif|tasmota|shelly|sonoff|tuya|wled|bulb|\bplug|\blight|\blamp|thermostat|vacuum|roborock|\bhue\b|^wlan0$|^lwip|air[- ]?con|fridge|washer|^[0-9]{6,}$	iot	
+60	name	android|oneplus|galaxy|\bvivo|redmi|realme|\boppo|pixel|phone|\bpoco|xiaomi|huawei|\bhonor|motorola|\bmoto\b|nokia|^nothing\b|samsung|\bsm-[aefgmns][0-9]	phone	
+55	name	^esp[-_ 0-9]|espressif|tasmota|shelly|sonoff|tuya|wled|bulb|\bplug|\blight|\blamp|thermostat|vacuum|roborock|\bhue\b|^wlan0$|^lwip|air[- ]?con|fridge|washer|^[0-9]{6,}$|tapo[-_ ]?[plst][0-9]	iot	
+45	name	tapo	camera	
 80	mud	camera	camera	
 80	mud	bulb|light|plug|sensor|thermostat	iot	
 80	class	^ps[345]\b|playstation|xbox|nintendo	console	
@@ -41,6 +43,8 @@
 40	opts	^1,3,6,15,31,33,43,44,46,47,119,121,249,252	desktop	Windows
 40	opts	^1,3,6,15,26,28,51,58,59,43	phone	Android
 40	opts	^1,3,28,6(,15,44,46,47,31,33,121,43)?$	iot	
+50	both	skyworth digital.* (android|1,3,6,15,26,28,51,58,59,43)	tv	Android
+30	vendor	skyworth digital	router	
 50	vendor	\broku|hisense|\btcl\b|vizio|skyworth|vestel	tv	
 50	vendor	nintendo|sony interactive	console	
 50	vendor	hikvision|dahua|reolink|ezviz|axis comm|wyze|\barlo\b	camera	

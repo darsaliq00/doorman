@@ -55,7 +55,7 @@ object Internet {
         if (canChange) {
             box.note("How does this router get its internet?")
             box.row("Cable from the modem or ISP", "Fibre/cable modem or the ISP's line in the WAN port: automatic, PPPoE (user name and password) or a fixed address") {
-                dismiss?.invoke(); if (s.optString("how") == "ap") fromAp(a) else wanForm(a, wan, then)
+                dismiss?.invoke(); if (s.optJSONObject("mode")?.optBoolean("by_hand") == true) AccessPoint.open(a) else if (s.optString("how") == "ap") fromAp(a) else wanForm(a, wan, then)
             }
             box.row("Cable to the main router", "This router becomes an access point of the main router (its WAN port becomes a LAN port)") {
                 dismiss?.invoke(); if (s.optString("how") == "ap") AccessPoint.open(a) else AccessPoint.askAp(a)

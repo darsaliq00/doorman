@@ -67,7 +67,7 @@ struct InternetView: View {
         return Section("How does this router get its internet?") {
             TapRow("Cable from the modem or ISP", "Fibre or cable modem, or the ISP's line in the WAN port: automatic, PPPoE or a fixed address") {
                 if ap {
-                    ui.info("Back to router mode first", "This router is an access point now. Open \"Cable to the main router\" and switch it back to router mode, then pick the connection type here.")
+                    ui.info("Back to router mode first", "This router is an access point now. " + (s["mode"]["by_hand"].bool ? "It was set up without Doorman, so change it in LuCI." : "Open \"Cable to the main router\" and switch it back to router mode, then pick the connection type here."))
                 } else {
                     ui.open {
                         WanForm(title: "Cable from the modem", note: "From your ISP: on the bill, the welcome letter or in the old router's settings. " + undoNote, wan: s["wan"], dns: true) { set in
@@ -161,13 +161,13 @@ struct AccessPointView: View {
 
     var body: some View {
         Loader(load: { try await $0.need("mode") }) { s in
-            let ap = s["mode"].string == "ap"
+            let ap = s["mode"].string == "ap", byHand = s["by_hand"].bool
             List {
-                Section(footer: Text(ap ? "Switching back restores the network, DHCP and firewall settings this router had before."
+                Section(footer: Text(byHand ? "Set up without Doorman, for example in LuCI. To make it a router again, change it there too." : ap ? "Switching back restores the network, DHCP and firewall settings this router had before."
                     : "Access point mode: plug the main router into this router's WAN port (it becomes one more LAN port). Your WiFi stays the same; devices get their addresses from the main router. Doorman keeps working, device approval included, as long as the app can reach the router.")) {
                     Text(ap ? "Access point mode" : "Router mode").font(.headline).subtitle(text(s, ap))
                 }
-                if app.can("internet") {
+                if app.can("internet") && !byHand {
                     if ap { TapRow("Back to router mode") { toRouter() } } else {
                         TapRow("Switch to access point") {
                             ui.open { AccessPointForm(direct: app.current?.direct ?? false) { confirm($0, $1) } }

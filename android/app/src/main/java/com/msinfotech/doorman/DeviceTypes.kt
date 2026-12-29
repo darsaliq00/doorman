@@ -62,6 +62,8 @@ object DeviceTypes {
             find("name", d.name, "its name", 40), find("name", d.hostname.ifEmpty { h?.optString("host") }, "what it calls itself"),
             find("mud", h?.optString("mud"), "DHCP"), find("class", h?.optString("class"), "DHCP"), find("opts", h?.optString("opts"), "DHCP"),
             find("vendor", vendor, "its maker"),
+            // One maker's TV boxes and routers: how it asks for an address tells them apart.
+            if (vendor.isEmpty() || h == null) null else find("both", "$vendor ${h.optString("class")} ${h.optString("opts")}", "its maker and DHCP"),
         )
         val best = hits.maxByOrNull { it.points } ?: return Guess(Kind.OTHER, "", "")
         val agree = hits.filter { it.rule.kind == best.rule.kind }

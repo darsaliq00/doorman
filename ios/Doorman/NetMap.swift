@@ -4,7 +4,7 @@ import SwiftUI
 /// the devices online, each on its line. Dots move along the lines with the
 /// live traffic: download towards the device, upload back.
 struct NetMap {
-    enum Kind { case internet, router, node, device, more }
+    enum Kind { case internet, main, router, node, device, more }
     struct Item: Identifiable {
         let id: String
         let kind: Kind
@@ -26,12 +26,21 @@ struct NetMap {
 
     init(devices: [Device], map: J, up: Bool, name: String, protect: Bool) {
         let nodes = map["nodes"].array, links = map["links"]
+        // An access point or switch reaches the internet through the main router.
+        let main = map["main"], mainMac = main["mac"].string.lowercased(), mainIp = main["ip"].string
+        func isMain(_ d: Device) -> Bool { main.exists && (d.mac.lowercased() == mainMac || (!mainIp.isEmpty && d.ip == mainIp)) }
+        let uplink = !mainMac.isEmpty && links[mainMac]["via"].string == "wired" ? links[mainMac]["port"].string : ""
         var own = Set(nodes.flatMap { [$0["mac"].string.lowercased(), $0["lan_mac"].string.lowercased()] })
         own.formUnion(map["self"].strings.map { $0.lowercased() })
         let ips = Set(nodes.compactMap { $0["ip"].text })
-        let online = devices.filter { d in d.online && !own.contains(d.mac.lowercased()) && !(!d.ip.isEmpty && ips.contains(d.ip)) }
+        let online = devices.filter { d in d.online && !isMain(d) && !own.contains(d.mac.lowercased()) && !(!d.ip.isEmpty && ips.contains(d.ip)) }
         items = [Item(id: "internet", kind: .internet, label: up ? "Internet" : "Internet down", sub: "", icon: "globe", color: up ? .green : .red, parent: nil, via: ""),
-                 Item(id: "router", kind: .router, label: name, sub: "", icon: "wifi.router", color: up ? .accentColor : .red, parent: 0, via: "wired")]
+                 Item(id: "router", kind: .router, label: name, sub: "", icon: "wifi.router", color: up ? .accentColor : .red, parent: main.exists ? 2 : 0, via: "wired")]
+        if main.exists {
+            let d = devices.first(where: isMain)
+            let sub = [NetMap.portName(uplink), uplink.isEmpty ? "" : NetMap.speedName(map["ports"][uplink]["speed"].int)].filter { !$0.isEmpty }.joined(separator: " · ")
+            items.append(Item(id: d?.mac.lowercased() ?? "main", kind: .main, label: d?.label ?? "Main router", sub: sub.isEmpty ? mainIp : sub, icon: "wifi.router", color: up ? .green : .red, parent: 0, via: "wired"))
+        }
         var nodeAt: [String: Int] = [:]
         for n in nodes {
             let mac = n["mac"].string.lowercased(), linked = n["linked"].bool
@@ -60,10 +69,10 @@ struct NetMap {
                 let l = links[d.mac.lowercased()]
                 if l["via"].string == "wired", !l["under"].exists, let p = l["port"].text, !taken.contains(p) { count[p, default: 0] += 1 }
             }
-            for (p, n) in count.sorted(by: { $0.key < $1.key }) where n > 1 {
+            for (p, n) in count.sorted(by: { $0.key < $1.key }) where n > 1 || p == uplink {
                 portAt[p] = items.count
-                let sub = [plural(n, "device"), NetMap.speedName(map["ports"][p]["speed"].int)].filter { !$0.isEmpty }.joined(separator: " · ")
-                items.append(Item(id: "port " + p, kind: .node, label: NetMap.portName(p), sub: sub, icon: "cable.connector", color: .gray, parent: 1, via: "wired"))
+                let sub = [plural(n, "device"), p == uplink ? "" : NetMap.speedName(map["ports"][p]["speed"].int)].filter { !$0.isEmpty }.joined(separator: " · ")
+                items.append(Item(id: (p == uplink ? "beyond " : "port ") + p, kind: .node, label: p == uplink ? "On the main router" : NetMap.portName(p), sub: sub, icon: "cable.connector", color: .gray, parent: 1, via: "wired"))
             }
         }
         var groups: [Int: [Device]] = [:]
@@ -127,7 +136,9 @@ struct NetMap {
     /// The internet on top, devices around the router, a mesh router's
     /// devices around it, facing away from the main router.
     private mutating func layout(_ children: [Int: [Int]]) {
-        items[0].at = CGPoint(x: 0, y: -120)
+        let below = items.count > 2 && items[2].kind == .main
+        if below { items[2].at = CGPoint(x: 0, y: -120) }
+        items[0].at = CGPoint(x: 0, y: below ? -240 : -120)
         let around = children[1] ?? []
         func weight(_ i: Int) -> Double {
             if items[i].kind != .node { return 1 }
@@ -291,7 +302,7 @@ struct NetMapPage: View {
         let w = NetMapCanvas.way(map, size, zoom, move)
         func far(_ i: NetMap.Item) -> CGFloat { hypot(i.at.x * w.scale + w.x - p.x, i.at.y * w.scale + w.y - p.y) }
         if let i = map.items.min(by: { far($0) < far($1) }), far(i) < 34 {
-            if i.kind == .device { picked = i.id } else if i.kind == .node { about(i, map) }
+            if i.kind == .device || (i.kind == .main && i.id != "main") { picked = i.id } else if i.kind == .node { about(i, map) }
         }
     }
 
@@ -300,6 +311,7 @@ struct NetMapPage: View {
         let on = map.items.filter { i in i.parent.map { map.items[$0].id == n.id } ?? false }.map { "• " + $0.label }
         var text = n.sub
         if n.color == .orange { text += "\n\nThat is slow for an access point or a switch. Try another cable: a damaged one often falls back to 100 Mbps." }
+        if n.id.hasPrefix("beyond ") { text += "\n\nThese are on the main router's side of the cable, not on this router." }
         if n.id.hasPrefix("port ") { text += "\n\nProbably a switch, or an access point that isn't in this app." }
         ui.info(n.label, text + "\n\n" + (on.isEmpty ? "No devices are on it right now." : on.joined(separator: "\n")))
     }

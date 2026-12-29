@@ -30,7 +30,8 @@ data class MapLink(val via: String, val band: String?, val port: String?, val no
 
 /**
  * Something between the main router and devices: a mesh router ("mesh"), an
- * access point ("ap") or a switch ("switch") on a cable, or a port with several devices on it ("port").
+ * access point ("ap") or a switch ("switch") on a cable, a port with several devices on it ("port"),
+ * or, on an access point's own map, what is on the main router's side of the cable ("beyond").
  */
 data class MapNode(val mac: String, val name: String, val ip: String, val linked: Boolean, val signal: Int?, val lanMac: String?,
     val kind: String = "mesh", val port: String? = null, val speed: Int? = null, val routerId: String? = null) {
@@ -38,9 +39,14 @@ data class MapNode(val mac: String, val name: String, val ip: String, val linked
     val slow get() = (kind == "ap" || kind == "switch") && speed != null && speed <= 100
 }
 
-/** [self]: the router's own addresses. [ports]: the ports in use and their speed in Mbit/s. */
+/** The main router in front of an access point or switch. */
+class MainRouter(val ip: String, val mac: String?)
+
+/** [self]: the router's own addresses. [ports]: the ports in use and their speed in Mbit/s. [main]: null on the main router itself. */
 class NetMap(val links: Map<String, MapLink>, val nodes: List<MapNode>, val self: Set<String> = emptySet(),
-    val ports: Map<String, Int?> = emptyMap(), val mode: String = "") {
+    val ports: Map<String, Int?> = emptyMap(), val mode: String = "", val main: MainRouter? = null) {
+    /** The port the main router is on. */
+    val uplink get() = main?.mac?.let { links[it] }?.takeIf { it.via == "wired" }?.port
 
     /**
      * Puts access points on the cable they are on, and the devices they see
@@ -88,13 +94,15 @@ class NetMap(val links: Map<String, MapLink>, val nodes: List<MapNode>, val self
     fun withPorts(online: Set<String>): NetMap {
         val taken = nodes.mapNotNull { it.port }.toSet()
         val some = links.filter { (mac, l) -> mac in online && l.via == "wired" && l.port != null && l.under == null && l.port !in taken }
-            .entries.groupBy({ it.value.port!! }, { it.key }).filter { it.value.size > 1 }
+            .entries.groupBy({ it.value.port!! }, { it.key }).filter { it.value.size > 1 || it.key == uplink }
         if (some.isEmpty()) return this
         val links = links.toMutableMap()
         for ((port, macs) in some) for (m in macs) links[m] = links.getValue(m).copy(under = "port $port")
         return NetMap(links, nodes + some.map { (port, macs) ->
-            MapNode("port $port", portName(port), "", true, null, null, "port", port, ports[port]).let { it.copy(ip = "${macs.size} devices") }
-        }, self, ports, mode)
+            val n = if (macs.size == 1) "1 device" else "${macs.size} devices"
+            if (port == uplink) MapNode("port $port", "On the main router", n, true, null, null, "beyond", port)
+            else MapNode("port $port", portName(port), n, true, null, null, "port", port, ports[port])
+        }, self, ports, mode, main)
     }
 
     companion object {
@@ -115,7 +123,8 @@ class NetMap(val links: Map<String, MapLink>, val nodes: List<MapNode>, val self
             }
             val p = o.optJSONObject("ports") ?: JSONObject()
             return NetMap(links, nodes, o.optJSONArray("self")?.strings().orEmpty().map { it.lowercase() }.toSet(),
-                p.keys().asSequence().associateWith { k -> p.optJSONObject(k)?.optInt("speed")?.takeIf { it > 0 } }, o.optString("mode"))
+                p.keys().asSequence().associateWith { k -> p.optJSONObject(k)?.optInt("speed")?.takeIf { it > 0 } }, o.optString("mode"),
+                o.optJSONObject("main")?.let { m -> MainRouter(m.optString("ip"), if (m.isNull("mac")) null else m.optString("mac").lowercase().ifEmpty { null }) })
         }
 
         /** "lan2" as it is printed on most routers: "LAN 2". */
@@ -138,7 +147,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
     var onNode: ((MapNode) -> Unit)? = null
     var onMore: (() -> Unit)? = null
 
-    private enum class Kind { INTERNET, ROUTER, NODE, DEVICE, MORE }
+    private enum class Kind { INTERNET, MAIN, ROUTER, NODE, DEVICE, MORE }
 
     private class Item(
         val kind: Kind, val label: String, val sub: String, val icon: Int, val mac: String?,
@@ -192,16 +201,24 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
 
     fun setData(devices: List<Device>, from: NetMap?, rates: Map<String, Rate>, up: Boolean, routerName: String, protect: Boolean) {
         internetUp = up
-        val map = from?.let { m -> if (groupPorts) m.withPorts(devices.filter { it.online && it.mac.lowercase() !in m.self }.map { it.mac.lowercase() }.toSet()) else m }
+        val main = from?.main
+        fun isMain(d: Device) = main != null && (d.mac.lowercase() == main.mac || (main.ip.isNotEmpty() && d.ip == main.ip))
+        val map = from?.let { m -> if (groupPorts) m.withPorts(devices.filter { it.online && !isMain(it) && it.mac.lowercase() !in m.self }.map { it.mac.lowercase() }.toSet()) else m }
         val nodes = map?.nodes.orEmpty()
         val nodeOwn = nodes.flatMap { listOfNotNull(it.lanMac, it.mac) }.toSet() + map?.self.orEmpty()
         val nodeIps = nodes.filter { it.kind == "mesh" }.map { it.ip }.filter { it.isNotEmpty() }.toSet()
-        val shown = devices.filter { it.online && it.mac.lowercase() !in nodeOwn && it.ip !in nodeIps }
+        val shown = devices.filter { it.online && !isMain(it) && it.mac.lowercase() !in nodeOwn && it.ip !in nodeIps }
 
         val internet = Item(Kind.INTERNET, if (up) "Internet" else "Internet down", "", R.drawable.ic_m_public, null, null, "", c(if (up) R.color.online else R.color.blocked))
-        val router = Item(Kind.ROUTER, routerName, "", R.drawable.ic_router, null, internet, "internet", c(if (up) R.color.brand else R.color.blocked))
-        internet.children += router
-        val all = mutableListOf(internet, router)
+        // An access point or switch reaches the internet through the main router.
+        val above = main?.let { m ->
+            val d = devices.firstOrNull { isMain(it) }
+            Item(Kind.MAIN, d?.label ?: "Main router", listOfNotNull(from.uplink?.let { NetMap.portName(it) }, from.uplink?.let { from.ports[it] }?.let { NetMap.speedName(it) }).joinToString(" · ").ifEmpty { m.ip },
+                R.drawable.ic_router, d?.mac?.lowercase(), internet, "internet", c(if (up) R.color.online else R.color.blocked))
+        }
+        val router = Item(Kind.ROUTER, routerName, "", R.drawable.ic_router, null, above ?: internet, if (above == null) "internet" else "wired", c(if (up) R.color.brand else R.color.blocked))
+        above?.let { internet.children += it; it.children += router } ?: run { internet.children += router }
+        val all = listOfNotNull(internet, above, router).toMutableList()
         val nodeItems = nodes.associate { n ->
             val speed = n.speed?.let { NetMap.speedName(it) }
             val item = when (n.kind) {
@@ -209,7 +226,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
                     R.drawable.ic_router, n.mac, router, "wired", c(if (n.slow) R.color.waiting else R.color.i_teal), n)
                 "switch" -> Item(Kind.NODE, n.name, listOfNotNull(n.port?.let { NetMap.portName(it) }, speed).joinToString(" · "),
                     R.drawable.ic_m_settings_ethernet, n.mac, router, "wired", c(if (n.slow) R.color.waiting else R.color.i_green), n)
-                "port" -> Item(Kind.NODE, n.name, listOfNotNull(n.ip, speed).joinToString(" · "), R.drawable.ic_m_lan, n.mac, router, "wired", c(R.color.ink_soft), n)
+                "port", "beyond" -> Item(Kind.NODE, n.name, listOfNotNull(n.ip, speed).joinToString(" · "), R.drawable.ic_m_lan, n.mac, router, "wired", c(R.color.ink_soft), n)
                 else -> Item(Kind.NODE, n.name.ifEmpty { "Mesh router" }, if (!n.linked) "not linked" else n.signal?.let { "$it dBm" } ?: "mesh",
                     R.drawable.ic_router, n.mac, router, "mesh", c(if (n.linked) R.color.i_violet else R.color.blocked), n)
             }
@@ -297,7 +314,8 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
 
     private fun layout(internet: Item, router: Item) {
         router.x = 0f; router.y = 0f
-        internet.x = 0f; internet.y = -120 * dp
+        router.parent?.takeIf { it.kind == Kind.MAIN }?.let { it.x = 0f; it.y = -120 * dp }
+        internet.x = 0f; internet.y = (if (router.parent === internet) -120 else -240) * dp
         val kids = router.children
         if (kids.isEmpty()) return
         val total = kids.sumOf { weight(it).toDouble() }.toFloat()
@@ -343,7 +361,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
     // --- Drawing ---
 
     private fun radius(it: Item) = when (it.kind) {
-        Kind.ROUTER -> 28 * dp; Kind.INTERNET, Kind.NODE -> 24 * dp; else -> 19 * dp
+        Kind.ROUTER -> 28 * dp; Kind.INTERNET, Kind.MAIN, Kind.NODE -> 24 * dp; else -> 19 * dp
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -362,7 +380,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
         }
         for (it in items) {
             val p = it.parent ?: continue
-            if (it.kind == Kind.ROUTER && !internetUp) continue
+            if ((it.kind == Kind.ROUTER || it.kind == Kind.MAIN) && !internetUp) continue
             moving = packets(canvas, p, it, it.down, true, now) or moving
             moving = packets(canvas, p, it, it.up, false, now) or moving
         }
@@ -417,7 +435,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
         ContextCompat.getDrawable(context, it.icon)?.mutate()?.let { d ->
             val s = (r * 1.05f).toInt()
             d.setBounds((it.x - s / 2).toInt(), (it.y - s / 2).toInt(), (it.x + s / 2).toInt(), (it.y + s / 2).toInt())
-            d.setTint(if (it.kind == Kind.ROUTER || it.kind == Kind.NODE) it.ring else c(R.color.ink_soft))
+            d.setTint(if (it.kind == Kind.ROUTER || it.kind == Kind.MAIN || it.kind == Kind.NODE) it.ring else c(R.color.ink_soft))
             d.draw(canvas)
         }
         val label = TextUtils.ellipsize(it.label, textPaint, 104 * dp, TextUtils.TruncateAt.END).toString()
@@ -469,7 +487,7 @@ class NetMapView(context: Context, private val interactive: Boolean) : View(cont
             val hit = items.minByOrNull { hypot((it.x - wx).toDouble(), (it.y - wy).toDouble()) - radius(it) } ?: return false
             if (hypot((hit.x - wx).toDouble(), (hit.y - wy).toDouble()) > radius(hit) + 14 * dp) return false
             when (hit.kind) {
-                Kind.DEVICE -> hit.mac?.let { onDevice?.invoke(it) }
+                Kind.DEVICE, Kind.MAIN -> hit.mac?.let { onDevice?.invoke(it) }
                 Kind.NODE -> hit.node?.let { onNode?.invoke(it) }
                 Kind.MORE -> onMore?.invoke()
                 else -> {}
@@ -561,9 +579,10 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
     /** Tapped: an access point, a port or a mesh router. */
     private fun node(n: MapNode) {
         if (n.kind == "mesh") { a.startActivity(android.content.Intent(a, MeshActivity::class.java)); return }
-        val on = snap?.devices.orEmpty().filter { d -> d.online && map?.links?.get(d.mac.lowercase()).let { l -> if (n.kind != "port") l?.under == n.mac else l?.port == n.port && l?.under == null && l?.via == "wired" } }
+        val on = snap?.devices.orEmpty().filter { d -> d.online && d.mac.lowercase() !in map?.self.orEmpty() && d.mac.lowercase() != map?.main?.mac && map?.links?.get(d.mac.lowercase()).let { l -> if (n.kind != "port" && n.kind != "beyond") l?.under == n.mac else l?.port == n.port && l?.under == null && l?.via == "wired" } }
         val text = listOfNotNull(
-            n.port?.let { "On ${NetMap.portName(it)} of the main router" + (n.speed?.let { s -> ", linked at ${NetMap.speedName(s)}" } ?: "") + "." },
+            if (n.kind == "beyond") "These are on the main router's side of the cable, not on this router." else null,
+            if (n.kind == "beyond") null else n.port?.let { "On ${NetMap.portName(it)} of " + (if (map?.main == null) "the main router" else "this router") + (n.speed?.let { s -> ", linked at ${NetMap.speedName(s)}" } ?: "") + "." },
             if (n.kind == "switch" && n.ip.isNotEmpty()) "${n.ip.replaceFirstChar { it.uppercase() }}. Open it for each port." else null,
             if (n.slow) "That is slow for ${if (n.kind == "switch") "a switch" else "an access point"}. Try another cable: a damaged one often falls back to 100 Mbps." else null,
             if (n.kind == "port") "Probably a switch, or an access point that isn't in this app." else null,

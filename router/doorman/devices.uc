@@ -266,6 +266,11 @@ function seen(mac, ip, host, approve_new, absent) {
 // STALE_OK seconds (ip -s neigh), and a WiFi client while it is associated
 // and was heard from in the last WIFI_IDLE_MS.
 const STALE_OK = 300;
+// Some wired devices say nothing for hours (a switch, a printer) and would
+// look offline. So a neighbour that isn't on this router's WiFi and wasn't
+// confirmed for this long is asked, with one small ARP question. No answer:
+// its entry fails, and it isn't asked again.
+const QUIET_ASK = 120;
 const WIFI_IDLE_MS = 300000;
 
 // The WiFi knows at once that a client left, but its neighbour entries stay
@@ -294,6 +299,8 @@ function scan() {
 				check += sprintf('ip neigh change %s lladdr %s dev %s nud probe\n', core.shq(n.dst), mac, core.shq(lan));
 				continue;
 			}
+			if (st == 'STALE' && !(mac in wifi) && index(n.dst, ':') < 0 && (n.confirmed ?? 0) > QUIET_ASK)
+				check += sprintf('ip neigh change %s lladdr %s dev %s nud probe\n', core.shq(n.dst), mac, core.shq(lan));
 			if (!(st in ['REACHABLE', 'DELAY', 'PROBE', 'PERMANENT'] || (st == 'STALE' && (n.confirmed ?? 1e9) <= STALE_OK)))
 				continue;
 			if (index(n.dst, ':') < 0) { found[mac] ??= {}; found[mac].ip = n.dst; continue; }

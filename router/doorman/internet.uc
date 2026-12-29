@@ -53,8 +53,9 @@ function status() {
 //      netmask, gateway, dns }
 function wan_set(f) {
 	f ??= {};
-	if (require('doorman.mode').behind())
-		return { error: 'this router is an access point now; switch back to router mode first' };
+	let mode = require('doorman.mode').status();
+	if (mode.by_hand) return { error: 'this router was made an access point without Doorman: change that in LuCI first' };
+	if (mode.mode != 'router') return { error: 'this router is an access point now; switch back to router mode first' };
 	let proto = f.proto;
 	if (!(proto in ['dhcp', 'pppoe', 'static'])) return { error: 'pick automatic, PPPoE or fixed address' };
 	if (proto == 'pppoe' && !fs.stat('/lib/netifd/proto/ppp.sh'))

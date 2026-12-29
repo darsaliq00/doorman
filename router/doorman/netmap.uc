@@ -138,6 +138,14 @@ function hardware(links) {
 	return { self: keys(self), ports };
 }
 
+// The main router in front of an access point or switch: the way out, not one
+// more device on it.
+function main_router() {
+	let ip = require('doorman.system').wan_status().gateway ?? '';
+	if (!length(ip)) ip = require('doorman.mode').status().lan.gateway;
+	return length(ip) ? { ip, mac: parse_arp(fs.readfile('/proc/net/arp'))[ip] ?? null } : null;
+}
+
 function snapshot() {
 	let iw = parse_iw(core.sh('iw dev')), mpp = {}, signals = {};
 	for (let name, i in iw) {
@@ -153,7 +161,7 @@ function snapshot() {
 		hw.ports = {};
 		for (let p in require('doorman.jacks').status(true).ports) if (p.up) hw.ports[p.id] = { speed: p.speed };
 	}
-	return { ...map_, ...hw, mode };
+	return { ...map_, ...hw, mode, main: mode == 'router' ? null : main_router() };
 }
 
 return { snapshot, build, fdb_entries, port_name, parse_iw, parse_showmacs, parse_fdb, parse_mpp, parse_signals, parse_arp, band };
