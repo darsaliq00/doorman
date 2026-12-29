@@ -163,8 +163,11 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 val made = JSONObject().put("ok", true).put("backup", body.optJSONObject("set")?.optBoolean("backup") == true)
                 if (!get("info").isNull("pending_change")) {
                     if (!post("confirm").optBoolean("nothing")) return made
+                } else if (action == "failover_set" && body.optJSONObject("set")?.optBoolean("on") == false) {
+                    if (!get("failover").optBoolean("on")) return made
+                    throw why
                 } else if (action != "uplink_set") throw why
-                // The router confirms this one by itself when it works.
+                // The router confirms these by itself when they work.
                 val u = get("uplink")
                 val on = body.optBoolean("on")
                 if (u.optBoolean("on") == on && (!on || u.optString("ssid") == body.optJSONObject("set")?.optString("ssid"))) return made

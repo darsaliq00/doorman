@@ -447,10 +447,36 @@ struct FailoverView: View {
         LinkRow("Search WiFi networks", wifi ? "Use another WiFi network instead of \"\(b["device"].string)\"" : "Join another router's WiFi or a phone's hotspot as the backup") {
             UplinkScanView(backup: true)
         }
+        let ssid = b["device"].string
         if on {
-            TapRow("Turn off backup internet", "Only the main connection is used", danger: true) {
-                ui.ask("Turn off backup internet?", "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off", danger: true) { save(["on": false]) }
+            TapRow("Turn off backup internet", wifi ? "The router leaves \"\(ssid)\"" : "Only the main connection is used", danger: true) {
+                ui.ask("Turn off backup internet?", wifi ? leaving(s, ssid) : "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off", danger: true) {
+                    if wifi { leave("Backup internet is off", true) } else { save(["on": false]) }
+                }
             }
+        } else if wifi && !ssid.isEmpty {
+            // Before 4.8.3 the router stayed on it.
+            TapRow("Leave \"\(ssid)\"", "The router is still set up for this WiFi network", danger: true) {
+                ui.ask("Leave \"\(ssid)\"?", leaving(s, ssid), "Leave", danger: true) { leave("The router left \"\(ssid)\"", false) }
+            }
+        }
+    }
+
+    private func leaving(_ s: J, _ ssid: String) -> String {
+        (s["main"]["up"].bool ? "" : "The main connection is down, so there will be no internet.\n\n")
+            + "The router leaves \"\(ssid)\" and forgets its password. Your WiFi goes back to its own channel and can drop for up to a minute, also on this iPhone."
+    }
+
+    private func leave(_ done: String, _ off: Bool) {
+        app.act(done) {
+            if off {
+                let set: [String: Any] = ["on": false]
+                try await app.api.change("failover_set", ["set": set])
+            }
+            // From 4.8.3 the router did both in one step.
+            var on = true
+            if off { on = try await app.api.get("uplink")["on"].bool }
+            if on { try await app.api.change("uplink_set", ["on": false]) }
         }
     }
 

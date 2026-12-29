@@ -64,15 +64,30 @@ object Failover {
                 icon = R.drawable.ic_wifi, onClick = go {
                     WifiUplink.scan(a, "It becomes the backup" + (if (on && !wifi) " instead of ${name(backup)}" else "") + ".", backup = true) { useWifi(a, it) }
                 })
-            if (on) box.row("Turn off backup internet", "Only the main connection is used", onClick = go {
-                a.confirm("Turn off backup internet?", "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off") {
-                    save(a, JSONObject().put("on", false))
+            val ssid = backup?.optString("device").orEmpty()
+            if (on) box.row("Turn off backup internet", if (wifi) "The router leaves \"$ssid\"" else "Only the main connection is used", onClick = go {
+                a.confirm("Turn off backup internet?", if (wifi) leaving(s, ssid) else "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off") {
+                    if (wifi) leave(a, "Backup internet is off", true) else save(a, JSONObject().put("on", false))
                 }
+            })
+            // Before 4.8.3 the router stayed on it.
+            else if (wifi && ssid.isNotEmpty()) box.row("Leave \"$ssid\"", "The router is still set up for this WiFi network", onClick = go {
+                a.confirm("Leave \"$ssid\"?", leaving(s, ssid), "Leave") { leave(a, "The router left \"$ssid\"", false) }
             })
         }
         val dlg = MaterialAlertDialogBuilder(a).setTitle("Backup internet")
             .setView(ScrollView(a).apply { addView(box) }).setNegativeButton("Close", null).show()
         dismiss = { dlg.dismiss() }
+    }
+
+    private fun leaving(s: JSONObject, ssid: String) =
+        (if (s.optJSONObject("main")?.optBoolean("up") == true) "" else "The main connection is down, so there will be no internet.\n\n") +
+            "The router leaves \"$ssid\" and forgets its password. Your WiFi goes back to its own channel and can drop for up to a minute, also on this phone."
+
+    private fun leave(a: MainActivity, done: String, off: Boolean) = a.act(done) {
+        if (off) a.api.change("failover_set", JSONObject().put("set", JSONObject().put("on", false)))
+        // From 4.8.3 the router did both in one step.
+        if (!off || a.api.get("uplink").optBoolean("on")) a.api.change("uplink_set", JSONObject().put("on", false))
     }
 
     /** The router just joined a WiFi network: make that the backup, also when a cable was it before. */

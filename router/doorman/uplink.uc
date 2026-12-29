@@ -25,7 +25,7 @@ let core = require('doorman.core');
 
 const IFACE = 'wwan';
 const STA = 'dm_uplink';
-const MINE = core.RUN + '/uplink-change';    // the change that joined a network
+const MINE = core.RUN + '/uplink-change';    // the change that joined or left a network
 const PARK_AFTER = 30;       // seconds of searching before your own WiFi goes first
 const OWN_AFTER = 20;        // seconds your own WiFi may stay off after the client connected
 const LOOK = 60, LOOK_MAX = 900;     // while parked and without internet: how often to listen for it
@@ -181,16 +181,31 @@ function connect(f) {
 	return f.backup && r?.ok ? { ...r, backup: true } : r;
 }
 
+// Forget the other network, inside somebody's core.apply().
+function leave(c) {
+	own_channel(c, c.get('wireless', STA, 'device'));
+	c.delete('wireless', STA);
+	c.delete('network', IFACE);
+	let z = wan_zone(c);
+	if (z) c.set('firewall', z['.name'], 'network', filter(as_list(z.network), (n) => n != IFACE));
+}
+
+// A change that leaves the other network. The watcher may confirm it.
+function apply_leave(change) {
+	let radio = core.cursor().get('wireless', STA, 'device') ?? '';
+	let r = core.apply(['network', 'wireless', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', 'wifi reload'], change, null, true);
+	if (r?.ok) fs.writefile(MINE, 'off ' + core.pending_id() + ' ' + radio);
+	return r;
+}
+
 function disconnect() {
-	return core.apply(['network', 'wireless', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', 'wifi reload'], (c) => {
+	return apply_leave((c) => {
 		if (c.get('wireless', STA) != 'wifi-iface') return { error: 'no WiFi uplink is set up' };
-		let radio = c.get('wireless', STA, 'device');
-		own_channel(c, radio);
-		c.delete('wireless', STA);
-		c.delete('network', IFACE);
-		let z = wan_zone(c);
-		if (z) c.set('firewall', z['.name'], 'network', filter(as_list(z.network), (n) => n != IFACE));
-	}, null, true);
+		// Without it there is no backup connection any more.
+		let failover = require('doorman.failover');
+		if (failover.uses_wifi(c)) return failover.change(c, { on: false });
+		leave(c);
+	});
 }
 
 // --- The watcher's side ---
@@ -272,11 +287,25 @@ function confirm_own() {
 	core.confirm();
 }
 
+// The other network is gone from the settings: fine once your own WiFi is back
+// and the main connection is up. The phone that asked for it may have been
+// on the other network itself. Without a main connection the app decides.
+function confirm_left(c) {
+	let id = core.pending_id(), m = split(trim(fs.readfile(MINE) ?? ''), ' ');
+	if (!length(id) || m[0] != 'off' || m[1] != id) { fine = 0; return; }
+	let w = ubus_json('network.interface.wan', 'status');
+	if (!w?.up || !w['ipv4-address']?.[0] || own_off(c, m[2] ?? '')) { fine = 0; return; }
+	if (++fine < 2) return;
+	fine = 0;
+	fs.unlink(MINE);
+	core.confirm();
+}
+
 let searching = null, silent = null, looked = null, tries = 0;
 
 function tick() {
 	let c = core.cursor();
-	if (c.get('wireless', STA) != 'wifi-iface') { searching = silent = null; return; }
+	if (c.get('wireless', STA) != 'wifi-iface') { searching = silent = null; return confirm_left(c); }
 	let radio = c.get('wireless', STA, 'device'), why = c.get('wireless', STA, 'dm_parked'), t = core.mono();
 	if (c.get('wireless', STA, 'disabled') != '1') {
 		looked = t;
@@ -319,4 +348,4 @@ function tick() {
 	reload('WiFi uplink tries again: its network is back in reach');
 }
 
-return { scan, status, connect, disconnect, enc_of, tick };
+return { scan, status, connect, disconnect, leave, apply_leave, enc_of, tick };

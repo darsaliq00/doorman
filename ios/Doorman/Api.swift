@@ -126,8 +126,12 @@ struct Api {
             if info["pending_change"].exists {
                 guard let done = try? await post("confirm") else { continue }
                 if !done["nothing"].bool { return made }
+            } else if action == "failover_set", set?["on"] as? Bool == false {
+                guard let f = try? await get("failover") else { continue }
+                if !f["on"].bool { return made }
+                throw why
             } else if action != "uplink_set" { throw why }
-            // The router confirms this one by itself when it works.
+            // The router confirms these by itself when they work.
             guard let u = try? await get("uplink") else { continue }
             if u["on"].bool == on && (!on || u["ssid"].string == set?["ssid"] as? String) { return made }
             throw why
