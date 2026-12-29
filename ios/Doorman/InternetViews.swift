@@ -302,6 +302,7 @@ struct UplinkView: View {
 func uplinkProblem(_ s: J) -> String {
     switch s["parked"].string {
     case "same": return "Not used: that network has the same addresses as your home network, so the router can't tell them apart. Change the home network's address, then join again."
+    case "channel": return "Not used: your own WiFi can't run on the channel of that network. Set the other network to another channel or to 2.4 GHz, then join again."
     case "range": return "Not connected: the network is out of reach, or the password is wrong. The router tries again when it needs it; your own WiFi stays on meanwhile."
     default: return "Not connected right now: wrong password, or the network is out of reach"
     }
@@ -426,6 +427,7 @@ struct FailoverView: View {
         let good = o["up"].bool && o["ok"].bool
         let parked = o["parked"].string
         let text = !o.exists ? "Not set up" : parked == "same" ? "Not used: same addresses as your home network"
+            : parked == "channel" ? "Not used: your own WiFi can't run on its channel"
             : parked == "range" ? "Out of reach. The router looks for it when the main connection fails" : !o["up"].bool ? "Not connected" : !o["ok"].bool ? "Connected, but no internet" : "Working · " + o["address"].string
         return DotRow(good ? .green : .orange, title, text + (used ? " · in use" : ""))
     }

@@ -165,14 +165,34 @@ function apply(configs, services, change, seconds) {
 	return arm_rollback(configs, seconds);
 }
 
+function metrics() {
+	let m = {};
+	cursor().foreach('network', 'interface', (s) => { m[s['.name']] = +(s.metric ?? 0); });
+	return m;
+}
+
+// Write older config files and reload what uses them.
+// A second connection that gets the main one's metric back while it is up
+// overwrites the main default route, and takes it along when it goes: no
+// internet until the next dial. So it goes down before.
+function put_back(files, services) {
+	let before = metrics();
+	for (let c in keys(files)) fs.writefile('/etc/config/' + c, files[c]);
+	let after = metrics(), down = [];
+	for (let n, m in after)
+		if (n != 'wan' && n in before && before[n] != m && 'wan' in after && m == after.wan && match(n, /^[A-Za-z0-9_]+$/s)) push(down, n);
+	for (let n in down) system('ubus call network.interface.' + n + ' down >/dev/null 2>&1');
+	for (let s in services) if (length(s)) system(s + ' >/dev/null 2>&1');
+	for (let n in down) system('(sleep 10; ubus call network.interface.' + n + ' up) >/dev/null 2>&1 </dev/null &');
+}
+
 // Put whole config files back (the undo of an earlier change), with the same
 // automatic undo protection as apply().
 function apply_files(files, services, seconds) {
 	let configs = keys(files);
 	let busy = save_rollback(configs, services);
 	if (busy) return busy;
-	for (let c in configs) fs.writefile('/etc/config/' + c, files[c]);
-	for (let s in services) system(s + ' >/dev/null 2>&1');
+	put_back(files, services);
 	return arm_rollback(configs, seconds);
 }
 
@@ -185,11 +205,12 @@ function confirm() {
 
 function revert() {
 	if (!fs.stat(RB + '/pending')) return false;
+	let files = {};
 	for (let c in split(trim(fs.readfile(RB + '/configs') ?? ''), ' '))
-		if (length(c)) fs.writefile('/etc/config/' + c, fs.readfile(RB + '/' + c) ?? '');
+		if (length(c)) files[c] = fs.readfile(RB + '/' + c) ?? '';
 	let services = split(trim(fs.readfile(RB + '/services') ?? ''), '\n');
 	system('rm -rf ' + RB);
-	for (let s in services) if (length(s)) system(s + ' >/dev/null 2>&1');
+	put_back(files, services);
 	event('reverted', {});
 	return true;
 }

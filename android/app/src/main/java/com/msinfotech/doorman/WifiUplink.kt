@@ -45,6 +45,7 @@ object WifiUplink {
     fun notConnected(s: JSONObject) = when (s.optString("parked")) {
         "same" -> "Not used: that network has the same addresses as your home network, so the router can't tell them apart. " +
             "Change the home network's address under Router → Home network, then join again."
+        "channel" -> "Not used: your own WiFi can't run on the channel of that network. Set the other network to another channel or to 2.4 GHz, then join again."
         "range" -> "Not connected: the network is out of reach, or the password is wrong. The router tries again when it needs it; your own WiFi stays on meanwhile."
         else -> "Not connected right now (wrong password, or the network is out of reach)."
     }

@@ -79,10 +79,12 @@ function set_radio(id, f) {
 			let ch = '' + f.channel;
 			if (ch != 'auto' && !match(ch, /^[0-9]{1,3}$/s)) return { error: 'bad channel' };
 			c.set('wireless', id, 'channel', ch);
+			c.delete('wireless', id, 'dm_channel');     // the one to go back to after internet over WiFi
 		}
 		if ('htmode' in f) {
 			if (!match('' + f.htmode, /^(HT|VHT|HE|EHT)(20|40|80|160|320)$/s)) return { error: 'bad width' };
 			c.set('wireless', id, 'htmode', f.htmode);
+			c.delete('wireless', id, 'dm_htmode');
 		}
 		if ('txpower' in f) {
 			if (f.txpower === '' || f.txpower == null) c.delete('wireless', id, 'txpower');

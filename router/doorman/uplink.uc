@@ -11,6 +11,11 @@
 // home WiFi with it. So the watcher parks the client (switched off, marked
 // dm_parked) when it finds nothing, and lets it try again once the internet
 // is needed and the network can be heard.
+//
+// Sharing a channel also means that your own WiFi has to work there. A radio
+// set to 160 MHz can't on 149-177, because 177 is forbidden nearly
+// everywhere: the client connected, and the home WiFi stayed off. So the
+// radio gets a width that fits while the client is on.
 'use strict';
 
 let fs = require('fs');
@@ -19,6 +24,7 @@ let core = require('doorman.core');
 const IFACE = 'wwan';
 const STA = 'dm_uplink';
 const PARK_AFTER = 30;       // seconds of searching before your own WiFi goes first
+const OWN_AFTER = 20;        // seconds your own WiFi may stay off after the client connected
 const LOOK = 60, LOOK_MAX = 900;     // while parked and without internet: how often to listen for it
 
 function ubus_json(path, method, args) {
@@ -91,11 +97,28 @@ function wan_zone(c) {
 	return z;
 }
 
-// Give the radio its own channel back.
+// Give the radio its own channel and width back.
 function own_channel(c, radio) {
-	let ch = radio ? c.get('wireless', radio, 'dm_channel') : null;
-	if (ch != null) { c.set('wireless', radio, 'channel', ch); c.delete('wireless', radio, 'dm_channel'); }
+	if (!radio) return;
+	for (let x in ['channel', 'htmode']) {
+		let v = c.get('wireless', radio, 'dm_' + x);
+		if (v != null) { c.set('wireless', radio, x, v); c.delete('wireless', radio, 'dm_' + x); }
+	}
 }
+
+// Make the radio narrower, and remember its own width. True if it was wider.
+function narrow(c, radio, most) {
+	let own = c.get('wireless', radio, 'htmode') ?? '', m = match(own, /^(HT|VHT|HE|EHT)([0-9]+)[+-]?$/s);
+	if (!m || +m[2] <= most) return false;
+	if (c.get('wireless', radio, 'dm_htmode') == null) c.set('wireless', radio, 'dm_htmode', own);
+	c.set('wireless', radio, 'htmode', m[1] + most);
+	return true;
+}
+
+// The widest your own WiFi can be on a 5 GHz channel. 160 MHz only exists on
+// 36-64 and 100-128, and there it means a minute of listening for radar
+// first. 80 MHz from 165 on would reach 177.
+function widest(channel) { return channel >= 165 ? 20 : 80; }
 
 // The client only works on the other network's channel. The radio's own one is
 // remembered, for when the client is off.
@@ -104,6 +127,10 @@ function their_channel(c, radio, channel) {
 	if (c.get('wireless', radio, 'dm_channel') == null)
 		c.set('wireless', radio, 'dm_channel', c.get('wireless', radio, 'channel') ?? 'auto');
 	c.set('wireless', radio, 'channel', '' + int(channel));
+	// Another network than before: start from the radio's own width.
+	let own = c.get('wireless', radio, 'dm_htmode');
+	if (own != null) { c.set('wireless', radio, 'htmode', own); c.delete('wireless', radio, 'dm_htmode'); }
+	if ((c.get('wireless', radio, 'band') ?? '5g') == '5g' && +channel > 14) narrow(c, radio, widest(+channel));
 }
 
 // f: { radio, ssid, bssid?, channel, encryption, key, backup }. backup: make it
@@ -181,6 +208,17 @@ function own_wifi(c, radio) {
 	return found;
 }
 
+// Is your own WiFi on this radio off the air, though it is switched on?
+function own_off(c, radio) {
+	if (!own_wifi(c, radio)) return false;
+	for (let i in ubus_json('network.wireless', 'status')?.[radio]?.interfaces ?? [])
+		if (i.section != STA && i.config?.mode == 'ap' && linked(i.ifname)) return false;
+	return true;
+}
+
+// How long it may take: on some channels it has to listen for radar first.
+function own_wait(ch) { return ch >= 116 && ch <= 128 ? 630 : ch >= 52 && ch <= 144 ? 90 : OWN_AFTER; }
+
 function ip_num(s) { let p = map(split('' + s, '.'), (x) => +x); return p[0] * 16777216 + p[1] * 65536 + p[2] * 256 + p[3]; }
 
 // The other network hands out the same addresses as the home network (both
@@ -206,6 +244,7 @@ function park(c, why) {
 	c.set('wireless', STA, 'dm_parked', why);
 	c.commit('wireless');
 	reload(why == 'same' ? 'WiFi uplink parked: it uses the same addresses as the home network'
+		: why == 'channel' ? 'WiFi uplink parked: your own WiFi does not work on the channel of its network'
 		: 'WiFi uplink parked: its network does not answer, and your own WiFi on that radio comes first');
 }
 
@@ -216,19 +255,28 @@ function needed(c) {
 	return c.get('doorman', 'failover', 'on') == '1' && core.read_json(core.RUN + '/failover.json', {}).main_ok === false;
 }
 
-let searching = null, looked = null, tries = 0;
+let searching = null, silent = null, looked = null, tries = 0;
 
 function tick() {
 	let c = core.cursor();
-	if (c.get('wireless', STA) != 'wifi-iface') { searching = null; return; }
+	if (c.get('wireless', STA) != 'wifi-iface') { searching = silent = null; return; }
 	let radio = c.get('wireless', STA, 'device'), why = c.get('wireless', STA, 'dm_parked'), t = core.mono();
 	if (c.get('wireless', STA, 'disabled') != '1') {
 		looked = t;
 		if (linked(sta_ifname())) {
 			searching = null; tries = 0;
-			if (same_network()) park(c, 'same');
-			return;
+			if (same_network()) return park(c, 'same');
+			if (!own_off(c, radio)) { silent = null; return; }
+			// Connected, but at the cost of your own WiFi: 20 MHz works
+			// wherever the other network does. If not, your own goes first.
+			silent ??= t;
+			if (t - silent < own_wait(+(c.get('wireless', radio, 'channel') ?? 0))) return;
+			silent = null;
+			if (!narrow(c, radio, 20)) return park(c, 'channel');
+			c.commit('wireless');
+			return reload('your own WiFi did not start next to the WiFi uplink: trying it with 20 MHz');
 		}
+		silent = null;
 		if (!own_wifi(c, radio)) { searching = null; return; }
 		searching ??= t;
 		if (t - searching < PARK_AFTER) return;
@@ -236,7 +284,7 @@ function tick() {
 		tries++;
 		return park(c, 'range');
 	}
-	searching = null;
+	searching = silent = null;
 	// Switched off by someone, or no use trying. A change that waits for the
 	// app comes first.
 	if (why != 'range' || core.pending_change()) return;

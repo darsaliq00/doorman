@@ -26,6 +26,7 @@ object Failover {
     private fun state(o: JSONObject?) = when {
         o == null -> "Not set up"
         o.optString("parked") == "same" -> "Not used: same addresses as your home network"
+        o.optString("parked") == "channel" -> "Not used: your own WiFi can't run on its channel"
         o.optString("parked") == "range" -> "Out of reach. The router looks for it when the main connection fails"
         !o.optBoolean("up") -> "Not connected"
         !o.optBoolean("ok") -> "Connected, but no internet"
