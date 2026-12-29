@@ -33,7 +33,7 @@ function conf(c) {
 // carry the traffic themselves (#18).
 function guest_devs(c) {
 	let out = {};
-	let add = (d) => { if (type(d) == 'string' && match(d, /^[A-Za-z0-9_.@-]{1,15}$/)) out[d] = true; };
+	let add = (d) => { if (type(d) == 'string' && match(d, /^[A-Za-z0-9_.@-]{1,15}$/s)) out[d] = true; };
 	let st = core.parse_json(core.sh('ubus call network.interface.guest status 2>/dev/null'), null) ?? {};
 	if (c.get('network', 'guest') == 'interface') {
 		add(st.l3_device); add(st.device);
@@ -148,21 +148,21 @@ function set(f) {
 }
 
 function let_in(mac, hours) {
-	if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/)) return false;
+	if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/s)) return false;
 	return system(sprintf('nft delete element %s ok { %s } 2>/dev/null; nft add element %s ok { %s timeout %dh } 2>/dev/null',
 		TABLE, mac, TABLE, mac, hours)) == 0;
 }
 
 function kick(mac) {
 	mac = lc('' + (mac ?? ''));
-	if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/)) return { error: 'bad mac' };
+	if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/s)) return { error: 'bad mac' };
 	system(sprintf('nft delete element %s ok { %s } 2>/dev/null', TABLE, mac));
 	return { ok: true };
 }
 
 // The MAC of a guest asking for the page, only when on the guest network.
 function mac_of(ip) {
-	if (!match('' + ip, /^[0-9a-fA-F.:]+$/)) return null;
+	if (!match('' + ip, /^[0-9a-fA-F.:]+$/s)) return null;
 	for (let dev in guest_devs(core.cursor())) {
 		let m = match(core.sh(sprintf('ip neigh show %s dev %s 2>/dev/null', replace('' + ip, /^::ffff:/, ''), dev)), /lladdr ([0-9a-f:]{17})/);
 		if (m) return m[1];

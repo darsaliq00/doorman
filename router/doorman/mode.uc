@@ -20,7 +20,7 @@ const SERVICES = ['/etc/init.d/network reload', '/etc/init.d/odhcpd reload', '/e
 	'/etc/init.d/firewall reload'];
 
 function is_ip(x) {
-	let m = match('' + (x ?? ''), /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
+	let m = match('' + (x ?? ''), /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/s);
 	return m && +m[1] < 256 && +m[2] < 256 && +m[3] < 256 && +m[4] < 256;
 }
 

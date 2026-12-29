@@ -32,7 +32,17 @@ const APPS = {
 		'garena.com', 'freefiremobile.com', 'supercell.com', 'supercell.net', 'clashofclans.com', 'clashroyaleapp.com', 'brawlstarsgame.com',
 		'riotgames.com', 'leagueoflegends.com', 'playvalorant.com', 'callofduty.com', 'activision.com', 'battle.net', 'blizzard.com',
 		'ea.com', 'king.com', 'hoyoverse.com', 'mihoyo.com', 'nintendo.net', 'miniclip.com', 'poki.com', 'crazygames.com']],
+	video: ['Films and series', ['netflix.com', 'nflxvideo.net', 'nflxso.net', 'nflximg.net', 'nflxext.com', 'primevideo.com', 'aiv-cdn.net', 'aiv-delivery.net',
+		'hotstar.com', 'hotstarext.com', 'jiohotstar.com', 'jiocinema.com', 'disneyplus.com', 'disney-plus.net', 'dssott.com', 'bamgrid.com',
+		'sonyliv.com', 'zee5.com', 'mxplayer.in', 'mxplay.com', 'hulu.com', 'max.com', 'hbomax.com', 'crunchyroll.com', 'twitch.tv', 'ttvnw.net', 'jtvnw.net',
+		'dailymotion.com', 'dmcdn.net', 'kick.com', 'tubitv.com', 'pluto.tv', 'paramountplus.com']],
+	social: ['Social media', ['facebook.com', 'fbcdn.net', 'fb.com', 'snapchat.com', 'sc-cdn.net', 'snap-dev.net', 'reddit.com', 'redd.it', 'redditstatic.com', 'redditmedia.com',
+		'twitter.com', 'x.com', 'twimg.com', 't.co', 'pinterest.com', 'pinimg.com', 'sharechat.com', 'mojapp.in', '9gag.com', 'tumblr.com']],
 };
+
+// Closed while a child does homework (family.uc). School sites, search and
+// messages stay open. YouTube too when the parents say so: teachers use it.
+const HOMEWORK = ['games', 'video', 'tiktok', 'instagram', 'social', 'youtube'];
 
 // Ways around the router's DNS: Firefox asks for the first name before it
 // uses its own DNS, Apple's private relay for the next two.
@@ -60,7 +70,7 @@ function site(x) {
 	x = lc(trim('' + (x ?? '')));
 	x = replace(replace(replace(x, /^[a-z]+:\/\//, ''), /[\/:?#].*$/, ''), /^www\./, '');
 	x = replace(x, /\.$/, '');
-	if (length(x) > 253 || !match(x, /^([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z0-9-]*[a-z][a-z0-9-]*$/)) return null;
+	if (length(x) > 253 || !match(x, /^([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z0-9-]*[a-z][a-z0-9-]*$/s)) return null;
 	return x;
 }
 
@@ -142,6 +152,8 @@ function lists(devs) {
 		// Extra time opens the used-up apps again.
 		if (p && !(p.bonus_until > now) && !(d.bonus_until > now))
 			for (let w in p.over.apps) for (let n in domains(w)) all[n] = true;
+		if (p?.homework_until > now)
+			for (let a in HOMEWORK) if (a != 'youtube' || !p.homework_youtube) for (let n in APPS[a][1]) all[n] = true;
 		if (!length(all) && !p?.safe && !p?.adult && !length(p?.time?.apps ?? [])) continue;
 		let key = (p?.safe ? 's' : '-') + (p?.adult ? 'a' : '-') + join(' ', sort(keys(all)));
 		by[key] ??= [];
@@ -178,7 +190,7 @@ function config(l, lan) {
 	let sites = require('doorman.sites'), c = core.cursor(), dom = null;
 	c.foreach('dhcp', 'dnsmasq', (s) => { dom ??= s.domain; });
 	// With the adult filter the names go there; the home's own stay here.
-	let up = l.adult ? [...map(FAMILY_DNS, (s) => 'server=' + s), 'server=/' + (match(dom ?? '', /^[a-z0-9.-]+$/) ? dom : 'lan') + '/127.0.0.1#53', 'server=/168.192.in-addr.arpa/127.0.0.1#53']
+	let up = l.adult ? [...map(FAMILY_DNS, (s) => 'server=' + s), 'server=/' + (match(dom ?? '', /^[a-z0-9.-]+$/s) ? dom : 'lan') + '/127.0.0.1#53', 'server=/168.192.in-addr.arpa/127.0.0.1#53']
 		: ['server=127.0.0.1#53'];
 	return join('\n', [
 		'# Doorman: blocked sites (block.uc)', 'port=' + l.port, 'interface=' + lan, 'except-interface=lo', 'bind-dynamic',
@@ -192,7 +204,7 @@ function config(l, lan) {
 function running(port) {
 	let pid = trim(fs.readfile(PREFIX + port + '.pid') ?? '');
 	// The process must be ours: the number may belong to another one by now.
-	return match(pid, /^[0-9]+$/) && index(fs.readfile('/proc/' + pid + '/cmdline') ?? '', PREFIX + port + '.conf') >= 0 ? pid : null;
+	return match(pid, /^[0-9]+$/s) && index(fs.readfile('/proc/' + pid + '/cmdline') ?? '', PREFIX + port + '.conf') >= 0 ? pid : null;
 }
 
 function stop(port) {
@@ -243,4 +255,4 @@ function rules(devs, uniq, lan) {
 // Changes when other devices are on the lists.
 function key(devs) { return join(' ', map(lists(devs), (l) => l.port + '=' + join(',', sort(l.macs)))); }
 
-return { apps, site, domains, save, save_filter, key, lists, rules, apply, stop_all, tick: apply };
+return { apps, site, domains, no_dns, save, save_filter, HOMEWORK, key, lists, rules, apply, stop_all, tick: apply };

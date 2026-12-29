@@ -18,10 +18,10 @@ const JOB_MAX = 600;      // seconds; a job without an end after this is dead
 function parse_job(txt) {
 	let out = { state: 'running', step: '' }, info = {}, keys = [];
 	for (let line in split(txt ?? '', '\n')) {
-		let m = match(line, /^@@(step|fail|done|info) ?(.*)$/);
+		let m = match(line, /^@@(step|fail|done|info) ?(.*)$/s);
 		if (!m) continue;
 		if (m[1] == 'info') {
-			let kv = match(m[2], /^([a-z_]+)=(.*)$/);
+			let kv = match(m[2], /^([a-z_]+)=(.*)$/s);
 			if (kv?.[1] == 'hostkey') push(keys, kv[2]);
 			else if (kv) info[kv[1]] = kv[2];
 		}
@@ -134,7 +134,7 @@ function arp_used(txt) {
 	let used = {};
 	for (let line in split(txt ?? '', '\n')) {
 		let f = split(trim(line), /\s+/);
-		if (match(f[0] ?? '', /^[0-9.]+$/) && f[2] != '0x0') used[f[0]] = true;
+		if (match(f[0] ?? '', /^[0-9.]+$/s) && f[2] != '0x0') used[f[0]] = true;
 	}
 	return used;
 }
@@ -203,7 +203,7 @@ function profile() {
 
 // Remember a joined router by name, and let it through as a known device.
 function node_add(f) {
-	const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
+	const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/s;
 	let mac = lc(trim('' + (f.mac ?? ''))), lan = lc(trim('' + (f.lan_mac ?? '')));
 	if (!match(mac, MAC) || !match(lan, MAC) || ip_num(f.ip) == null) return { error: 'bad mac or address' };
 	let name = substr(replace(trim('' + (f.name ?? '')), /[[:cntrl:]]/g, ''), 0, 40) || 'Mesh router';

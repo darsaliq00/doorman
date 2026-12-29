@@ -29,7 +29,7 @@ const MAX_CONF = 16384;
 
 function as_list(v) { return v == null ? [] : type(v) == 'array' ? v : split(trim('' + v), /[ ,]+/); }
 function iface(n) { return 'dmvpn' + n; }
-function num(id) { let m = match('' + (id ?? ''), /^dmvpn([1-9])$/); return m ? +m[1] : null; }
+function num(id) { let m = match('' + (id ?? ''), /^dmvpn([1-9])$/s); return m ? +m[1] : null; }
 function installed() { return !!fs.stat('/usr/bin/wg') && !!fs.stat('/lib/netifd/proto/wireguard.sh'); }
 function exists(c, id) { return num(id) != null && c.get('doorman', id) == 'vpn' && c.get('network', id) == 'interface'; }
 
@@ -41,13 +41,13 @@ function services() {
 
 // --- Reading a WireGuard .conf ---
 
-function is_key(k) { return !!match('' + k, /^[A-Za-z0-9+\/]{42}[AEIMQUYcgkosw048]=$/); }
+function is_key(k) { return !!match('' + k, /^[A-Za-z0-9+\/]{42}[AEIMQUYcgkosw048]=$/s); }
 
 function is_ip4(x) {
-	let m = match('' + x, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
+	let m = match('' + x, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/s);
 	return !!m && +m[1] < 256 && +m[2] < 256 && +m[3] < 256 && +m[4] < 256;
 }
-function is_ip6(x) { return index('' + x, ':') >= 0 && !!match('' + x, /^[0-9a-fA-F:.]{2,45}$/); }
+function is_ip6(x) { return index('' + x, ':') >= 0 && !!match('' + x, /^[0-9a-fA-F:.]{2,45}$/s); }
 
 // "10.2.0.2" or "10.2.0.2/32" -> "10.2.0.2/32"; null when it isn't an address.
 function cidr(x) {
@@ -56,7 +56,7 @@ function cidr(x) {
 	let v4 = is_ip4(p[0]);
 	if (!v4 && !is_ip6(p[0])) return null;
 	let max = v4 ? 32 : 128;
-	if (p[1] != null && (!match(p[1], /^[0-9]{1,3}$/) || +p[1] > max)) return null;
+	if (p[1] != null && (!match(p[1], /^[0-9]{1,3}$/s) || +p[1] > max)) return null;
 	return p[0] + '/' + (p[1] ?? max);
 }
 
@@ -70,7 +70,7 @@ function parse(text) {
 	for (let line in split(text, '\n')) {
 		line = trim(replace(line, /#.*$/, ''));
 		if (!length(line)) continue;
-		let s = match(line, /^\[([A-Za-z]+)\]$/);
+		let s = match(line, /^\[([A-Za-z]+)\]$/s);
 		if (s) {
 			let name = lc(s[1]);
 			if (name == 'interface') cur = me = me ?? {};
@@ -99,7 +99,7 @@ function parse(text) {
 	// DNS may also list search domains; only IPv4 servers are used.
 	for (let d in as_list(me.dns)) if (!out.dns && is_ip4(d)) out.dns = d;
 	if (me.mtu != null) {
-		if (!match(me.mtu, /^[0-9]+$/) || +me.mtu < 1280 || +me.mtu > 9000) return { error: 'bad MTU in the config' };
+		if (!match(me.mtu, /^[0-9]+$/s) || +me.mtu < 1280 || +me.mtu > 9000) return { error: 'bad MTU in the config' };
 		out.mtu = me.mtu;
 	}
 
@@ -115,13 +115,13 @@ function parse(text) {
 			half[x] = true;
 		}
 		if (length(p.endpoint ?? '')) {
-			let m = match(p.endpoint, /^\[([0-9a-fA-F:.]+)\]:([0-9]{1,5})$/) ?? match(p.endpoint, /^([A-Za-z0-9._-]+):([0-9]{1,5})$/);
+			let m = match(p.endpoint, /^\[([0-9a-fA-F:.]+)\]:([0-9]{1,5})$/s) ?? match(p.endpoint, /^([A-Za-z0-9._-]+):([0-9]{1,5})$/s);
 			if (!m || +m[2] < 1 || +m[2] > 65535) return { error: 'bad Endpoint in the config' };
 			peer.host = m[1];
 			peer.port = m[2];
 		}
 		let ka = p.persistentkeepalive;
-		peer.keepalive = match(ka ?? '', /^[0-9]{1,5}$/) && +ka > 0 && +ka < 65536 ? ka : '25';
+		peer.keepalive = match(ka ?? '', /^[0-9]{1,5}$/s) && +ka > 0 && +ka < 65536 ? ka : '25';
 		push(out.peers, peer);
 	}
 	if (!length(filter(out.peers, (p) => p.host))) return { error: 'the config has no Endpoint (the VPN server\'s address)' };

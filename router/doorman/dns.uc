@@ -77,7 +77,7 @@ function status(quick) {
 	let c = core.cursor(), out = {
 		via: 'router', provider: 'auto', encrypted: false, servers: [], fallback: false,
 		providers: map(keys(PROVIDERS), (id) => ({ id, title: PROVIDERS[id].title, text: PROVIDERS[id].text })),
-		isp: filter(as_list(require('doorman.system').wan_status().dns), (x) => match(x, /^[0-9.]+$/)),
+		isp: filter(as_list(require('doorman.system').wan_status().dns), (x) => match(x, /^[0-9.]+$/s)),
 		installed: !!fs.stat('/usr/sbin/' + PACKAGE), package: PACKAGE,
 	};
 	if (require('doorman.mode').behind()) return { ...out, via: 'main' };

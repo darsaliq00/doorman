@@ -26,7 +26,7 @@ function has(...paths) {
 function kv_file(path) {
 	let out = {};
 	for (let line in split(fs.readfile(path) ?? '', '\n')) {
-		let m = match(line, /^([A-Z_]+)='?([^']*)'?$/);
+		let m = match(line, /^([A-Z_]+)='?([^']*)'?$/s);
 		if (m) out[m[1]] = m[2];
 	}
 	return out;
@@ -44,7 +44,7 @@ function free_flash_kb() {
 	for (let mnt in ['/overlay', '/']) {
 		let line = sh('df -k ' + mnt + ' | tail -1');
 		let f = split(replace(line, /\s+/g, ' '), ' ');
-		if (length(f) >= 4 && match(f[3], /^[0-9]+$/)) return +f[3];
+		if (length(f) >= 4 && match(f[3], /^[0-9]+$/s)) return +f[3];
 	}
 	return null;
 }

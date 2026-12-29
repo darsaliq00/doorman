@@ -63,7 +63,7 @@ function write_cron() {
 
 function add(action, time, days) {
 	if (!ACTIONS[action]) return { error: 'unknown action' };
-	if (!match('' + time, /^([01][0-9]|2[0-3]):[0-5][0-9]$/)) return { error: 'time must be HH:MM' };
+	if (!match('' + time, /^([01][0-9]|2[0-3]):[0-5][0-9]$/s)) return { error: 'time must be HH:MM' };
 	days = replace('' + (days ?? '1234567'), /[^1-7]/g, '');
 	if (!length(days)) return { error: 'pick at least one day' };
 	let c = core.cursor();

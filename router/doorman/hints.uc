@@ -14,7 +14,7 @@ const KINDS = ['phone', 'tablet', 'laptop', 'desktop', 'tv', 'speaker', 'camera'
 function parse(txt) {
 	let out = {};
 	for (let line in split(txt ?? '', '\n')) {
-		let m = match(line, /^(opts|class|user|host|mud)=(.+)$/);
+		let m = match(line, /^(opts|class|user|host|mud)=(.+)$/s);
 		if (m) out[m[1]] = m[2];
 	}
 	return length(out) ? out : null;
@@ -24,7 +24,7 @@ function parse(txt) {
 function all() {
 	let out = {};
 	for (let mac in fs.lsdir(DIR) ?? []) {
-		if (!match(mac, /^[0-9a-f:]{17}$/)) continue;
+		if (!match(mac, /^[0-9a-f:]{17}$/s)) continue;
 		let h = parse(fs.readfile(DIR + '/' + mac, 1000));
 		if (h) out[mac] = h;
 	}

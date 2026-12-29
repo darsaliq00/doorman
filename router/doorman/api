@@ -107,8 +107,17 @@ let routes = {
 
 	// WiFi
 	// Who may only change the guest WiFi sees only its password.
-	wifi:            ['GET',  () => ({ radios: wifi().radios(), networks: wifi().networks(q.reveal == '1' && users.has(who, 'wifi')), guest: wifi().guest_status(q.reveal == '1') })],
+	wifi:            ['GET',  () => ({ radios: wifi().radios(), networks: wifi().networks(q.reveal == '1' && users.has(who, 'wifi')), guest: wifi().guest_status(q.reveal == '1'),
+		...(users.has(who, 'wifi') ? require('doorman.wificopy').status() : {}) })],
 	wifi_set:        ['POST', () => wifi().set_network(body.id, body)],
+	// More than one password on one WiFi: one per person, and guest passes
+	wifikeys:        ['GET',  () => require('doorman.wifikeys').status(q.reveal == '1' ? { home: users.has(who, 'wifi'), guest: users.has(who, 'guest') } : {})],
+	wifikeys_set:    ['POST', () => require('doorman.wifikeys').set(body.net, !!body.on)],
+	wifikey_add:     ['POST', () => require('doorman.wifikeys').add(body)],
+	wifikey_del:     ['POST', () => require('doorman.wifikeys').del(body.id)],
+	// The same WiFi on another router
+	wifi_profile:    ['GET',  () => require('doorman.wificopy').profile()],
+	wifi_adopt:      ['POST', () => require('doorman.wificopy').adopt(body)],
 	radio_set:       ['POST', () => wifi().set_radio(body.id, body)],
 	wifi_restart:    ['POST', () => wifi().restart()],
 	guest_setup:     ['POST', () => wifi().guest_setup(body)],
@@ -267,7 +276,7 @@ let routes = {
 	pkg_updates_set: ['POST', () => require('doorman.pkgs').set_updates_allowed(!!body.on)],
 
 	// Terminal and ad blocking with AdGuard Home
-	terminal:        ['POST', () => require('doorman.terminal').start(getenv('SERVER_ADDR'))],
+	terminal:        ['POST', () => require('doorman.terminal').start(getenv('SERVER_ADDR'), body.key)],
 	terminal_stop:   ['POST', () => require('doorman.terminal').stop()],
 	adguard:         ['GET',  () => require('doorman.adguard').summary()],
 	adguard_log:     ['GET',  () => require('doorman.adguard').querylog(+(q.n ?? 100))],

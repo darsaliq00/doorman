@@ -27,7 +27,7 @@ const PROTECTED = regexp(PROTECTED_SRC);
 
 function is_protected(name) { return !!match(name, PROTECTED); }
 
-function good_name(n) { return match('' + (n ?? ''), /^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,80}$/); }
+function good_name(n) { return match('' + (n ?? ''), /^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,80}$/s); }
 
 // --- Categories, like an app store's ---
 //
@@ -246,7 +246,7 @@ function updates() {
 	let out = [];
 	for (let n in sort(keys(upg)))
 		push(out, { name: n, from: upg[n].from, to: upg[n].to, protected: is_protected(n),
-			core: !!match(n, /^(kernel|kmod-.*|base-files|libc|busybox|procd.*|netifd|ubus.*|apk.*|opkg)$/) });
+			core: !!match(n, /^(kernel|kmod-.*|base-files|libc|busybox|procd.*|netifd|ubus.*|apk.*|opkg)$/s) });
 	return { updates: out, allowed: updates_allowed() };
 }
 
@@ -418,7 +418,7 @@ function search(q, limit) {
 	catalogue_ready();
 	q = lc(trim('' + (q ?? '')));
 	if (length(q) < 2) return { error: 'type at least 2 letters' };
-	if (!match(q, /^[a-z0-9 ._+-]+$/)) return { error: 'letters, digits and . _ + - only' };
+	if (!match(q, /^[a-z0-9 ._+-]+$/s)) return { error: 'letters, digits and . _ + - only' };
 	limit = min(max(int(limit ?? 60), 10), 200);
 	let lines = split(core.sh(sprintf("grep -iF -- %s %s | head -n 600", core.shq(q), CAT)), '\n');
 	let byname = [], bydesc = [];
@@ -456,7 +456,7 @@ function details(name) {
 		let txt = core.sh(sprintf("apk query --available --fields name,version,installed-size,license,depends,url,description --match name %s 2>/dev/null", core.shq(name)));
 		let cur = {};
 		for (let line in split(txt, '\n')) {
-			let m = match(line, /^([A-Za-z-]+): (.*)$/);
+			let m = match(line, /^([A-Za-z-]+): (.*)$/s);
 			if (!m) continue;
 			let k = lc(m[1]);
 			if (k == 'name' && cur.name && cur.name == name) break;
@@ -663,7 +663,7 @@ function enqueue(list) {
 // Install a Doorman router package sent from the app (a manual update with a
 // file downloaded on the phone). Only Doorman's own package files.
 function upload(name, data) {
-	let m = match('' + name, /^doorman[-_][0-9][0-9.]*-r[0-9]+(_all)?\.(apk|ipk)$/);
+	let m = match('' + name, /^doorman[-_][0-9][0-9.]*-r[0-9]+(_all)?\.(apk|ipk)$/s);
 	if (!m) return { error: 'pick a Doorman router package: doorman-X.Y.Z-r1.apk or doorman_X.Y.Z-r1_all.ipk' };
 	if ((m[2] == 'apk') != apk())
 		return { error: apk() ? 'this router needs the .apk package (OpenWrt 25 and newer)' : 'this router needs the .ipk package (OpenWrt 24.10 and older)' };
@@ -767,7 +767,7 @@ function home() {
 	// Category counts in one pass over the catalogue.
 	let counts = {};
 	for (let line in split(core.sh(sprintf("cut -f4 %s | sort | uniq -c", CAT)), '\n')) {
-		let m = match(trim(line), /^([0-9]+) (.+)$/);
+		let m = match(trim(line), /^([0-9]+) (.+)$/s);
 		if (m) counts[m[2]] = +m[1];
 	}
 	let cats = [];

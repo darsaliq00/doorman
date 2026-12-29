@@ -127,7 +127,7 @@ function request(f, router, m) {
 	if (f.service != 'discord' && core.now() - m.time > 600) { let t = localtime(m.time); text += sprintf(' (at %02d:%02d)', t.hour, t.min); }
 	switch (f.service) {
 	case 'ntfy': {
-		let p = match(f.url, /^(https?:\/\/.+)\/([A-Za-z0-9_-]{1,64})\/?$/);
+		let p = match(f.url, /^(https?:\/\/.+)\/([A-Za-z0-9_-]{1,64})\/?$/s);
 		return { url: p[1] + '/', auth: f.token,
 			body: { topic: p[2], title, message: text, priority: m.urgent ? 4 : 3, tags: [m.urgent ? 'warning' : 'house'] } };
 	}
@@ -281,14 +281,14 @@ function status() {
 }
 
 function check(f) {
-	if (f.service == 'ntfy' && !match(f.url, /^https?:\/\/[^ "\\\/]+(\/[^ "\\]+)*\/[A-Za-z0-9_-]{1,64}\/?$/))
+	if (f.service == 'ntfy' && !match(f.url, /^https?:\/\/[^[:cntrl:] "\\\/]+(\/[^[:cntrl:] "\\]+)*\/[A-Za-z0-9_-]{1,64}\/?$/s))
 		return 'the ntfy address looks like https://ntfy.sh/your-topic';
-	if (f.service == 'discord' && !match(f.url, /^https:\/\/([a-z]+\.)?(discord|discordapp)\.com\/api\/(v[0-9]+\/)?webhooks\/[0-9]+\/[A-Za-z0-9_-]+(\?[A-Za-z0-9_=&-]+)?$/))
+	if (f.service == 'discord' && !match(f.url, /^https:\/\/([a-z]+\.)?(discord|discordapp)\.com\/api\/(v[0-9]+\/)?webhooks\/[0-9]+\/[A-Za-z0-9_-]+(\?[A-Za-z0-9_=&-]+)?$/s))
 		return 'copy the webhook link from Discord: Edit channel, Integrations, Webhooks';
-	if (f.service == 'webhook' && !match(f.url, /^https?:\/\/[^ "\\]+$/)) return 'the address must start with https:// or http://';
+	if (f.service == 'webhook' && !match(f.url, /^https?:\/\/[^[:cntrl:] "\\]+$/s)) return 'the address must start with https:// or http://';
 	if (f.service == 'telegram') {
-		if (!match(f.token, /^[0-9]+:[A-Za-z0-9_-]+$/)) return 'the bot token looks like 123456:ABC-def, from @BotFather';
-		if (!match(f.chat, /^(-?[0-9]+|@[A-Za-z0-9_]+)$/)) return 'the chat ID is a number, or @name for a channel';
+		if (!match(f.token, /^[0-9]+:[A-Za-z0-9_-]+$/s)) return 'the bot token looks like 123456:ABC-def, from @BotFather';
+		if (!match(f.chat, /^(-?[0-9]+|@[A-Za-z0-9_]+)$/s)) return 'the chat ID is a number, or @name for a channel';
 	}
 	return null;
 }

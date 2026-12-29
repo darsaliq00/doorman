@@ -187,7 +187,7 @@ function read_log() {
 		if (substr(w[2], 0, 6) == 'query[') {
 			if (++asked_n > 4000) { asked = {}; asked_n = 1; }
 			asked[nr] = [norm_ip(split(w[1], '/')[0]), site_of(w[3])];
-		} else if (w[4] == 'is' && w[5] && asked[nr] && match(w[5], /^[0-9a-fA-F.:]+$/) && match(w[5], /[.:]/)) {
+		} else if (w[4] == 'is' && w[5] && asked[nr] && match(w[5], /^[0-9a-fA-F.:]+$/s) && match(w[5], /[.:]/)) {
 			let q = asked[nr], ip = norm_ip(w[5]);
 			learn(q[0] + '|' + ip, q[1]);
 			learn(ip, q[1]);

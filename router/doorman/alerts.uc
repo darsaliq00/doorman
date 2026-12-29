@@ -46,7 +46,7 @@ function boot_check() {
 
 function free_flash_kb() {
 	let f = split(replace(trim(core.sh('df -k /overlay 2>/dev/null | tail -1')), /\s+/g, ' '), ' ');
-	return length(f) >= 4 && match(f[3], /^[0-9]+$/) ? +f[3] : null;
+	return length(f) >= 4 && match(f[3], /^[0-9]+$/s) ? +f[3] : null;
 }
 
 // SSH (dropbear) and LuCI logins in the system log since the last check.
@@ -55,7 +55,7 @@ function logins(st) {
 	let seen = st.login_seen ?? {};
 	let next = {};
 	for (let line in split(core.sh('logread -l 400'), '\n')) {
-		let m = match(line, /^(\S+ \S+ +[0-9]+ [0-9:]+ [0-9]+) .*dropbear\[([0-9]+)\]: (Password|Pubkey) auth succeeded for '([^']+)'.* from (\S+):[0-9]+$/);
+		let m = match(line, /^(\S+ \S+ +[0-9]+ [0-9:]+ [0-9]+) .*dropbear\[([0-9]+)\]: (Password|Pubkey) auth succeeded for '([^']+)'.* from (\S+):[0-9]+$/s);
 		let via = 'ssh', key, user, from;
 		if (m) { key = m[1] + m[2]; user = m[4]; from = m[5]; }
 		else {

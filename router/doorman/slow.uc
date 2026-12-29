@@ -47,7 +47,7 @@ function save(c, sec, l) {
 	let some = v.down || v.up, minutes = some ? int(l.minutes ?? 0) : 0, sch = some ? l.schedule : null;
 	if (type(minutes) != 'int' || minutes < 0 || minutes > MAX_MINUTES) return 'minutes must be 0 to ' + MAX_MINUTES;
 	if (sch) {
-		let ok = (x) => match('' + (x ?? ''), /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+		let ok = (x) => match('' + (x ?? ''), /^([01][0-9]|2[0-3]):[0-5][0-9]$/s);
 		if (!ok(sch.from) || !ok(sch.to)) return 'times must be HH:MM';
 		if (sch.from == sch.to) return 'the two times are the same';
 	}

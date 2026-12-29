@@ -1,6 +1,8 @@
 #!/bin/sh
 # Installs the optional packages Doorman can use but doesn't need:
 #   kmod-nft-bridge  keeps held devices away from other devices at home
+#   ucode-mod-socket ask TVs, speakers and printers for their names (once, not
+#                    on small routers)
 #   nlbwmon          counts data per device (once, not on small routers; if
 #                    it's removed later, it stays removed)
 # Doorman itself installs without internet, so these wait until the router
@@ -30,8 +32,10 @@ nlbw=0
 [ $small = 0 ] && [ "$(uci -q get doorman.main.nlbw_auto)" != 1 ] && [ ! -x /usr/sbin/nlbw ] && nlbw=1
 had=0
 bridge && had=1
+sock=0
+[ $small = 0 ] && [ "$(uci -q get doorman.main.socket_auto)" != 1 ] && [ ! -e /usr/lib/ucode/socket.so ] && sock=1
 
-if [ $had = 0 ] || [ $nlbw = 1 ]; then
+if [ $had = 0 ] || [ $nlbw = 1 ] || [ $sock = 1 ]; then
 	if ! nslookup downloads.openwrt.org >/dev/null 2>&1; then
 		[ -e $PEND ] || touch $PEND
 		exit 0
@@ -45,6 +49,8 @@ fi
 $ADD kmod-nft-bridge
 [ $had = 0 ] && bridge && doorman apply
 
+[ $sock = 1 ] && $ADD ucode-mod-socket
+
 if [ $nlbw = 1 ] && $ADD nlbwmon; then
 	/etc/init.d/nlbwmon enable
 	/etc/init.d/nlbwmon start
@@ -53,7 +59,7 @@ fi
 # Downloads can also fail while there is internet: without a clock battery the
 # date is wrong until NTP has set it, and then no certificate is valid. A few
 # more tries, not forever: some firmware has no kmod-nft-bridge at all.
-if ! bridge || { [ $nlbw = 1 ] && [ ! -x /usr/sbin/nlbw ]; }; then
+if ! bridge || { [ $nlbw = 1 ] && [ ! -x /usr/sbin/nlbw ]; } || { [ $sock = 1 ] && [ ! -e /usr/lib/ucode/socket.so ]; }; then
 	n=$(cat $PEND 2>/dev/null)
 	if [ "${n:-0}" -lt 5 ]; then
 		echo $((${n:-0} + 1)) > $PEND
@@ -62,6 +68,10 @@ if ! bridge || { [ $nlbw = 1 ] && [ ! -x /usr/sbin/nlbw ]; }; then
 fi
 if [ $small = 0 ] && [ "$(uci -q get doorman.main.nlbw_auto)" != 1 ]; then
 	uci set doorman.main.nlbw_auto=1
+	uci commit doorman
+fi
+if [ $small = 0 ] && [ "$(uci -q get doorman.main.socket_auto)" != 1 ]; then
+	uci set doorman.main.socket_auto=1
 	uci commit doorman
 fi
 rm -f $PEND

@@ -55,6 +55,8 @@ The devices and numbers shown are examples.
 - **Family profiles**: a child's devices together, with one pause, bedtime
   schedule and list of blocked sites. **+30 min / +1 hour** ends by itself, and
   children can **ask for more time**.
+- **Homework mode**: one tap blocks games, videos and social media for a child for
+  an hour or three, or until midnight. School sites stay on, YouTube if you like.
 - **Blocked sites** per device or profile: YouTube, TikTok, Instagram, games or
   any site. A VPN or mobile data gets around it.
 - **Usage hours**: when a device was online, for the last 7 days.
@@ -73,6 +75,8 @@ The devices and numbers shown are examples.
   you confirm, moves its approval, limits and data use to the new address.
 - **Kinds of device**: phones, TVs, cameras, printers and more get their own icon,
   worked out at home from their name, maker and DHCP request. You can change it.
+- **Device names**: TVs, printers and speakers without a name are asked for the one
+  they show on your network (mDNS and SSDP), so there are fewer unnamed devices.
 - **Network map** with live traffic, mesh routers, **access points** on a cable and
   switches, each with its port and link speed.
 - **Wake-on-LAN** for PCs, **fixed addresses**, the **device maker**
@@ -83,6 +87,11 @@ The devices and numbers shown are examples.
   **share with a QR code**.
 - **Guest WiFi** in one tap: its own network with internet only, no access to
   your devices, optional auto-off timer, QR to share.
+- **Guest passes**: a QR code that stops working after some hours or days.
+- **A password per person** on your own WiFi: take one away, and nobody else needs a
+  new one. Uses WPA2, because WPA3 allows only one password.
+- **Copy WiFi to access points**: change the name or password once, and the other
+  routers in the app follow. A router whose WiFi doesn't come back undoes it.
 - **Login page for guests**: your text and a Connect button, with an optional code.
 - **New guest password** every week or month, and a scan for the **best channel**.
 - Channel and channel width per radio, restart WiFi.
@@ -135,7 +144,8 @@ The devices and numbers shown are examples.
 - Full **LuCI** inside the app, **already logged in** (no password stored on
   the phone).
 - **Terminal** inside the app, at the top of Home, with the keys a phone
-  keyboard lacks (ESC, TAB, CTRL, ALT, arrows), copy and paste.
+  keyboard lacks (ESC, TAB, CTRL, ALT, arrows), copy and paste. On OpenWrt 25.12 it
+  uses the router's own SSH server, with a key made for that one session.
 - **Doorman in the browser** (`http://doorman.lan`): one button in App settings
   installs the web app on the router.
 
@@ -246,9 +256,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.7.1-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.7.1-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.7.1-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.8.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.8.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.8.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -355,14 +365,14 @@ or the router undoes them.
 |---|---|
 | Status / events | `info`, `router_status` (`full=1` adds the busiest programs), `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
 | Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`, `kind`), `offload_off`, `enforce`, `wake` |
-| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable` |
+| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable`, `wifikeys` (`reveal=1`), `wifikeys_set` (`net`, `on`), `wifikey_add` (`net`, `name`, `hours`, `key`), `wifikey_del` (`id`), `wifi_profile`, `wifi_adopt` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `weekly`, `ports`, `ports_scan` |
 | Ports | `jacks` (`fast=1` skips the search for the port to the main router), `jack_set` (`name`, `on`, `job`, `vlan`, `limit`), `jack_restart`, `jack_blink`, `switch_set` (`loop`, `igmp`, `mirror`, `trunks`, `uplink`) |
 | DNS | `dns`, `dns_set` (`provider`, `encrypted`) |
 | Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
-| Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
+| Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `terminal` (`key`: a public SSH key for one session), `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
 | People / log | `whoami`, `users`, `user_add` (owner), `user_set` (owner), `user_del` (owner), `log`, `undo` |
 | Diagnostics | `syslog&n=500`, `ping`, `traceroute`, `speedtest`, `speeds`, `speeds_set` (`on`, `time`, `clear`), `doctor`, `bloat` (last result), `bloat_test`, `sqm`, `sqm_set` (`enabled`, `download`, `upload` in kbit/s) |
 

@@ -30,7 +30,7 @@ const SLOW_BYTES = 20000000;                 // a sleeping device links slowly t
 
 function num(path) { return +(trim(fs.readfile(path) ?? '') || 0); }
 function as_list(v) { return v == null ? [] : type(v) == 'array' ? v : filter(split('' + v, /[ ,]+/), (x) => length(x)); }
-function is_id(x) { return !!match('' + (x ?? ''), /^[a-z][a-z0-9_-]{0,14}$/); }
+function is_id(x) { return !!match('' + (x ?? ''), /^[a-z][a-z0-9_-]{0,14}$/s); }
 function sec(id) { return 'jack_' + replace(id, /-/g, '_'); }
 
 // --- Old switches (swconfig) ---
@@ -56,7 +56,7 @@ function parse_help(txt) {
 function parse_port(txt) {
 	let r = { up: false, speed: null, full: true, rx: 0, tx: 0, errors: 0, set: {} };
 	for (let line in split(txt ?? '', '\n')) {
-		let m = match(line, /^\s*link: .*link:(up|down)(.*)$/);
+		let m = match(line, /^\s*link: .*link:(up|down)(.*)$/s);
 		if (m) {
 			r.up = m[1] == 'up';
 			let s = match(m[2], /speed:([0-9]+)/);
@@ -64,7 +64,7 @@ function parse_port(txt) {
 			r.full = !match(m[2], /half-duplex/);
 			continue;
 		}
-		if ((m = match(line, /^\t([a-z_]+): ([0-9]+)$/))) { r.set[m[1]] = +m[2]; continue; }
+		if ((m = match(line, /^\t([a-z_]+): ([0-9]+)$/s))) { r.set[m[1]] = +m[2]; continue; }
 		// Every driver has its own names for the counters.
 		if (!(m = match(line, /^\s*([A-Za-z0-9_]+)\s*:\s*([0-9]+)/))) continue;
 		let k = lc(m[1]), v = +m[2];
@@ -166,7 +166,7 @@ function read(c, quick) {
 function title(p, name) {
 	if (length(name ?? '')) return name;
 	if (p.wan) return 'Internet';
-	let m = match(p.id, /^(lan|port|eth|sfp)-?([0-9]*)$/);
+	let m = match(p.id, /^(lan|port|eth|sfp)-?([0-9]*)$/s);
 	return !m ? p.id : m[1] == 'sfp' ? trim('SFP ' + m[2]) : length(m[2]) ? 'Port ' + (m[1] == 'eth' ? +m[2] + 1 : m[2]) : 'Port';
 }
 
@@ -190,7 +190,7 @@ function devices(ports) {
 // On an old switch nothing says which port leads to the main router. So ask it
 // for answers of a rare size, and see where they come in.
 function ping_uplink(s, gateway) {
-	if (!match(gateway ?? '', /^[0-9.]+$/)) return null;
+	if (!match(gateway ?? '', /^[0-9.]+$/s)) return null;
 	const N = 60;
 	let count = () => {
 		let r = {};
@@ -282,7 +282,7 @@ function take_out(c, port) {
 }
 
 function join_network(c, port, net) {
-	let dev = c.get('network', net, 'device') ?? '', m = match(dev, /^(.+)\.([0-9]+)$/);
+	let dev = c.get('network', net, 'device') ?? '', m = match(dev, /^(.+)\.([0-9]+)$/s);
 	let bridge = m ? m[1] : dev, section = null, vlan = null;
 	c.foreach('network', 'device', (s) => { if (s.type == 'bridge' && s.name == bridge) section = s['.name']; });
 	if (!section) return { error: 'this network has no ports of its own' };
@@ -396,7 +396,7 @@ function vlans_of(c, s) {
 	let r = {};
 	c.foreach('network', 'switch_vlan', (v) => {
 		if (v.device != s.name) return;
-		for (let x in as_list(v.ports)) { let m = match(x, /^([0-9]+)(t?)$/); if (m && !length(m[2])) r[m[1]] = +(v.vid ?? v.vlan); }
+		for (let x in as_list(v.ports)) { let m = match(x, /^([0-9]+)(t?)$/s); if (m && !length(m[2])) r[m[1]] = +(v.vid ?? v.vlan); }
 	});
 	return r;
 }
@@ -604,7 +604,7 @@ function set_switch(f) {
 		if (b.id == up) return { error: 'the copy can\'t go to the port that leads to the main router' };
 	}
 	for (let t, ids in f.trunks ?? {}) {
-		if (!match(t, /^trunk[01]$/) || !s.global[t]) return { error: 'this switch can\'t join ports' };
+		if (!match(t, /^trunk[01]$/s) || !s.global[t]) return { error: 'this switch can\'t join ports' };
 		if (type(ids) != 'array' || length(ids) == 1) return { error: 'joining needs at least two ports' };
 		for (let id in ids) {
 			let p = by[id];

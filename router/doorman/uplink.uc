@@ -134,7 +134,7 @@ function connect(f) {
 		c.set('wireless', STA, 'ssid', ssid);
 		c.set('wireless', STA, 'encryption', enc);
 		if (enc != 'none') c.set('wireless', STA, 'key', '' + f.key); else c.delete('wireless', STA, 'key');
-		if (match('' + (f.bssid ?? ''), /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/) && f.lock) c.set('wireless', STA, 'bssid', f.bssid);
+		if (match('' + (f.bssid ?? ''), /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/s) && f.lock) c.set('wireless', STA, 'bssid', f.bssid);
 		else c.delete('wireless', STA, 'bssid');
 		c.delete('wireless', STA, 'disabled');
 		c.delete('wireless', STA, 'dm_parked');

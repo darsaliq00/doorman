@@ -152,7 +152,7 @@ function selfcheck(fix) {
 	let dead = [], cur = core.cursor();
 	cur.foreach('dhcp', 'dnsmasq', (s) => {
 		for (let srv in (type(s.server) == 'array' ? s.server : (s.server ? [s.server] : []))) {
-			let m = match(srv, /^(127\.0\.0\.1|::1)#([0-9]+)$/);
+			let m = match(srv, /^(127\.0\.0\.1|::1)#([0-9]+)$/s);
 			if (m && system(sprintf("netstat -lnu 2>/dev/null | grep -q ':%s '", m[2])) != 0) push(dead, srv);
 		}
 	});

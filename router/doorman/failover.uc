@@ -24,8 +24,8 @@ const STATE = core.RUN + '/failover.json';
 const TARGETS = ['1.1.1.1', '8.8.8.8'];
 
 function as_list(v) { return v == null ? [] : type(v) == 'array' ? v : split('' + v, /[ ,]+/); }
-function is_ip(x) { return !!match('' + (x ?? ''), /^([0-9]{1,3}\.){3}[0-9]{1,3}$/); }
-function is_dev(x) { return !!match('' + (x ?? ''), /^[A-Za-z0-9_.-]{1,15}$/); }
+function is_ip(x) { return !!match('' + (x ?? ''), /^([0-9]{1,3}\.){3}[0-9]{1,3}$/s); }
+function is_dev(x) { return !!match('' + (x ?? ''), /^[A-Za-z0-9_.-]{1,15}$/s); }
 
 function live(name) {
 	let out = trim(core.sh('ubus call network.interface.' + name + ' status 2>/dev/null'));
@@ -64,7 +64,7 @@ function candidates(c) {
 	let ports = as_list(br?.ports);
 	if (!vlan && length(ports) > 1) for (let p in ports) if (is_dev(p)) push(out, { device: p, kind: 'port', link: link(p) });
 	for (let d in fs.lsdir('/sys/class/net') ?? []) {
-		if (used[d] || !is_dev(d) || !match(d, /^(usb|eth|wwan|enx|lan|wan)[0-9a-f]*$/)) continue;
+		if (used[d] || !is_dev(d) || !match(d, /^(usb|eth|wwan|enx|lan|wan)[0-9a-f]*$/s)) continue;
 		// Skip the switch's own link to the CPU, and ports that belong to something.
 		if (fs.stat('/sys/class/net/' + d + '/dsa') || fs.stat('/sys/class/net/' + d + '/master')) continue;
 		push(out, { device: d, kind: match(d, /^(usb|wwan|enx)/) || match(fs.readlink('/sys/class/net/' + d + '/device') ?? '', /[0-9]-[0-9.]+:/) ? 'usb' : 'port', link: link(d) });

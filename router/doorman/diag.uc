@@ -8,7 +8,7 @@ let core = require('doorman.core');
 const SPEEDS = '/etc/doorman/speeds.json', KEEP = 200;
 const DOWN_BYTES = 25000000, UP_BYTES = 8000000;      // what one test uses
 
-function host_ok(h) { return match('' + h, /^[A-Za-z0-9.:-]{1,253}$/); }
+function host_ok(h) { return match('' + h, /^[A-Za-z0-9.:-]{1,253}$/s); }
 
 function ping(host, count) {
 	if (!host_ok(host)) return { error: 'bad host' };
@@ -28,7 +28,7 @@ function traceroute(host) {
 	let out = core.sh(sprintf('traceroute -n -w 2 -q 2 -m 20 %s', core.shq(host)));
 	let hops = [];
 	for (let line in split(out, '\n')) {
-		let m = match(line, /^\s*([0-9]+)\s+(.*)$/);
+		let m = match(line, /^\s*([0-9]+)\s+(.*)$/s);
 		if (!m) continue;
 		let ip = match(m[2], /([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/);
 		let times = map(match(m[2], /([0-9.]+) ms/g) ?? [], (x) => +x[1]);
@@ -102,7 +102,7 @@ function speeds_set(f) {
 	if (f.on && core.small()) return { error: 'speed test is off in small-router mode (the router\'s CPU would limit the result)' };
 	if (f.on && require('doorman.mode').behind()) return { error: 'the main router has the internet connection: test it there' };
 	let time_ = f.time ?? s?.time ?? '04:10';
-	if (!match('' + time_, /^([01][0-9]|2[0-3]):[0-5][0-9]$/)) return { error: 'time must be HH:MM' };
+	if (!match('' + time_, /^([01][0-9]|2[0-3]):[0-5][0-9]$/s)) return { error: 'time must be HH:MM' };
 	if (s && f.on && s.time == time_) return sched.set_enabled(s['.name'], true);
 	if (s) sched.del(s['.name']);
 	return f.on ? sched.add('speed_test', time_, '1234567') : { ok: true };
