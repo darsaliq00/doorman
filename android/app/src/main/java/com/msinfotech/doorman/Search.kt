@@ -47,7 +47,7 @@ object Search {
             Item("Reboot", home, "restart router", "restart") { it.reboot() },
 
             Item("Protect network", devices, "approve new devices unknown security enforce block"),
-            Item("Family", devices, "child kids profile parental control pause bedtime schedule block youtube tiktok games sites extra bonus more time screen time limit safe search adult timeline history alerts", popular = true) { it.openSub(FamilyPage(it)) },
+            Item("Family", devices, "homework school child kids profile parental control pause bedtime schedule block youtube tiktok games sites extra bonus more time screen time limit safe search adult timeline history alerts", popular = true) { it.openSub(FamilyPage(it)) },
             Item("MAC filter", devices, "allow block list address whitelist blacklist") { MacFilter.open(it) },
             Item("Data use", devices, "graph history usage traffic download upload top sites apps websites month day", popular = true) { a ->
                 a.devicesPage?.let { a.openSub(DataPage(a, null, it)) }
@@ -63,6 +63,9 @@ object Search {
             Item("Hidden WiFi", wifi, "hide ssid invisible", "wifi") { it.wifiPage?.find("Hidden") },
             Item("Guest WiFi", wifi, "visitors friends timer isolate", popular = true) { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "") } },
             Item("Login page for guests", wifi, "captive portal hotspot code welcome voucher") { Portal.open(it) },
+            Item("Guest passes", wifi, "voucher temporary password hours qr code expire visitors", "guest") { it.openSub(WifiKeysPage(it, true)) },
+            Item("Passwords per person", wifi, "own wifi password each user remove one psk", "wifi") { it.openSub(WifiKeysPage(it, false)) },
+            Item("Copy WiFi to access points", wifi, "same name password all routers sync ap roaming", "wifi") { it.openSub(WifiCopyPage(it)) },
             Item("Best channel", wifi, "scan quiet interference neighbours slow", "wifi") { WifiDoctor.scan(it) },
             Item("New guest password", wifi, "automatic change rotate weekly monthly", "guest") { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "New guest password") } },
             Item("WiFi channel", wifi, "width mhz interference radio 2.4 5 ghz", "wifi") { it.wifiPage?.find("Channel", ofRadio = true) },

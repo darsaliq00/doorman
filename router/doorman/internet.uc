@@ -11,7 +11,7 @@ import * as fs from 'fs';
 let core = require('doorman.core');
 
 function is_ip(x) {
-	let m = match('' + x, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
+	let m = match('' + x, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/s);
 	return m && +m[1] < 256 && +m[2] < 256 && +m[3] < 256 && +m[4] < 256;
 }
 
@@ -53,8 +53,9 @@ function status() {
 //      netmask, gateway, dns }
 function wan_set(f) {
 	f ??= {};
-	if (require('doorman.mode').behind())
-		return { error: 'this router is an access point now; switch back to router mode first' };
+	let mode = require('doorman.mode').status();
+	if (mode.by_hand) return { error: 'this router was made an access point without Doorman: change that in LuCI first' };
+	if (mode.mode != 'router') return { error: 'this router is an access point now; switch back to router mode first' };
 	let proto = f.proto;
 	if (!(proto in ['dhcp', 'pppoe', 'static'])) return { error: 'pick automatic, PPPoE or fixed address' };
 	if (proto == 'pppoe' && !fs.stat('/lib/netifd/proto/ppp.sh'))
@@ -62,7 +63,7 @@ function wan_set(f) {
 	if (proto == 'static' && (!is_ip(f.ipaddr) || !is_ip(f.gateway) || (f.netmask && !is_ip(f.netmask))))
 		return { error: 'a fixed address needs the address, netmask and gateway from your ISP' };
 	let dns = filter(split(trim('' + (f.dns ?? '')), /[ ,]+/), (x) => length(x));
-	for (let x in dns) if (!is_ip(x) && !match(x, /^[0-9a-fA-F:]+$/)) return { error: 'bad DNS server ' + x };
+	for (let x in dns) if (!is_ip(x) && !match(x, /^[0-9a-fA-F:]+$/s)) return { error: 'bad DNS server ' + x };
 	return core.apply(['network'], ['/etc/init.d/network reload'], (c) => {
 		if (c.get('network', 'wan') != 'interface') return { error: 'this router has no WAN interface' };
 		let old = c.get('network', 'wan', 'proto');

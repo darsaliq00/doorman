@@ -1,11 +1,9 @@
 package com.msinfotech.doorman
 
-import android.graphics.Bitmap
-import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.zxing.BarcodeFormat
-import com.journeyapps.barcodescanner.BarcodeEncoder
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** WiFi networks, radios and guest WiFi, managed in the app instead of LuCI. */
@@ -18,6 +16,32 @@ class WifiPage(a: MainActivity) : Page(a) {
         if (a.isSwitch) return
         data = a.api.get("wifi")
         steer = try { a.api.get("wifi_steer") } catch (e: Exception) { null }   // routers before 2.9.8
+        catchUp()
+    }
+
+    private var caughtUp = false
+
+    /** Once per app start: access points that missed a change because they were off. */
+    private fun catchUp() {
+        val main = Prefs(a).current ?: return
+        val stamp = data?.optString("stamp").orEmpty()
+        if (caughtUp || stamp.isEmpty()) return
+        caughtUp = true
+        a.lifecycleScope.launch {
+            try {
+                val old = WifiCopy.followers(a, main.id).filter { r ->
+                    val w = try { Api(a, r.id).get("wifi") } catch (e: Exception) { null }
+                    val c = w?.optJSONObject("copied")
+                    // Never copied: it was off when it was picked. One that undid its last copy waits for a person.
+                    w?.has("stamp") == true && (c == null || c.optString("stamp") != stamp && c.optString("state") == "ok")
+                }
+                if (old.isEmpty()) return@launch
+                val p = Api(a, main.id).get("wifi_profile")
+                val done = old.map { WifiCopy.copy(a, p, main.name, it, quiet = true) }.filter { it.error == null }
+                if (done.isNotEmpty()) a.toast("The WiFi change is now on " + done.joinToString(", ") { it.router.name } + " too")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { }
+        }
     }
 
     private val radios get() = data?.optJSONArray("radios")?.objects().orEmpty()
@@ -56,6 +80,15 @@ class WifiPage(a: MainActivity) : Page(a) {
             }) { a.openSub(guest()) }
         }
         steer?.let { s -> oneName(root, s) }
+        if (change && d.has("stamp")) root.card {
+            row(WifiKeysPage.PEOPLE, "Take one away without a new password for everyone") { a.openSub(WifiKeysPage(a, false)) }
+            val to = Prefs(a).current?.let { WifiCopy.followers(a, it.id) }.orEmpty()
+            row(WifiCopy.TITLE, if (to.isEmpty()) "Change the name or password once, for all your routers" else "Followed by " + to.joinToString(", ") { it.name }) { a.openSub(WifiCopyPage(a)) }
+        }
+        d.optJSONObject("copied")?.takeIf { it.optLong("at") > 0 && it.optString("from").isNotEmpty() }?.let { c ->
+            root.card { row("This WiFi comes from ${c.optString("from")}", if (c.optBoolean("changed")) "It was changed here since. The next copy from there replaces that."
+                else "Change names and passwords there: the next copy replaces what is changed here.", icon = R.drawable.ic_m_info) }
+        }
 
         root.sectionTitle("Tools")
         root.card {
@@ -92,16 +125,16 @@ class WifiPage(a: MainActivity) : Page(a) {
             }
             row("Change name", n.optString("ssid")) {
                 a.formDialog("WiFi name", listOf(Triple("Name", n.optString("ssid"), TEXT))) { (s) ->
-                    a.act("Name changed") { a.api.change("wifi_set", JSONObject().put("id", id).put("ssid", s)) }
+                    a.act("Name changed") { a.api.change("wifi_set", JSONObject().put("id", id).put("ssid", s)); WifiCopy.after(a) }
                 }
             }
             row("Change password", "Devices must reconnect with the new password") {
                 a.formDialog("New WiFi password", listOf(Triple("Password (8–63 characters)", "", PASSWORD))) { (k) ->
-                    a.act("Password changed") { a.api.change("wifi_set", JSONObject().put("id", id).put("key", k)) }
+                    a.act("Password changed") { a.api.change("wifi_set", JSONObject().put("id", id).put("key", k)); WifiCopy.after(a) }
                 }
             }
             switchRow("Hidden", "Doesn't show up in WiFi lists", n.optBoolean("hidden")) { on ->
-                a.act("Saved") { a.api.change("wifi_set", JSONObject().put("id", id).put("hidden", on)) }
+                a.act("Saved") { a.api.change("wifi_set", JSONObject().put("id", id).put("hidden", on)); WifiCopy.after(a) }
             }
         }
     }
@@ -125,6 +158,7 @@ class WifiPage(a: MainActivity) : Page(a) {
                 if (g.has("rotate") && change) row("New guest password", GuestPassword.text(g)) {
                     GuestPassword.open(a) { gn.firstOrNull()?.optString("id")?.let { shareQr(it) } }
                 }
+                if (data?.has("stamp") == true || change) row(WifiKeysPage.PASSES, "A QR code that stops working after some hours") { a.openSub(WifiKeysPage(a, true)) }
                 row("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { Portal.open(a) }
                 if (change) gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
             }
@@ -174,7 +208,7 @@ class WifiPage(a: MainActivity) : Page(a) {
                 on) { want ->
                 if (want) enableOneName(s, nets) else a.confirm("Separate names again?",
                     "The networks get their old names back. Devices on the 5 GHz network have to join it again.", "Separate") {
-                    a.act("Separate names again") { a.api.change("wifi_steer_set", JSONObject().put("on", false)) }
+                    a.act("Separate names again") { a.api.change("wifi_steer_set", JSONObject().put("on", false)); WifiCopy.after(a) }
                 }
                 // The switch follows the router after it answers.
                 a.redraw()
@@ -226,6 +260,7 @@ class WifiPage(a: MainActivity) : Page(a) {
                     res.has("note") -> a.info("One WiFi name on", res.optString("note"))
                     else -> a.toast("One WiFi name on")
                 }
+                if (res?.optString("state") == "ok") WifiCopy.after(a)
             }
         }
     }
@@ -247,17 +282,8 @@ class WifiPage(a: MainActivity) : Page(a) {
             val full = a.api.get("wifi", "reveal=1")
             val all = full.optJSONArray("networks")?.objects().orEmpty() + full.optJSONObject("guest")?.optJSONArray("networks")?.objects().orEmpty()
             val n = all.firstOrNull { it.optString("id") == id } ?: return@act
-            fun esc(s: String) = s.replace(Regex("([\\\\;,:\"])"), "\\\\$1")
-            val enc = n.optString("encryption")
-            val t = if (enc == "none") "nopass" else if (enc.startsWith("sae") && !enc.contains("mixed")) "SAE" else "WPA"
-            val payload = "WIFI:T:$t;S:${esc(n.optString("ssid"))};P:${esc(n.optString("key"))};H:${n.optBoolean("hidden")};;"
-            val bmp: Bitmap = BarcodeEncoder().encodeBitmap(payload, BarcodeFormat.QR_CODE, 720, 720)
-            MaterialAlertDialogBuilder(a)
-                .setTitle(n.optString("ssid"))
-                .setMessage("Scan with a phone camera to join.\nPassword: ${n.optString("key")}")
-                .setView(ImageView(a).apply { setImageBitmap(bmp); setPadding(a.dp(24), a.dp(8), a.dp(24), 0) })
-                .setPositiveButton("Done", null)
-                .show()
+            WifiQr.show(a, n.optString("ssid"), "Scan with a phone camera to join.\nPassword: ${n.optString("key")}",
+                WifiQr.text(n.optString("ssid"), n.optString("key"), n.optString("encryption"), n.optBoolean("hidden")))
         }
     }
 

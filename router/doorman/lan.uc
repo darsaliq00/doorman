@@ -5,11 +5,11 @@ let fs = require('fs');
 let core = require('doorman.core');
 
 function is_ip(x) {
-	let m = match('' + x, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
+	let m = match('' + x, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/s);
 	return m && +m[1] < 256 && +m[2] < 256 && +m[3] < 256 && +m[4] < 256;
 }
 
-function is_port(x) { return match('' + x, /^[0-9]{1,5}(-[0-9]{1,5})?$/); }
+function is_port(x) { return match('' + x, /^[0-9]{1,5}(-[0-9]{1,5})?$/s); }
 
 function get() {
 	let c = core.cursor();
@@ -30,7 +30,7 @@ function get() {
 	let ip = c.get('network', 'lan', 'ipaddr') ?? '';
 	if (type(ip) == 'array') ip = ip[0] ?? '';
 	let mask = c.get('network', 'lan', 'netmask') ?? '';
-	let cidr = match(ip, /^([0-9.]+)\/([0-9]+)$/);
+	let cidr = match(ip, /^([0-9.]+)\/([0-9]+)$/s);
 	if (cidr) {
 		ip = cidr[1];
 		let bits = +cidr[2], m = [];
@@ -60,7 +60,7 @@ function set(f) {
 		if ('start' in f) c.set('dhcp', 'lan', 'start', '' + int(f.start));
 		if ('limit' in f) c.set('dhcp', 'lan', 'limit', '' + int(f.limit));
 		if ('leasetime' in f) {
-			if (!match('' + f.leasetime, /^[0-9]+[mhd]?$/)) return { error: 'bad lease time' };
+			if (!match('' + f.leasetime, /^[0-9]+[mhd]?$/s)) return { error: 'bad lease time' };
 			c.set('dhcp', 'lan', 'leasetime', f.leasetime);
 		}
 	});
@@ -103,7 +103,7 @@ function commit_dhcp(c) {
 
 function fixed_add(f) {
 	let mac = lc(trim('' + (f.mac ?? '')));
-	if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) || !is_ip(f.ip)) return { error: 'bad mac or address' };
+	if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/s) || !is_ip(f.ip)) return { error: 'bad mac or address' };
 	let c = core.cursor();
 	let own = [], taken = null;
 	c.foreach('dhcp', 'host', (s) => {
@@ -132,7 +132,7 @@ function fixed_repair() {
 	c.foreach('dhcp', 'host', (s) => { if (is_ip(s.ip ?? '')) push(by_ip[s.ip] ??= [], s['.name']); });
 	for (let ip, ids in by_ip) {
 		if (length(ids) < 2) continue;
-		let ours = filter(ids, (x) => match(x, /^fix_[0-9a-f]{12}$/));
+		let ours = filter(ids, (x) => match(x, /^fix_[0-9a-f]{12}$/s));
 		push(drop, ...(length(ours) == length(ids) ? slice(ours, 1) : ours));
 	}
 	if (!length(drop)) return 0;

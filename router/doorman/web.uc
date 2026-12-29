@@ -100,7 +100,7 @@ function password_ok(pass) {
 	}
 	let r = core.parse_json(core.sh('ubus call session login ' + core.shq(sprintf('%J', args))), null);
 	let sid = r?.ubus_rpc_session;
-	if (sid && match(sid, /^[0-9a-f]+$/))
+	if (sid && match(sid, /^[0-9a-f]+$/s))
 		core.sh('ubus call session destroy ' + core.shq(sprintf('%J', { ubus_rpc_session: sid })));
 	return !!sid;
 }

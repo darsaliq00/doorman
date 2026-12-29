@@ -102,7 +102,7 @@ function from_token(token) {
 function by_id(id) {
 	if (id == 'owner') return OWNER;
 	let c = core.cursor();
-	if (!match('' + id, /^u_[0-9a-f]+$/) || c.get('doorman', id) != 'user') return null;
+	if (!match('' + id, /^u_[0-9a-f]+$/s) || c.get('doorman', id) != 'user') return null;
 	return person(id, c.get_all('doorman', id));
 }
 
@@ -139,7 +139,7 @@ function add(name, role, perms) {
 // their app stays connected.
 function set(id, f) {
 	let c = core.cursor();
-	if (!match('' + id, /^u_[0-9a-f]+$/) || c.get('doorman', id) != 'user') return { error: 'no such person' };
+	if (!match('' + id, /^u_[0-9a-f]+$/s) || c.get('doorman', id) != 'user') return { error: 'no such person' };
 	if ('name' in f) {
 		let name = trim('' + (f.name ?? ''));
 		if (!length(name) || length(name) > 40) return { error: 'give a name (up to 40 characters)' };
@@ -170,7 +170,7 @@ need('devices', 'approve block forget rename device_move mac_add mac_bulk wifi_b
 need('limits', 'family_add family_set family_del bonus ask_set ask_answer offload_off');
 need('guest', 'guest_setup guest_enable guest_rotate portal_set portal_kick');
 need('tests', 'speeds_set ping traceroute speedtest bloat_test ports_scan');
-need('wifi', 'wifi_set radio_set wifi_scan wifi_steer_set mesh_setup mesh_remove mesh_link mesh_link_close mesh_profile mesh_node_add mesh_node_del');
+need('wifi', 'wifi_set wifi_adopt wifikeys_set wifikey_add wifikey_del radio_set wifi_scan wifi_steer_set mesh_setup mesh_remove mesh_link mesh_link_close mesh_profile mesh_node_add mesh_node_del');
 need(['restart', 'wifi'], 'wifi_restart');
 need(['restart', 'internet'], 'wan_reconnect');
 need('restart', 'reboot led_set lights port_lights rgb_set');
@@ -189,7 +189,7 @@ need('doorman', 'pkg_upload pkg_updates_set remote_set');
 need(ALL, 'confirm undo');
 
 // Looking is open to everyone, except this.
-const READS = { users: 'owner', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
+const READS = { users: 'owner', wifi_profile: 'wifi', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
 
 function has(who, p) {
 	if (who.role == 'owner') return true;
@@ -199,6 +199,8 @@ function has(who, p) {
 // Everything an action needs, as a list. Settings of a device are split up;
 // without a body (null) it's what any of them could need.
 function needs(action, b) {
+	// Guest passes are for whoever looks after the guest WiFi.
+	if (b && ((action in ['wifikeys_set', 'wifikey_add'] && b.net == 'guest') || (action == 'wifikey_del' && require('doorman.wifikeys').net_of(b.id) == 'guest'))) return ['guest'];
 	if (action != 'device_set') return [NEEDS[action] ?? 'owner'];
 	let out = {};
 	for (let f in (b ? keys(b) : ['name', 'paused', 'vpn']))
@@ -227,7 +229,7 @@ function family(who, r) {
 function refusal(who, action, method, q, b) {
 	let list;
 	if (method != 'GET') list = needs(action, b);
-	else if (action == 'wifi' && q.reveal == '1') list = [['wifi', 'guest']];
+	else if (action in ['wifi', 'wifikeys'] && q.reveal == '1') list = [['wifi', 'guest']];
 	else list = READS[action] ? [READS[action]] : [];
 	for (let p in list) {
 		if (has(who, p)) continue;

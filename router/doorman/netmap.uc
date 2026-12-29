@@ -17,7 +17,7 @@ function parse_iw(txt) {
 		let m = match(line, /^\s*Interface (\S+)/);
 		if (m) { cur = out[m[1]] = { type: '', mhz: 0 }; continue; }
 		if (!cur) continue;
-		if ((m = match(line, /^\s*type (.+)$/))) cur.type = trim(m[1]);
+		if ((m = match(line, /^\s*type (.+)$/s))) cur.type = trim(m[1]);
 		else if ((m = match(line, /^\s*channel [0-9]+ \(([0-9]+) MHz\)/))) cur.mhz = +m[1];
 	}
 	return out;
@@ -78,7 +78,7 @@ function parse_arp(txt) {
 // The port a cable is in: "lan1" for "lan1.10" (a VLAN on it), or null for
 // something that isn't a port.
 function port_name(dev) {
-	return match(dev, /^((lan|wan|eth|sfp|port|swp|en)[a-z0-9-]*)(\.[0-9]+)?$/)?.[1] ?? null;
+	return match(dev, /^((lan|wan|eth|sfp|port|swp|en)[a-z0-9-]*)(\.[0-9]+)?$/s)?.[1] ?? null;
 }
 
 // One port: wired, the router's WiFi, or the mesh.
@@ -128,7 +128,7 @@ function hardware(links) {
 	let net = '/sys/class/net/', self = {}, ports = {};
 	for (let n in fs.lsdir(net) ?? []) {
 		let mac = lc(trim(fs.readfile(net + n + '/address') ?? ''));
-		if (match(mac, /^[0-9a-f:]{17}$/) && mac != '00:00:00:00:00:00') self[mac] = true;
+		if (match(mac, /^[0-9a-f:]{17}$/s) && mac != '00:00:00:00:00:00') self[mac] = true;
 	}
 	for (let mac, l in links) {
 		if (l.via != 'wired' || !l.port || ports[l.port]) continue;
@@ -136,6 +136,14 @@ function hardware(links) {
 		ports[l.port] = { speed: speed > 0 ? speed : null };
 	}
 	return { self: keys(self), ports };
+}
+
+// The main router in front of an access point or switch: the way out, not one
+// more device on it.
+function main_router() {
+	let ip = require('doorman.system').wan_status().gateway ?? '';
+	if (!length(ip)) ip = require('doorman.mode').status().lan.gateway;
+	return length(ip) ? { ip, mac: parse_arp(fs.readfile('/proc/net/arp'))[ip] ?? null } : null;
 }
 
 function snapshot() {
@@ -153,7 +161,7 @@ function snapshot() {
 		hw.ports = {};
 		for (let p in require('doorman.jacks').status(true).ports) if (p.up) hw.ports[p.id] = { speed: p.speed };
 	}
-	return { ...map_, ...hw, mode };
+	return { ...map_, ...hw, mode, main: mode == 'router' ? null : main_router() };
 }
 
 return { snapshot, build, fdb_entries, port_name, parse_iw, parse_showmacs, parse_fdb, parse_mpp, parse_signals, parse_arp, band };

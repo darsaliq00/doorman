@@ -112,7 +112,7 @@ function their_channel(c, radio, channel) {
 function connect(f) {
 	f ??= {};
 	let c0 = core.cursor();
-	if (c0.get('doorman', 'main', 'mode') == 'ap' && c0.get('network', 'wan', 'disabled') == '1')
+	if (require('doorman.mode').status().mode == 'ap')
 		return { error: 'This router is in access point mode. Internet over WiFi works only in router mode: switch back to router mode first.' };
 	let ssid = '' + (f.ssid ?? '');
 	if (!length(ssid) || length(ssid) > 32) return { error: 'pick a network' };
@@ -134,7 +134,7 @@ function connect(f) {
 		c.set('wireless', STA, 'ssid', ssid);
 		c.set('wireless', STA, 'encryption', enc);
 		if (enc != 'none') c.set('wireless', STA, 'key', '' + f.key); else c.delete('wireless', STA, 'key');
-		if (match('' + (f.bssid ?? ''), /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/) && f.lock) c.set('wireless', STA, 'bssid', f.bssid);
+		if (match('' + (f.bssid ?? ''), /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/s) && f.lock) c.set('wireless', STA, 'bssid', f.bssid);
 		else c.delete('wireless', STA, 'bssid');
 		c.delete('wireless', STA, 'disabled');
 		c.delete('wireless', STA, 'dm_parked');

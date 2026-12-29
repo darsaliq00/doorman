@@ -20,7 +20,7 @@ const SERVICES = ['/etc/init.d/network reload', '/etc/init.d/odhcpd reload', '/e
 	'/etc/init.d/firewall reload'];
 
 function is_ip(x) {
-	let m = match('' + (x ?? ''), /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
+	let m = match('' + (x ?? ''), /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/s);
 	return m && +m[1] < 256 && +m[2] < 256 && +m[3] < 256 && +m[4] < 256;
 }
 
@@ -39,14 +39,48 @@ function is_switch(c) {
 	return !wan && !radio && (length(c.get('network', 'lan', 'gateway') ?? '') > 0 || c.get('network', 'lan', 'proto') == 'dhcp');
 }
 
+// Does this router give the home network its addresses?
+function hands_out(c) {
+	let dhcpd = c.get('dhcp', 'odhcpd', 'maindhcp') == '1';
+	if (!dhcpd && !length(fs.glob('/etc/rc.d/S*dnsmasq'))) return false;
+	let on = false;
+	c.foreach('dhcp', 'dhcp', (s) => {
+		if ((s.interface ?? s['.name']) == 'lan' && s.ignore != '1' && s.dhcpv4 != 'disabled') on = true;
+	});
+	return on;
+}
+
+// Is any interface set up to bring the internet in, whatever its name?
+const DIALS = ['dhcp', 'pppoe', 'pppoa', 'ppp', 'pptp', 'l2tp', '3g', 'qmi', 'mbim', 'ncm', 'wwan', 'modemmanager'];
+function has_internet_port(c) {
+	let lan = c.get('network', 'lan', 'device') ?? 'br-lan', found = false;
+	c.foreach('network', 'interface', (s) => {
+		let name = s['.name'], proto = s.proto ?? 'none', dev = s.device ?? '';
+		if (name in ['lan', 'loopback'] || s.disabled == '1' || dev == lan || dev == '@lan') return;
+		if (proto in DIALS || (proto == 'static' && (match(name, /^(wan|wwan)/) || length(s.gateway ?? '')))) found = true;
+	});
+	return found;
+}
+
+// An access point someone set up without Doorman (LuCI, or the OpenWrt guide
+// for a "dumb AP"): the way out is another router on the home network, which
+// also hands out the addresses. All three have to fit, so that a main router
+// whose addresses come from another box isn't taken for one.
+function by_hand(c) {
+	return (length(c.get('network', 'lan', 'gateway') ?? '') > 0 || c.get('network', 'lan', 'proto') == 'dhcp') &&
+		!has_internet_port(c) && !hands_out(c);
+}
+
 // Access point mode is on when Doorman turned it on and the WAN is still off
-// (after an automatic undo the WAN is back, so it counts as router mode).
+// (after an automatic undo the WAN is back, so it counts as router mode), or
+// when it was set up by hand.
 //
 // "switch": OpenWrt on a network switch. No internet port and no WiFi of its
 // own, and the way out is another router on the home network.
+function doormans_ap(c) { return c.get('doorman', 'main', 'mode') == 'ap' && c.get('network', 'wan', 'disabled') == '1'; }
 function current_mode(c) {
 	if (is_switch(c)) return 'switch';
-	return c.get('doorman', 'main', 'mode') == 'ap' && c.get('network', 'wan', 'disabled') == '1' ? 'ap' : 'router';
+	return doormans_ap(c) || by_hand(c) ? 'ap' : 'router';
 }
 
 // Is there a main router in front of this device, which does the internet?
@@ -57,9 +91,12 @@ function status() {
 	let mode = current_mode(c);
 	let ip = c.get('network', 'lan', 'ipaddr') ?? '';
 	if (type(ip) == 'array') ip = ip[0] ?? '';
+	let hand = mode == 'ap' && !doormans_ap(c);
 	return {
 		mode,
-		can_restore: !!fs.stat(BACKUP + '/network'),
+		by_hand: hand,
+		// An old copy says nothing about an access point set up by hand.
+		can_restore: !hand && !!fs.stat(BACKUP + '/network'),
 		lan: { proto: c.get('network', 'lan', 'proto') ?? 'static', ipaddr: replace(ip, /\/.*/, ''),
 			gateway: c.get('network', 'lan', 'gateway') ?? '' },
 		wan_device: c.get('network', 'wan', 'device') ?? '',
@@ -131,6 +168,7 @@ function to_ap(f) {
 function to_router() {
 	let c0 = core.cursor();
 	if (current_mode(c0) != 'ap') return { error: 'already in router mode' };
+	if (!doormans_ap(c0)) return { error: 'this access point was set up without Doorman, so there are no router settings to put back: change it in LuCI' };
 	if (!fs.stat(BACKUP + '/network')) return { error: 'the router-mode settings are missing; set it up again in LuCI' };
 	let files = {};
 	for (let x in CONFIGS) files[x] = fs.readfile(BACKUP + '/' + x) ?? '';

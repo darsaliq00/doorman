@@ -3,7 +3,25 @@
 # Run by install.sh (manual install) and by the package's postinst.
 #   sh setup.sh            manual install (also keeps files across sysupgrade)
 #   sh setup.sh --package  installed as an apk/opkg package
+#   sh setup.sh --boot     from /etc/rc.local where the system runs from RAM
 # Safe to run again: keeps the device list and the API token.
+
+# Some firmware runs from RAM (an initramfs) and keeps only /etc, /usr and a few
+# other folders: some switches do. The web folders are gone there after a
+# restart, and the boot list was read before /etc held Doorman's service. So a
+# copy waits in /usr, and rc.local puts it back and starts what is missing.
+KEEP=/usr/share/doorman/www
+BOOT='[ -f /usr/share/doorman/setup.sh ] && sh /usr/share/doorman/setup.sh --boot'
+if [ "$1" = "--boot" ]; then
+	[ -d $KEEP ] || exit 0
+	new=0
+	for d in www-doorman www-doorman-portal www-doorman-ask; do
+		[ -d $KEEP/$d ] && [ ! -d /$d ] && cp -r $KEEP/$d /$d && new=1
+	done
+	/etc/init.d/doorman running || /etc/init.d/doorman start
+	[ $new = 1 ] && /etc/init.d/uhttpd restart
+	exit 0
+fi
 
 PKG=0
 [ "$1" = "--package" ] && PKG=1
@@ -44,6 +62,19 @@ fi
 uci set uhttpd.doorman.max_requests="$([ $small = 1 ] && echo 4 || echo 12)"
 uci -q delete uhttpd.devguard
 uci commit uhttpd
+
+# --- Firmware that runs from RAM (see the top) -----------------------------
+if [ "$(awk '$2 == "/" { t = $3 } END { print t }' /proc/mounts)" = tmpfs ]; then
+	rm -rf $KEEP
+	mkdir -p $KEEP
+	for d in www-doorman www-doorman-portal www-doorman-ask; do [ -d /$d ] && cp -r /$d $KEEP/; done
+	[ -f /etc/rc.local ] || printf 'exit 0\n' > /etc/rc.local
+	if ! grep -qF "$BOOT" /etc/rc.local; then
+		{ printf '%s\n' "$BOOT"; cat /etc/rc.local; } > /etc/rc.local.new
+		cat /etc/rc.local.new > /etc/rc.local
+		rm -f /etc/rc.local.new
+	fi
+fi
 
 # --- Web app at http://doorman.lan (when its files are installed) -----------
 [ -d /www/doorman ] && sh /usr/share/doorman/web.sh on

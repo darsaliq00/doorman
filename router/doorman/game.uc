@@ -210,7 +210,7 @@ function set_gamers(macs) {
 	c.set('doorman', 'game', 'game');
 	c.set('doorman', 'game', 'migrated', '1');
 	c.delete('doorman', 'game', 'mac');
-	let ok = filter(map(macs ?? [], (m) => lc('' + m)), (m) => match(m, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/));
+	let ok = filter(map(macs ?? [], (m) => lc('' + m)), (m) => match(m, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/s));
 	if (length(ok)) c.set('doorman', 'game', 'mac', ok);
 	c.commit('doorman');
 	if (is_on()) load_rules(true);

@@ -48,7 +48,7 @@ function as_list(v) { return type(v) == 'array' ? v : length(v ?? '') ? split(v,
 function read(s) {
 	let apps = [];
 	for (let x in as_list(s.app_limit)) {
-		let m = match(x, /^(.+)=([0-9]+)$/);
+		let m = match(x, /^(.+)=([0-9]+)$/s);
 		if (m) push(apps, { what: m[1], minutes: +m[2] });
 	}
 	return {
@@ -85,7 +85,7 @@ function save(c, sec, t) {
 }
 
 function save_watch(c, sec, w) {
-	let ok = (x) => match('' + x, /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+	let ok = (x) => match('' + x, /^([01][0-9]|2[0-3]):[0-5][0-9]$/s);
 	if (!w?.on) { c.delete('doorman', sec, 'watch'); return null; }
 	if (core.small()) return 'this router has too little memory for this (small-router mode is on)';
 	if (!ok(w.from ?? '22:00') || !ok(w.to ?? '06:00')) return 'times must be HH:MM';
@@ -174,7 +174,7 @@ function get(macs, day) {
 	for (let m in macs) want[m] = true;
 	for (let f in fs.glob(LINES + '*.json')) { let m = match(f, /timeline-([0-9-]+)\.json$/); if (m) push(days, m[1]); }
 	days = reverse(sort(days));
-	if (!match('' + (day ?? ''), /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)) day = day_key(core.now());
+	if (!match('' + (day ?? ''), /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/s)) day = day_key(core.now());
 	for (let m, list in core.read_json(LINES + day + '.json', {})) {
 		m = moved[m] ?? m;
 		if (want[m]) for (let l in list) push(items, { mac: m, site: l[0], start: l[1], end: l[2], down: l[3], up: l[4] });

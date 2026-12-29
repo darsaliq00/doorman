@@ -26,7 +26,7 @@ const RISKY = {
 const MAX_DEVICES = 60;
 const LAST = core.RUN + '/ports.json';
 
-function private_ip(ip) { return !!match(ip ?? '', /^(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9.]+$/); }
+function private_ip(ip) { return !!match(ip ?? '', /^(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9.]+$/s); }
 
 // Connect to every port of every address, some devices at a time, and see
 // which connections come up. ip -> [ports].
@@ -45,7 +45,7 @@ netstat -tn 2>/dev/null | awk '$6 == "ESTABLISHED" || $6 == "CLOSE_WAIT" { print
 kill $pids 2>/dev/null
 wait 2>/dev/null`);
 		for (let line in split(txt, '\n')) {
-			let m = match(line, /^open (::ffff:)?([0-9.]+):([0-9]+)$/);
+			let m = match(line, /^open (::ffff:)?([0-9.]+):([0-9]+)$/s);
 			if (!m || !(m[2] in some) || !RISKY[m[3]]) continue;
 			out[m[2]] ??= {};
 			out[m[2]][m[3]] = true;

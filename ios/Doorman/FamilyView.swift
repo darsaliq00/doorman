@@ -105,6 +105,7 @@ struct ProfileView: View {
     enum Edit: String, Identifiable { case schedule, speed, blocks, members; var id: String { rawValue } }
     @State private var edit: Edit?
     @State private var remove = false
+    @State private var homework = false
     @State private var offload = false
 
     var body: some View {
@@ -122,6 +123,21 @@ struct ProfileView: View {
                 Text(p.stateText).font(.headline).foregroundStyle(p.pausedNow ? Color.orange : Color.green)
                     .subtitle(p.macs.isEmpty ? "No devices yet" : p.macs.map(s.name).joined(separator: ", "))
                 if app.can("limits") { buttons(p) }
+            }
+            if p.canHomework {
+                Section(footer: Text("Blocks games, videos and social media for a while. School sites stay on.")) {
+                    Button { homework = true } label: {
+                        HStack {
+                            Text("Homework mode").foregroundStyle(Color.primary)
+                            Spacer()
+                            Text(p.homeworkUntil > 0 ? "Until " + Clock.time(p.homeworkUntil) : "Off").foregroundStyle(Color.secondary)
+                        }
+                    }
+                    if p.homeworkUntil > 0 { Button("End homework mode") { set("Homework mode has ended", ["homework": ["minutes": 0]]) } }
+                    SwitchRow("Allow YouTube during homework", "For lessons on YouTube", on: p.homeworkYoutube) { on in
+                        set("Saved", ["homework": ["youtube": on]])
+                    }
+                }.disabled(!app.can("limits"))
             }
             Section("Together") {
                 row("Bedtime", p.schedule.map { "Off " + $0.text } ?? "None", .schedule)
@@ -141,6 +157,15 @@ struct ProfileView: View {
         }
         .navigationTitle(p.name)
         .sheet(item: $edit) { e in NavigationStack { form(e, p, s) } }
+        .confirmationDialog("Homework for \(p.name)", isPresented: $homework, titleVisibility: .visible) {
+            Button("1 hour") { study(60) }
+            Button("2 hours") { study(120) }
+            Button("3 hours") { study(180) }
+            Button("Until midnight") {
+                let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
+                study(24 * 60 - (now.hour ?? 0) * 60 - (now.minute ?? 0))
+            }
+        }
         .confirmationDialog("Remove \(p.name)?", isPresented: $remove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 app.act("Removed") { try await app.api.post("family_del", ["id": id]) }
@@ -208,6 +233,7 @@ struct ProfileView: View {
     private func set(_ done: String, _ what: [String: Any]) {
         app.act(done) { try await app.api.post("family_set", ["id": id, "set": what]) }
     }
+    private func study(_ minutes: Int) { set("Homework mode is on", ["homework": ["minutes": minutes]]) }
     private func bonus(_ minutes: Int) {
         app.act(minutes == 0 ? "Extra time ended" : "\(minutes == 60 ? "1 hour" : "\(minutes) minutes") more, then the pause returns") {
             try await app.api.post("bonus", ["id": id, "minutes": minutes])

@@ -17,7 +17,7 @@ const COLORS = {
 function groups() {
 	let by = {};
 	for (let p in fs.glob(L + '*')) {
-		let m = match(fs.basename(p), /^(red|green|blue):(.+)$/);
+		let m = match(fs.basename(p), /^(red|green|blue):(.+)$/s);
 		if (m) { by[m[2]] ??= {}; by[m[2]][m[1]] = fs.basename(p); }
 	}
 	let out = [];

@@ -16,8 +16,8 @@ function ubus_json(path, method, args) {
 	return core.parse_json(core.sh(sprintf('ubus call %s %s %s', path, method, core.shq(sprintf('%J', args ?? {})))), null);
 }
 
-function is_ip(x) { return !!match('' + (x ?? ''), /^([0-9]{1,3}\.){3}[0-9]{1,3}$/); }
-function is_name(x) { return !!match('' + (x ?? ''), /^[A-Za-z0-9_]{1,15}$/); }
+function is_ip(x) { return !!match('' + (x ?? ''), /^([0-9]{1,3}\.){3}[0-9]{1,3}$/s); }
+function is_name(x) { return !!match('' + (x ?? ''), /^[A-Za-z0-9_]{1,15}$/s); }
 function as_list(v) { return v == null ? [] : type(v) == 'array' ? v : split('' + v, /[ ,]+/); }
 
 function stats(dev) {
@@ -68,12 +68,12 @@ function devices(c) {
 	return out;
 }
 
-function is_dev(x) { return !!match('' + (x ?? ''), /^[A-Za-z0-9_.@-]{1,32}$/); }
-function valid_vid(v) { return match('' + v, /^[0-9]{1,4}$/) && +v >= 1 && +v <= 4094; }
+function is_dev(x) { return !!match('' + (x ?? ''), /^[A-Za-z0-9_.@-]{1,32}$/s); }
+function valid_vid(v) { return match('' + v, /^[0-9]{1,4}$/s) && +v >= 1 && +v <= 4094; }
 
 // "lan1:u*" -> { port: lan1, tagged: false }
 function parse_port(p) {
-	let m = match(p, /^([^:*]+)(:([tu]))?(\*)?$/);
+	let m = match(p, /^([^[:cntrl:]:*]+)(:([tu]))?(\*)?$/s);
 	return m ? { port: m[1], tagged: m[3] == 't' } : null;
 }
 
@@ -166,14 +166,14 @@ function set_fields(c, name, f) {
 	if (proto == 'static' && !c.get('network', name, 'netmask')) c.set('network', name, 'netmask', '255.255.255.0');
 	if ('dns' in f) {
 		let d = filter(as_list(f.dns), (x) => length(x));
-		for (let x in d) if (!is_ip(x) && !match(x, /^[0-9a-fA-F:]+$/)) return { error: 'bad DNS server ' + x };
+		for (let x in d) if (!is_ip(x) && !match(x, /^[0-9a-fA-F:]+$/s)) return { error: 'bad DNS server ' + x };
 		if (length(d)) { c.set('network', name, 'dns', d); if (proto != 'static') c.set('network', name, 'peerdns', '0'); }
 		else { c.delete('network', name, 'dns'); c.delete('network', name, 'peerdns'); }
 	}
 	if ('username' in f) c.set('network', name, 'username', '' + f.username);
 	if ('password' in f && length('' + f.password)) c.set('network', name, 'password', '' + f.password);
 	if ('device' in f) {
-		if (!match('' + f.device, /^[A-Za-z0-9_.@-]{0,32}$/)) return { error: 'bad device' };
+		if (!match('' + f.device, /^[A-Za-z0-9_.@-]{0,32}$/s)) return { error: 'bad device' };
 		if (length(f.device)) c.set('network', name, 'device', f.device); else c.delete('network', name, 'device');
 	}
 	if ('auto' in f) c.set('network', name, 'auto', f.auto ? '1' : '0');
@@ -230,7 +230,7 @@ function del(name, addr) {
 // Device settings: MTU, MAC address, bridge ports.
 function device_edit(dev, f) {
 	return core.apply(['network'], ['/etc/init.d/network reload'], (c) => {
-		if (!match('' + (dev ?? ''), /^[A-Za-z0-9_.@-]{1,32}$/)) return { error: 'bad device' };
+		if (!match('' + (dev ?? ''), /^[A-Za-z0-9_.@-]{1,32}$/s)) return { error: 'bad device' };
 		let sec = null;
 		c.foreach('network', 'device', (s) => { if (s.name == dev) sec = s['.name']; });
 		if (!sec) {
@@ -244,7 +244,7 @@ function device_edit(dev, f) {
 		}
 		if ('macaddr' in f) {
 			if (f.macaddr == '' || f.macaddr == null) c.delete('network', sec, 'macaddr');
-			else if (match(f.macaddr, /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/)) c.set('network', sec, 'macaddr', lc(f.macaddr));
+			else if (match(f.macaddr, /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/s)) c.set('network', sec, 'macaddr', lc(f.macaddr));
 			else return { error: 'bad MAC address' };
 		}
 		if ('ports' in f) {

@@ -13,17 +13,20 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section(header: Text("Routers"), footer: Text("Tap one to use it. Swipe left to remove it from this phone.")) {
+            Section(header: Text("Routers"), footer: Text("Tap one to use it. Swipe left to remove it from this phone, swipe right to pause it: a paused router sends no alerts and is only asked for something while you look at it.")) {
                 ForEach(app.routers) { r in
                     HStack {
                         Button { app.pick(r.id) } label: {
                             HStack {
-                                Text(r.name).subtitle(r.url + (r.direct ? " · direct" : " · built-in Tailscale"))
+                                Text(r.name).subtitle(r.url + (r.direct ? " · direct" : " · built-in Tailscale") + (r.isPaused ? " · paused" : ""))
                                 Spacer()
                                 if r.id == app.current?.id { Image(systemName: "checkmark") }
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
                         Button { edited = r } label: { Image(systemName: "pencil") }.buttonStyle(.borderless).accessibilityLabel("Change \(r.name)")
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { pause(r, !r.isPaused) } label: { Label(r.isPaused ? "Resume" : "Pause", systemImage: r.isPaused ? "play.fill" : "pause.fill") }.tint(r.isPaused ? Color.green : Color.orange)
                     }
                 }
                 .onDelete { idx in idx.map { app.routers[$0].id }.forEach(app.remove) }
@@ -49,6 +52,15 @@ struct SettingsView: View {
     }
 }
 
+extension SettingsView {
+    fileprivate func pause(_ r: Router, _ on: Bool) {
+        var x = r
+        x.paused = on
+        app.save(x)
+        app.show(on ? "\(r.name) is paused" : "\(r.name) is watched again")
+    }
+}
+
 /// The name, address and token of a router that's already in the app.
 struct EditRouterView: View {
     @EnvironmentObject var app: AppState
@@ -57,12 +69,14 @@ struct EditRouterView: View {
     @State private var url: String
     @State private var token = ""
     @State private var direct: Bool
+    @State private var paused: Bool
 
     init(router: Router) {
         self.router = router
         _name = State(initialValue: router.name)
         _url = State(initialValue: router.url)
         _direct = State(initialValue: router.direct)
+        _paused = State(initialValue: router.isPaused)
     }
 
     var body: some View {
@@ -74,6 +88,9 @@ struct EditRouterView: View {
             }
             Section(footer: Text("On: over this phone's own network, at home or with your own VPN app. Off: over the Tailscale built into Doorman, from anywhere.")) {
                 Toggle("Direct", isOn: $direct)
+            }
+            Section(footer: Text("For a router you rarely need, or one that is switched off: no alerts, and it's only asked for something while you look at it.")) {
+                Toggle("Paused", isOn: $paused)
             }
             Section(footer: Text("After a reset or new firmware the router has a new SSH key, and Doorman refuses to send it your password. Forget the old key only if that was you.")) {
                 Button("Forget the router's SSH key") {
@@ -88,6 +105,7 @@ struct EditRouterView: View {
             r.url = url.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             if !token.trimmed.isEmpty { r.token = token.trimmed }
             r.direct = direct
+            r.paused = paused
             app.save(r)
             app.reload += 1
             return true

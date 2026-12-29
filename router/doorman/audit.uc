@@ -28,6 +28,7 @@ const UNDOABLE = {
 	device_move: [['doorman', 'dhcp'], ['/usr/bin/doorman apply', '/etc/init.d/dnsmasq reload']],
 	family_add: DOORMAN, family_set: DOORMAN, family_del: DOORMAN, bonus: DOORMAN, ask_answer: DOORMAN,
 	wifi_set: WIFI, radio_set: WIFI,
+	wifi_adopt: [['wireless', 'doorman'], ['wifi reload']],
 	guest_setup: GUEST, guest_enable: GUEST,
 	lan_set: [['network', 'dhcp'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload']],
 	fixed_add: [['dhcp'], ['/etc/init.d/dnsmasq reload']],
@@ -65,7 +66,7 @@ const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 
 	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
 	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
-	'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
+	'wifikeys_set', 'wifikey_add', 'wifikey_del', 'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
 	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
 function keep() { return core.small() ? 100 : 500; }
@@ -132,6 +133,10 @@ function describe(a, b, q, res) {
 	}
 	case 'radio_set':   return 'changed radio ' + (b.id ?? '') + ((b.channel != null) ? ' channel ' + b.channel : '') + (b.htmode ? ' width ' + b.htmode : '');
 	case 'wifi_restart':return 'restarted WiFi';
+	case 'wifi_adopt':  return sprintf('took over the WiFi of %s', length('' + (b.from ?? '')) ? b.from : 'the main router');
+	case 'wifikeys_set': return sprintf('turned %s %s', b.net == 'guest' ? 'guest passes' : 'WiFi passwords per person', on_off(!!b.on));
+	case 'wifikey_add': return b.net == 'guest' ? sprintf('made a guest pass for %d h%s', +(b.hours ?? 0), length(b.name ?? '') ? ' (' + b.name + ')' : '') : sprintf('gave %s their own WiFi password', b.name ?? '');
+	case 'wifikey_del': return res?.net == 'guest' ? 'removed a guest pass' : sprintf('took away the WiFi password of %s', res?.name ?? '');
 	case 'guest_setup': return 'set up guest WiFi';
 	case 'guest_enable':return 'turned guest WiFi ' + on_off(!!b.on);
 	case 'lan_set':     return 'changed home network settings';
@@ -187,6 +192,8 @@ function describe(a, b, q, res) {
 		if ('schedule' in f) return (f.schedule ? 'set a schedule for ' : 'removed the schedule of ') + 'family profile ' + n;
 		if ('blocks' in f) return 'changed the blocked sites of family profile ' + n;
 		if ('time' in f) return 'changed the time limits of family profile ' + n;
+		if ('homework' in f) return !('minutes' in (f.homework ?? {})) ? sprintf('%s YouTube during homework for %s', f.homework?.youtube ? 'allowed' : 'blocked', n)
+			: +(f.homework.minutes ?? 0) > 0 ? sprintf('turned homework mode on for %s, %d min', n, +f.homework.minutes) : 'ended homework mode for ' + n;
 		if ('safe' in f) return sprintf('turned safe search for %s %s', n, on_off(!!f.safe));
 		if ('adult' in f) return sprintf('turned the adult site filter for %s %s', n, on_off(!!f.adult));
 		if ('watch' in f) return sprintf('turned the alerts for %s %s', n, on_off(!!f.watch?.on));

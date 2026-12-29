@@ -23,7 +23,7 @@ const NOT_NETWORKS = ['wan', 'wan6', 'tailscale', 'loopback'];
 const RELOAD = ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload'];
 
 function as_list(v) { return v == null ? [] : type(v) == 'array' ? v : split('' + v, /[ ,]+/); }
-function is_name(x) { return !!match('' + (x ?? ''), /^[a-z][a-z0-9_]{1,11}$/); }
+function is_name(x) { return !!match('' + (x ?? ''), /^[a-z][a-z0-9_]{1,11}$/s); }
 
 function zone_of(c, net) {
 	let z = null;
@@ -262,7 +262,7 @@ function del(name, addr) {
 		});
 		// Its own bridge, or its VLAN on the LAN bridge.
 		c.foreach('network', 'device', (s) => { if (s.name == dev && s.type == 'bridge' && index(s['.name'], 'dmbr_') == 0) c.delete('network', s['.name']); });
-		let m = match(dev, /^(.+)\.([0-9]+)$/);
+		let m = match(dev, /^(.+)\.([0-9]+)$/s);
 		if (m) {
 			let sec = ifaces.bridge_vlan_section(c, m[1], +m[2]);
 			if (sec) {

@@ -64,24 +64,11 @@ function networks(reveal) {
 	return out;
 }
 
-function valid_ssid(x) { return length(x) >= 1 && length(x) <= 32; }
-function valid_key(x) { return length(x) >= 8 && length(x) <= 63; }
+// One line each: hostapd reads its settings line by line.
+function valid_ssid(x) { return length(x) >= 1 && length(x) <= 32 && !match(x, /[[:cntrl:]]/); }
+function valid_key(x) { return length(x) >= 8 && length(x) <= 63 && !match(x, /[[:cntrl:]]/); }
 
 const RELOAD = ['wifi reload'];
-
-function set_network(id, f) {
-	return core.apply(['wireless'], RELOAD, (c) => {
-		if (c.get('wireless', id) != 'wifi-iface') return { error: 'unknown network' };
-		if ('ssid' in f) { if (!valid_ssid(f.ssid)) return { error: 'name must be 1-32 characters' }; c.set('wireless', id, 'ssid', f.ssid); }
-		if ('key' in f) {
-			if (!valid_key(f.key)) return { error: 'password must be 8-63 characters' };
-			c.set('wireless', id, 'key', f.key);
-			if ((c.get('wireless', id, 'encryption') ?? 'none') == 'none') c.set('wireless', id, 'encryption', 'sae-mixed');
-		}
-		if ('hidden' in f) c.set('wireless', id, 'hidden', f.hidden ? '1' : '0');
-		if ('enabled' in f) c.set('wireless', id, 'disabled', f.enabled ? '0' : '1');
-	});
-}
 
 function set_radio(id, f) {
 	return core.apply(['wireless'], RELOAD, (c) => {
@@ -90,11 +77,11 @@ function set_radio(id, f) {
 			return { error: 'your mesh routers are connected through this radio, and this change would cut them off' };
 		if ('channel' in f) {
 			let ch = '' + f.channel;
-			if (ch != 'auto' && !match(ch, /^[0-9]{1,3}$/)) return { error: 'bad channel' };
+			if (ch != 'auto' && !match(ch, /^[0-9]{1,3}$/s)) return { error: 'bad channel' };
 			c.set('wireless', id, 'channel', ch);
 		}
 		if ('htmode' in f) {
-			if (!match('' + f.htmode, /^(HT|VHT|HE|EHT)(20|40|80|160|320)$/)) return { error: 'bad width' };
+			if (!match('' + f.htmode, /^(HT|VHT|HE|EHT)(20|40|80|160|320)$/s)) return { error: 'bad width' };
 			c.set('wireless', id, 'htmode', f.htmode);
 		}
 		if ('txpower' in f) {
@@ -207,6 +194,7 @@ function guest_setup(f) {
 		let hours = +(f.hours ?? 0);
 		if (enabled && hours > 0) c.set('doorman', 'guest', 'off_at', '' + (core.now() + hours * 3600));
 		else c.delete('doorman', 'guest', 'off_at');
+		require('doorman.wifikeys').fit(c);
 		c.commit('doorman');
 	});
 }
@@ -327,6 +315,34 @@ function main_ifaces(c) {
 	return sort(values(out), (a, b) => a.band < b.band ? -1 : a.band > b.band ? 1 : 0);
 }
 
+// Is this network one of those that share their name for both bands?
+function steered(c, id) {
+	if (c.get('doorman', 'steer', 'on') != '1') return false;
+	let on = filter(main_ifaces(c), (x) => x.enabled);
+	return length(on) > 1 && length(filter(on, (x) => x.id == id)) > 0 && length(filter(on, (x) => x.ssid == on[0].ssid)) == length(on);
+}
+
+function set_network(id, f) {
+	let steer = ('ssid' in f || 'key' in f) && steered(core.cursor(), id);
+	return core.apply(steer ? ['wireless', 'usteer', 'doorman'] : ['wireless', 'doorman'], steer ? ['wifi reload', USTEER_SVC] : RELOAD, (c) => {
+		if (c.get('wireless', id) != 'wifi-iface') return { error: 'unknown network' };
+		if ('ssid' in f && !valid_ssid(f.ssid)) return { error: 'name must be 1-32 characters' };
+		if ('key' in f && !valid_key(f.key)) return { error: 'password must be 8-63 characters' };
+		// With one name for both bands, both change: otherwise they'd be two networks again.
+		for (let x in steer ? map(filter(main_ifaces(c), (m) => m.enabled), (m) => m.id) : [id]) {
+			if ('ssid' in f) c.set('wireless', x, 'ssid', f.ssid);
+			if ('key' in f) {
+				c.set('wireless', x, 'key', f.key);
+				if ((c.get('wireless', x, 'encryption') ?? 'none') == 'none') c.set('wireless', x, 'encryption', 'sae-mixed');
+			}
+		}
+		if (steer && 'ssid' in f) c.foreach('usteer', 'usteer', (s) => c.set('usteer', s['.name'], 'ssid_list', [f.ssid]));
+		require('doorman.wifikeys').fit(c);
+		if ('hidden' in f) c.set('wireless', id, 'hidden', f.hidden ? '1' : '0');
+		if ('enabled' in f) c.set('wireless', id, 'disabled', f.enabled ? '0' : '1');
+	});
+}
+
 function steer_status() {
 	let c = core.cursor();
 	let m = main_ifaces(c), on = filter(m, (x) => x.enabled);
@@ -412,6 +428,7 @@ function steer_apply(f) {
 		c.set('usteer', u, 'band_steering_min_snr', '-60');      // "near" = stronger than -60 dBm
 		c.set('usteer', u, 'roam_scan_snr', '-75');              // far: ask the device to look around
 		c.set('usteer', u, 'roam_trigger_snr', '-80');           // very far: move it
+		require('doorman.wifikeys').fit(c);
 	});
 }
 
@@ -477,8 +494,9 @@ function steer_disable() {
 		c.set('doorman', 'steer', 'steer');
 		c.set('doorman', 'steer', 'on', '0');
 		c.delete('doorman', 'steer', 'prev');
+		require('doorman.wifikeys').fit(c);
 	});
 }
 
-return { ifnames, radios_up, have_wnm, radios, networks, set_network, set_radio, restart, guest_zone, guest_status, guest_setup, guest_enable, guest_timer, guest_rotate, guest_rotate_now, rotate_timer,
+return { ifnames, radios_up, have_wnm, new_key, main_ifaces, wait_radios_up, valid_ssid, valid_key, USTEER_SVC, radios, networks, set_network, set_radio, restart, guest_zone, guest_status, guest_setup, guest_enable, guest_timer, guest_rotate, guest_rotate_now, rotate_timer,
 	steer_status, steer_enable, steer_disable, steer_check };

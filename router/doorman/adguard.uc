@@ -250,7 +250,7 @@ function querylog(n) {
 // Block or allow one domain with a user rule (or remove Doorman's rule).
 function rule(domain, action) {
 	domain = lc(trim('' + (domain ?? '')));
-	if (!match(domain, /^[a-z0-9.-]{1,253}$/)) return { error: 'bad domain' };
+	if (!match(domain, /^[a-z0-9.-]{1,253}$/s)) return { error: 'bad domain' };
 	let flt = call('GET', 'filtering/status');
 	if (flt.error) return flt;
 	let block = '||' + domain + '^', allow = '@@||' + domain + '^';

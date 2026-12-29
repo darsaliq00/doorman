@@ -116,8 +116,8 @@ function set(f) {
 		if (k in p.needs && !length(n[k])) return { error: { host: 'enter the name', user: 'enter the user name', token: 'enter the token', pass: 'enter the password', url: 'enter the update link' }[k] };
 	}
 	if (f.provider == 'duckdns') n.host = replace(lc(n.host), /\.duckdns\.org$/, '');
-	if (!match(n.host, /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/)) return { error: 'the name has odd characters' };
-	if (f.provider == 'custom' && !match(n.url, /^https?:\/\/[^ "\\]+$/)) return { error: 'the update link must start with https://' };
+	if (!match(n.host, /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/s)) return { error: 'the name has odd characters' };
+	if (f.provider == 'custom' && !match(n.url, /^https?:\/\/[^[:cntrl:] "\\]+$/s)) return { error: 'the update link must start with https://' };
 	// Try it before saving it.
 	fs.unlink(STATE);
 	let r = update(n, ip);

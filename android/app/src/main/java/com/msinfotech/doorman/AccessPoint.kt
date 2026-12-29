@@ -25,6 +25,7 @@ object AccessPoint {
 
     private fun show(a: MainActivity, s: JSONObject) {
         val ap = s.optString("mode") == "ap"
+        val byHand = s.optBoolean("by_hand")
         val lan = s.optJSONObject("lan") ?: JSONObject()
         val canChange = a.can("internet")
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -33,7 +34,8 @@ object AccessPoint {
                 (if (lan.optString("gateway").isNotEmpty()) " · main router ${lan.optString("gateway")}" else "") +
                 "\nThe main router gives devices their addresses and the internet."
             else "This router has its own internet connection and gives devices their addresses.")
-        box.note(if (ap) "Switching back restores the network, DHCP and firewall settings this router had before."
+        box.note(if (byHand) "Set up without Doorman, for example in LuCI. To make it a router again, change it there too."
+            else if (ap) "Switching back restores the network, DHCP and firewall settings this router had before."
             else "Access point mode: plug the main router into this router's WAN port (it becomes one more LAN port). " +
                 "Your WiFi stays the same; devices get their addresses from the main router. " +
                 "Doorman keeps working (device approval included) as long as the app can reach the router.")
@@ -41,7 +43,8 @@ object AccessPoint {
             .setView(ScrollView(a).apply { addView(box) })
             .setNegativeButton("Close", null)
         if (canChange) {
-            if (ap) dlg.setPositiveButton("Back to router mode") { _, _ -> toRouter(a) }
+            if (byHand) Unit
+            else if (ap) dlg.setPositiveButton("Back to router mode") { _, _ -> toRouter(a) }
             else dlg.setPositiveButton("Switch to access point") { _, _ -> askAp(a) }
         }
         dlg.show()

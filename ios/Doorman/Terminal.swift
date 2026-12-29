@@ -2,9 +2,10 @@ import SwiftUI
 import SwiftTerm
 import Tsbridge
 
-// The router's command line, in a terminal of its own (SwiftTerm). The
-// router's side is the same as for the Android app: a ttyd for this one
-// session, with a password used once.
+// The router's command line, in a terminal of its own (SwiftTerm). The router
+// starts an SSH server for this one session and lets in only a key made for it
+// (tsbridge/shell.go). Routers whose SSH server is too old for that start a
+// ttyd with a password used once.
 
 /// What the terminal view tells the app; plain closures, so that the rest
 /// doesn't depend on SwiftTerm.
@@ -24,7 +25,7 @@ final class TerminalEvents: NSObject, TerminalViewDelegate {
     func rangeChanged(source: SwiftTerm.TerminalView, startY: Int, endY: Int) {}
 }
 
-/// The connection to ttyd, a WebSocket. Its messages start with one
+/// The connection to the router: SSH, or a WebSocket to ttyd. ttyd's messages start with one
 /// character. To ttyd: "{" the login and size (once, first), "0" typed text,
 /// "1" a new size. From ttyd: "0" output, others for its own web page.
 @MainActor
@@ -38,6 +39,10 @@ final class TerminalSession: ObservableObject {
     private var work: Task<Void, Never>?
     private var ping: Task<Void, Never>?
     private var overTailnet = false
+    private var ssh = false
+    /// Opening a session and typing, in order; and waiting for what the router says.
+    private static let writer = DispatchQueue(label: "terminal.write")
+    private static let reader = DispatchQueue(label: "terminal.read", attributes: .concurrent)
 
     static var textSize: Double {
         get { let s = UserDefaults.standard.double(forKey: "terminal_size"); return s == 0 ? 12 : s }
@@ -70,11 +75,18 @@ final class TerminalSession: ObservableObject {
     }
 
     private func write(_ kind: UInt8, _ data: [UInt8]) {
-        guard state == .open, let s = socket else { return }
+        guard state == .open else { return }
+        if ssh {
+            if kind == 0x30 { let d = Data(data); TerminalSession.writer.async { var e: NSError?; _ = TsbridgeShellWrite(d, &e) } }
+            return
+        }
+        guard let s = socket else { return }
         s.send(.data(Data([kind] + data))) { _ in }
     }
     private func size(_ c: Int, _ r: Int) -> String { "\"columns\":\(c),\"rows\":\(r)" }
-    private func resize(_ c: Int, _ r: Int) { write(0x31, Array("{\(size(c, r))}".utf8)) }
+    private func resize(_ c: Int, _ r: Int) {
+        if ssh { if state == .open { TerminalSession.writer.async { TsbridgeShellResize(c, r) } } } else { write(0x31, Array("{\(size(c, r))}".utf8)) }
+    }
 
     func connect(_ app: AppState) {
         close()
@@ -98,7 +110,15 @@ final class TerminalSession: ObservableObject {
     private func run(_ api: Api) async throws {
         guard let r = api.router, let host = URL(string: r.url)?.host else { throw AppError("No router set up yet") }
         if !r.direct { try await Tailnet.ensureUp() }
-        let t = try await api.post("terminal")
+        let key: String = try await Tailnet.run(on: TerminalSession.writer) {
+            var e: NSError?
+            let k = TsbridgeShellKey(&e)
+            if let e { throw AppError(e.localizedDescription) }
+            return k
+        }
+        let t = try await api.post("terminal", ["key": key])
+        try Task.checkCancellation()
+        if t["ssh"].bool { try await shell(t, host, r.direct); return }
         let port = t["port"].int, auth = t["auth"].string
         var req: URLRequest
         if r.direct {
@@ -139,6 +159,33 @@ final class TerminalSession: ObservableObject {
         while !Task.isCancelled { handle(try await s.receive()) }
     }
 
+    private func shell(_ t: J, _ host: String, _ direct: Bool) async throws {
+        ssh = true
+        let term = view.getTerminal(), c = term.cols, r = term.rows
+        let target = "\(host):\(t["port"].int)", user = t["user"].text ?? "root", keys = t["hostkeys"].strings.joined(separator: "\n")
+        try await Tailnet.run(on: TerminalSession.writer) {
+            var e: NSError?
+            _ = TsbridgeShellOpen(target, direct, user, keys, c, r, &e)
+            if let e { throw AppError(e.localizedDescription) }
+        }
+        try Task.checkCancellation()
+        state = .open
+        // The size can have changed since.
+        resize(term.cols, term.rows)
+        _ = view.becomeFirstResponder()
+        while true {
+            let d: Data = try await Tailnet.run(on: TerminalSession.reader) {
+                var e: NSError?
+                let d = TsbridgeShellRead(&e)
+                if let e { throw AppError(e.localizedDescription) }
+                return d ?? Data()
+            }
+            try Task.checkCancellation()
+            if d.isEmpty { end(nil); return }
+            view.feed(byteArray: [UInt8](d)[...])
+        }
+    }
+
     private static let sockets: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.httpShouldSetCookies = false
@@ -163,11 +210,12 @@ final class TerminalSession: ObservableObject {
         if let why, UIApplication.shared.applicationState == .active { problem = why }
     }
 
-    /// End the session. ttyd ends the shell when its only visitor leaves.
+    /// End the session. The router ends the shell when its only visitor leaves.
     func close() {
         work?.cancel(); work = nil
         ping?.cancel(); ping = nil
         socket?.cancel(with: .goingAway, reason: nil); socket = nil
+        if ssh { TsbridgeShellClose(); ssh = false }
         if overTailnet { TsbridgeStopProxy(); overTailnet = false }
     }
 
@@ -239,7 +287,7 @@ struct RouterTerminal: View {
         .onChange(of: session.problem) { p in
             guard let p else { return }
             if p.contains("needs ttyd") && app.can("software") {
-                ui.ask("The terminal needs ttyd", "Installs ttyd on the router (about 1 MB). It only runs while the terminal is open.", "Install") {
+                ui.ask("The terminal needs ttyd", "Your router's own SSH server is too old for this. ttyd is a package of about 1 MB. It only runs while the terminal is open.", "Install") {
                     PkgQueue.shared.run(app, "pkg_install", ["ttyd"], done: "Installed") { session.connect(app) }
                 }
             } else { ui.info("Terminal", p) }

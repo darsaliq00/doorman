@@ -26,7 +26,7 @@ const PAUSED = core.RUN + '/paused';
 
 function norm_mac(m) {
 	m = lc(trim('' + (m ?? '')));
-	return match(m, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) ? m : null;
+	return match(m, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/s) ? m : null;
 }
 
 function sid(mac) { return 'm_' + replace(mac, /:/g, ''); }
@@ -98,7 +98,7 @@ function paused_now() {
 // Write a "no internet from-to" window into a device's or profile's section;
 // null removes it. Returns an error, or null.
 function set_schedule(c, sec, s) {
-	let ok = (x) => match('' + x, /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+	let ok = (x) => match('' + x, /^([01][0-9]|2[0-3]):[0-5][0-9]$/s);
 	if (!s) {
 		for (let o in ['sched_from', 'sched_to', 'sched_days']) c.delete('doorman', sec, o);
 		return null;
@@ -266,6 +266,11 @@ function seen(mac, ip, host, approve_new, absent) {
 // STALE_OK seconds (ip -s neigh), and a WiFi client while it is associated
 // and was heard from in the last WIFI_IDLE_MS.
 const STALE_OK = 300;
+// Some wired devices say nothing for hours (a switch, a printer) and would
+// look offline. So a neighbour that isn't on this router's WiFi and wasn't
+// confirmed for this long is asked, with one small ARP question. No answer:
+// its entry fails, and it isn't asked again.
+const QUIET_ASK = 120;
 const WIFI_IDLE_MS = 300000;
 
 // The WiFi knows at once that a client left, but its neighbour entries stay
@@ -294,6 +299,8 @@ function scan() {
 				check += sprintf('ip neigh change %s lladdr %s dev %s nud probe\n', core.shq(n.dst), mac, core.shq(lan));
 				continue;
 			}
+			if (st == 'STALE' && !(mac in wifi) && index(n.dst, ':') < 0 && (n.confirmed ?? 0) > QUIET_ASK)
+				check += sprintf('ip neigh change %s lladdr %s dev %s nud probe\n', core.shq(n.dst), mac, core.shq(lan));
 			if (!(st in ['REACHABLE', 'DELAY', 'PROBE', 'PERMANENT'] || (st == 'STALE' && (n.confirmed ?? 1e9) <= STALE_OK)))
 				continue;
 			if (index(n.dst, ':') < 0) { found[mac] ??= {}; found[mac].ip = n.dst; continue; }
@@ -347,7 +354,7 @@ function moved() {
 }
 
 // Names that say nothing about which phone it is.
-const ANY_PHONE = /^(android([-_].*)?|wlan.*|esp[-_].*|espressif|iphone|ipad|galaxy|phone|unknown|localhost|\*)?$/;
+const ANY_PHONE = /^(android([-_].*)?|wlan.*|esp[-_].*|espressif|iphone|ipad|galaxy|phone|unknown|localhost|\*)?$/s;
 
 // The device a new one probably was before, or null. Only a hint: a person
 // decides, because anyone can give a phone someone else's name.
@@ -371,11 +378,12 @@ function same_as(d, devs, old) {
 
 function list() {
 	let s = load_seen(), t = core.now(), out = [];
-	let hints = require('doorman.hints').all();
+	let hints = require('doorman.hints').all(), said = require('doorman.said').all();
 	let pz = paused_now(), vpns = require('doorman.vpn').names(core.cursor()), profs = require('doorman.family').profiles(core.cursor());
 	for (let d in all()) {
 		let v = s[d.mac] ?? {};
 		d.hints = hints[d.mac] ?? null;
+		d.said = said[d.mac] ?? null;       // its own name, model, maker and kind (said.uc)
 		d.ip = v.ip ?? '';
 		d.last_seen = v.last ?? 0;
 		d.online = v.last && !v.gone ? (t - v.last) < 90 : false;
@@ -402,7 +410,7 @@ const BAN_MS = 120000;
 function wifi_block_on() { return core.cursor().get('doorman', 'main', 'wifi_block') == '1'; }
 
 function hostapd_objects() {
-	return filter(split(trim(core.sh("ubus list 'hostapd.*' 2>/dev/null")), '\n'), (o) => match(o, /^hostapd\.[^.]+$/) && !match(o, /\.phy[0-9]+$/));
+	return filter(split(trim(core.sh("ubus list 'hostapd.*' 2>/dev/null")), '\n'), (o) => match(o, /^hostapd\.[^.]+$/s) && !match(o, /\.phy[0-9]+$/));
 }
 
 function wifi_bans(macs) {
@@ -475,7 +483,7 @@ function add_bulk(text, state) {
 	for (let line in split('' + (text ?? ''), /\r?\n/)) {
 		line = trim(line);
 		if (!length(line) || substr(line, 0, 1) == '#') continue;
-		let m = match(line, /^([0-9A-Fa-f]{2}([-:.]?[0-9A-Fa-f]{2}){5})\s*(.*)$/);
+		let m = match(line, /^([0-9A-Fa-f]{2}([-:.]?[0-9A-Fa-f]{2}){5})\s*(.*)$/s);
 		let r = m ? add(m[1], m[3], state) : { error: 'bad' };
 		if (r.error) push(skipped, substr(line, 0, 40)); else done++;
 	}
@@ -499,7 +507,7 @@ function set_state(mac, state) {
 // Close the open connections of these devices.
 function cut(macs) {
 	let s = load_seen();
-	for (let m in macs) if (match(s[m]?.ip ?? '', /^[0-9.]+$/)) system('conntrack -D -s ' + s[m].ip + ' >/dev/null 2>&1');
+	for (let m in macs) if (match(s[m]?.ip ?? '', /^[0-9.]+$/s)) system('conntrack -D -s ' + s[m].ip + ' >/dev/null 2>&1');
 }
 
 function set_fields(mac, f) {

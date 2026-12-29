@@ -189,6 +189,7 @@ struct DeviceDetail: View {
         Section {
             row("Name", d.label, .name)
             if d.canKind { row("Kind of device", DeviceTypes.of(d).text, .kind) }
+            if let m = d.model { LabeledContent("Model", value: m) }
             if d.state == "approved", let on = d.presence {
                 Toggle(isOn: Binding(get: { on }, set: { if $0 { presence = true } else { set("Alerts off", "presence", false) } })) {
                     Text("Home or away alerts").subtitle("They come if alerts are on in Router, Alerts")

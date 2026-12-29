@@ -59,6 +59,8 @@ case 'ports-apply': require('doorman.jacks').apply_state(); exit(0);
 case 'revert':  exit(core.revert() ? 0 : 1);
 case 'selfcheck': out(require('doorman.report').selfcheck(a[1] == '--fix')); break;
 case 'diagnostics': print(require('doorman.report').bundle().text); break;
+case 'wifi-copy-check': exit(require('doorman.wificopy').check_up() ? 0 : 1);
+case 'names-scan': out(require('doorman.said').scan()); break;
 case 'steer-check': require('doorman.wifi').steer_check(); exit(0);
 case 'info':    out(require('doorman.system').info()); break;
 case 'doctor':  exit(require('doorman.doctor').main(slice(a, 1)) ? 0 : 1);
@@ -221,7 +223,7 @@ case 'watch':
 	// A switch only looks after its ports: devices, limits and the internet
 	// are the main router's.
 	let only_switch = require('doorman.mode').status().mode == 'switch';
-	let extra = only_switch ? ['jacks', 'push'] : ['jacks', 'dns', 'outages', 'history', 'online', 'presence', 'sites', 'screen', 'uplink', 'failover', 'block', 'ddns', 'weekly', 'push'], extras_at = core.now() + 120;
+	let extra = only_switch ? ['jacks', 'push'] : ['jacks', 'dns', 'outages', 'history', 'online', 'presence', 'sites', 'screen', 'uplink', 'failover', 'block', 'wifikeys', 'said', 'ddns', 'weekly', 'push'], extras_at = core.now() + 120;
 	while (true) {
 		if (!only_switch) {
 			for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);

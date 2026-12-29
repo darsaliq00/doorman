@@ -61,7 +61,7 @@ enum Demo {
                                  ["id": "radio1", "band": "5g", "channel": "36", "htmode": "HE80", "enabled": true]],
                       "networks": [["id": "default_radio0", "ssid": "Home", "radio": "radio0", "enabled": true, "clients": c, "encryption": "sae-mixed"],
                                    ["id": "default_radio1", "ssid": "Home-5G", "radio": "radio1", "enabled": true, "clients": c, "encryption": "sae-mixed"]],
-                      "guest": ["exists": true, "enabled": false, "networks": [["id": "guest_radio0", "ssid": "Home-Guest", "clients": []]]]] as [String: Any])
+                      "guest": ["exists": true, "enabled": false, "networks": [["id": "guest_radio0", "ssid": "Home-Guest", "clients": []]]], "stamp": "a1"] as [String: Any])
         case "history":
             func point(_ t: Int, _ i: Int, _ size: Double) -> [String: Any] {
                 let wave: Double = abs(sin(Double(i) * 0.7)), peak: Double = i % 5 == 0 ? 0.6 : 0
@@ -89,10 +89,18 @@ enum Demo {
             return J(["days": days])
         case "usage":
             return J(["available": true, "bytes": [kid: ["down": 11_800_000_000, "up": 900_000_000]]] as [String: Any])
+        case "wifikeys":
+            func key(_ id: String, _ name: String, _ hours: Int, _ devices: [String]) -> [String: Any] {
+                ["id": id, "name": name, "until": hours > 0 ? now + hours * 3600 : 0, "made": now - 86_400, "key": "maple-river-42", "devices": devices.map { ["name": $0] }]
+            }
+            return J(["home": ["on": true, "why": "", "ssid": "Home", "enabled": true, "wpa3": false, "list": [key("k1", "Sara", 0, ["Sara's phone"]), key("k2", "Sam", 0, [])]] as [String: Any],
+                      "guest": ["on": true, "why": "", "ssid": "Home-Guest", "enabled": true, "wpa3": false, "list": [key("k3", "Plumber", 4, [])]] as [String: Any]] as [String: Any])
+        case "wifi_profile":
+            return J(["networks": [["band": "2g", "ssid": "Home"], ["band": "5g", "ssid": "Home-5G"]], "people": NSNull(), "stamp": "a1"] as [String: Any])
         case "today":
             return J(["available": true, "total": 5_120_000_000, "devices": [kid: 704_000_000]] as [String: Any])
         case "family":
-            let sara: [String: Any] = ["id": "p_1", "name": "Sara", "macs": [kid], "paused": true, "paused_now": true, "bonus_until": 0,
+            let sara: [String: Any] = ["id": "p_1", "name": "Sara", "macs": [kid], "paused": true, "paused_now": true, "bonus_until": 0, "homework_until": 0, "homework_youtube": false,
                                        "schedule": ["from": "21:30", "to": "07:00", "days": "12345"],
                                        "speed": ["down": 10000, "up": 10000, "on": true, "until": 0] as [String: Any],
                                        "time": ["minutes": 180, "apps": [["what": "youtube", "title": "YouTube", "minutes": 60, "used": 42] as [String: Any]], "watch": true, "from": "22:00", "to": "06:00"] as [String: Any],
@@ -326,6 +334,9 @@ struct DemoPage: View {
         switch name {
         case "timeline": UseTimeline(who: "Sara", query: "id=p_1", target: ["id": "p_1"])
         case "map": NetMapPage()
+        case "people": WifiKeysView(guest: false)
+        case "passes": WifiKeysView(guest: true)
+        case "copy": WifiCopyView()
         case "jacks": PortsView()
         case "dns": DnsView()
         case "speeds": SpeedsView()

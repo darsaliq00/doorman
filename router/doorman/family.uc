@@ -6,6 +6,9 @@
 //
 // A profile is a "profile" section in /etc/config/doorman; its devices have
 // its id in "profile". Bonus time is the time it ends, in "bonus_until".
+//
+// Homework mode closes games, films and social media for a profile until
+// "homework_until"; everything else stays open (block.uc has the lists).
 'use strict';
 
 let fs = require('fs');
@@ -16,6 +19,7 @@ const PORT = 8097;
 const HOME = '/www-doorman-ask';
 const ASK_AGAIN = 900;          // seconds before a device can ask again
 const MAX_BONUS = 720;          // minutes
+const MAX_HOMEWORK = 1440;
 
 function clean(x, n) { return substr(trim(replace('' + (x ?? ''), /[[:cntrl:]]+/g, ' ')), 0, n); }
 
@@ -32,13 +36,14 @@ function profiles(c) {
 			bonus_until: +(s.bonus_until ?? 0), speed: require('doorman.slow').read(s),
 			blocks: { apps: as_list(s.block_app), sites: as_list(s.block_site) },
 			safe: s.safe == '1', adult: s.adult == '1', time,
+			homework_until: +(s.homework_until ?? 0), homework_youtube: s.homework_youtube == '1',
 			over: screen.counted(time) ? screen.over(s['.name'], time) : { time: false, apps: [], used: 0, used_apps: {} },
 		};
 	});
 	return out;
 }
 
-function exists(c, id) { return !!match('' + (id ?? ''), /^p_[0-9a-f]+$/) && c.get('doorman', id) == 'profile'; }
+function exists(c, id) { return !!match('' + (id ?? ''), /^p_[0-9a-f]+$/s) && c.get('doorman', id) == 'profile'; }
 
 function mac_sid(c, mac) {
 	mac = require('doorman.devices').norm_mac(mac);
@@ -78,7 +83,23 @@ function add(name, macs) {
 	return r.error ? r : { ok: true, id };
 }
 
-// f: any of { name, paused, schedule, macs, blocks, speed, time, watch, safe, adult }.
+// Minutes of homework from now on (0 ends it), and whether YouTube stays open.
+function save_homework(c, id, h) {
+	let minutes = int(h?.minutes ?? 0);
+	if (!(minutes >= 0 && minutes <= MAX_HOMEWORK)) return 'minutes must be 0 to ' + MAX_HOMEWORK;
+	if (type(h?.youtube) == 'bool') {
+		if (h.youtube) c.set('doorman', id, 'homework_youtube', '1'); else c.delete('doorman', id, 'homework_youtube');
+	}
+	// Only YouTube was changed.
+	if (!('minutes' in (h ?? {}))) return null;
+	if (!minutes) { c.delete('doorman', id, 'homework_until'); return null; }
+	let e = require('doorman.block').no_dns();
+	if (e) return e;
+	c.set('doorman', id, 'homework_until', '' + (core.now() + minutes * 60));
+	return null;
+}
+
+// f: any of { name, paused, schedule, macs, blocks, speed, time, watch, safe, adult, homework }.
 function set(id, f) {
 	let c = core.cursor();
 	f ??= {};
@@ -106,6 +127,7 @@ function set(id, f) {
 	let e = require('doorman.block').save_filter(c, id, f);
 	if ('time' in f) e ??= require('doorman.screen').save(c, id, f.time);
 	if ('watch' in f) e ??= require('doorman.screen').save_watch(c, id, f.watch);
+	if ('homework' in f) e ??= save_homework(c, id, f.homework);
 	if (e) return { error: e };
 	// One speed limit that all its devices share (slow.uc).
 	if ('speed' in f) {
@@ -119,7 +141,7 @@ function set(id, f) {
 		done(c);
 		return r;
 	}
-	if (!r.error && ('blocks' in f || 'macs' in f || 'safe' in f || 'adult' in f || 'time' in f)) dev.cut(map(filter(dev.all(), (d) => d.profile == id), (d) => d.mac));
+	if (!r.error && ('blocks' in f || 'macs' in f || 'safe' in f || 'adult' in f || 'time' in f || 'homework' in f)) dev.cut(map(filter(dev.all(), (d) => d.profile == id), (d) => d.mac));
 	return r;
 }
 
@@ -188,7 +210,7 @@ function ask_rules(lan) {
 // The device at this address, when its internet is paused now.
 function asker(ip) {
 	ip = replace('' + (ip ?? ''), /^::ffff:/, '');
-	if (!match(ip, /^[0-9a-fA-F.:]+$/)) return null;
+	if (!match(ip, /^[0-9a-fA-F.:]+$/s)) return null;
 	let m = match(core.sh(sprintf('ip neigh show %s dev %s 2>/dev/null', ip, core.shq(core.settings().lan))), /lladdr ([0-9a-f:]{17})/);
 	if (!m) return null;
 	for (let d in require('doorman.devices').list()) if (d.mac == m[1]) return d;
@@ -228,6 +250,7 @@ function list() {
 	for (let id, p in profiles(c)) {
 		p.macs = map(filter(devs, (d) => d.profile == id), (d) => d.mac);
 		if (p.bonus_until <= now) p.bonus_until = 0;
+		if (p.homework_until <= now) p.homework_until = 0;
 		p.paused_now = !p.bonus_until && (p.paused || dev.in_window(p.schedule) || p.over.time);
 		let mine = filter(devs, (d) => d.profile == id);
 		p.timeline = length(mine) > 0 && !length(filter(mine, (d) => !d.timeline));

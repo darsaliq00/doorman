@@ -39,6 +39,9 @@ rm -f /etc/hotplug.d/dhcp/90-doorman
 uci -q delete uhttpd.doorman; uci -q delete uhttpd.doorman_portal; uci -q delete uhttpd.doorman_ask; uci commit uhttpd
 uci -q delete firewall.doorman_api; uci -q delete firewall.doorman_term; uci -q delete firewall.doorman_agh; uci -q delete firewall.doorman_portal; uci commit firewall
 sed -i '/doorman/d' /etc/sysupgrade.conf
+# Only on firmware that runs from RAM (see setup.sh).
+[ -f /etc/rc.local ] && sed -i '/doorman\/setup.sh --boot/d' /etc/rc.local
+rm -rf /usr/share/doorman/www
 
 if [ $PKG = 0 ]; then
 	rm -rf /usr/share/ucode/doorman /usr/bin/doorman /etc/init.d/doorman /www-doorman /www-doorman-portal /www-doorman-ask \

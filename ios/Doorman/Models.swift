@@ -18,6 +18,11 @@ enum Clock {
     }
     /// "21:30" the way this phone writes times: "9:30 PM" with a 12-hour clock.
     static func show(_ hm: String) -> String { date(hm).formatted(date: .omitted, time: .shortened) }
+    /// "just now", "3 hours ago".
+    static func ago(_ t: Int) -> String {
+        let then = Date(timeIntervalSince1970: Double(t))
+        return abs(then.timeIntervalSinceNow) < 60 ? "just now" : RelativeDateTimeFormatter().localizedString(for: then, relativeTo: Date())
+    }
     static func seen(_ t: Int) -> String {
         let then = Date(timeIntervalSince1970: Double(t))
         // The router's clock and the phone's can differ by a few seconds.
@@ -207,8 +212,12 @@ struct Profile: Identifiable {
         if bonusUntil > 0 { return "Extra time until " + Clock.time(bonusUntil) }
         if paused { return "Paused" }
         if j["over"]["time"].bool { return "Paused until midnight, today's time is used up" }
-        return pausedNow ? "Paused by the schedule" : "Internet on"
+        if pausedNow { return "Paused by the schedule" }
+        return homeworkUntil > 0 ? "Homework until \(Clock.time(homeworkUntil)): no games, videos or social media" : "Internet on"
     }
+    var canHomework: Bool { j.has("homework_until") }
+    var homeworkUntil: Int { j["homework_until"].int }
+    var homeworkYoutube: Bool { j["homework_youtube"].bool }
     /// Apps that are blocked until midnight because their time is used up.
     var usedApps: [String] { j["over"]["apps"].strings }
     var devicesText: String { macs.count == 1 ? "1 device" : "\(macs.count) devices" }

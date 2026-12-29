@@ -68,7 +68,7 @@ enum DeviceTypes {
 
     static func of(_ d: Device) -> Guess {
         let h = d.j["hints"]
-        let key = [d.kind ?? "", d.name, d.hostname, h["host"].string, h["mud"].string, h["class"].string, h["opts"].string].joined(separator: "\u{1}") as NSString
+        let key = [d.kind ?? "", d.name, d.hostname, h["host"].string, h["mud"].string, h["class"].string, h["opts"].string, d.j["said"]["kind"].string].joined(separator: "\u{1}") as NSString
         if let k = known.object(forKey: key) { return k.guess }
         let g = guess(d, h)
         known.setObject(Box(g), forKey: key)
@@ -91,8 +91,11 @@ enum DeviceTypes {
         ]
         let hits = found.compactMap { $0 }
         // The first one with the most points.
-        guard var best = hits.first else { return Guess(kind: .other, detail: "", why: "") }
-        for x in hits where x.points > best.points { best = x }
+        var top = hits.first
+        for x in hits where x.points > (top?.points ?? 0) { top = x }
+        // A TV that offers itself for casting is a TV, whoever made it. Only a name from a person says more.
+        if let k = Kind(rawValue: d.j["said"]["kind"].string), top?.from != "its name" { return Guess(kind: k, detail: "", why: "Seen from what it tells other devices") }
+        guard let best = top else { return Guess(kind: .other, detail: "", why: "") }
         let agree = hits.filter { $0.rule.kind == best.rule.kind }
         let detail = !best.rule.detail.isEmpty ? best.rule.detail : agree.first { !$0.rule.detail.isEmpty }?.rule.detail ?? ""
         var from: [String] = []
@@ -112,6 +115,12 @@ enum DeviceTypes {
 extension Device {
     /// What a person said it is, or nil to work it out.
     var kind: String? { j["kind"].text }
+    /// "Samsung UE55": what it calls itself on the network (router: said.uc).
+    var model: String? {
+        let maker = j["said"]["maker"].string, model = j["said"]["model"].string
+        let all = (model.lowercased().hasPrefix(maker.lowercased()) ? model : maker + " " + model).trimmed
+        return all.isEmpty ? nil : all
+    }
     /// The router can keep it (4.6.0 or newer).
     var canKind: Bool { (j.v as? [String: Any])?["kind"] != nil }
 }
