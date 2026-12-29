@@ -256,9 +256,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.8.3-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.8.3-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.8.3-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.8.4-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.8.4-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.8.4-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
