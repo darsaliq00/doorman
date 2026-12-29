@@ -84,6 +84,9 @@ data class Snapshot(val enforce: Boolean, val seq: Long, val devices: List<Devic
 
 data class Rate(val down: Long, val up: Long)
 
+/** The question may have reached the router, but no answer came back: its WiFi restarted, for example. */
+class NoAnswer(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
 /**
  * Talks to the router's Doorman agent over the built-in tailnet.
  * Reads are GET, changes are POST with a JSON body. Changes that could cut
@@ -120,7 +123,8 @@ class Api(private val context: Context, private val routerId: String? = null) {
      * phone can take a minute to get back on it.
      */
     suspend fun change(action: String, body: JSONObject): JSONObject {
-        val r = post(action, body)
+        val asked = android.os.SystemClock.elapsedRealtime()
+        val r = try { post(action, body) } catch (e: NoAnswer) { return recover(action, body, asked, e) }
         if (r.has("confirm_within")) {
             val window = r.optLong("confirm_within", 90) * 1000
             val start = android.os.SystemClock.elapsedRealtime()
@@ -145,6 +149,33 @@ class Api(private val context: Context, private val routerId: String? = null) {
             throw IllegalStateException("Router stopped answering; it will undo the change by itself. (${lastError?.message})")
         }
         return r
+    }
+
+    /**
+     * The WiFi went down before the answer to a change arrived. The router
+     * has made the change all the same and waits for a yes, so give it as
+     * soon as the router can be reached again.
+     */
+    private suspend fun recover(action: String, body: JSONObject, asked: Long, why: NoAnswer): JSONObject {
+        while (android.os.SystemClock.elapsedRealtime() - asked < 100_000) {
+            delay(3000)
+            try {
+                val made = JSONObject().put("ok", true).put("backup", body.optJSONObject("set")?.optBoolean("backup") == true)
+                if (!get("info").isNull("pending_change")) {
+                    if (!post("confirm").optBoolean("nothing")) return made
+                } else if (action != "uplink_set") throw why
+                // The router confirms this one by itself when it works.
+                val u = get("uplink")
+                val on = body.optBoolean("on")
+                if (u.optBoolean("on") == on && (!on || u.optString("ssid") == body.optJSONObject("set")?.optString("ssid"))) return made
+                throw why
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e === why) throw e
+            }
+        }
+        throw why
     }
 
     /** The router's JSON answer; an HTML error page (e.g. a timeout) becomes a readable message. */
@@ -177,7 +208,9 @@ class Api(private val context: Context, private val routerId: String? = null) {
                     val why = try { JSONObject(e.message.orEmpty().substringAfter(' ')).optString("error") } catch (x: org.json.JSONException) { "" }
                     // A router older than the app: the pages look for this answer and say "update the router".
                     if (body == null && why == "unknown action") return@withContext JSONObject().put("error", why).toString()
-                    throw if (why.isNotEmpty()) IllegalStateException(why) else e.message.orEmpty().takeIf { it.startsWith("404") }?.let(::notDoorman)?.let { IllegalStateException(it) } ?: e
+                    throw if (why.isNotEmpty()) IllegalStateException(why) else e.message.orEmpty().takeIf { it.startsWith("404") }?.let(::notDoorman)?.let { IllegalStateException(it) }
+                        // "502 …" is an answer; without one, it may have been lost on the way back.
+                        ?: if (Regex("^[0-9]{3} |not started|dial ").containsMatchIn(e.message.orEmpty())) e else NoAnswer(e.message.orEmpty(), e)
                 }
             }
         }
@@ -202,7 +235,11 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 if (text.isBlank()) throw IllegalStateException("router answered HTTP $code")
                 text
             } catch (e: java.io.IOException) {
-                throw IllegalStateException("can't reach the router at ${router?.url}. Is your Tailscale/VPN on? (${e.message})")
+                val text = "can't reach the router at ${router?.url}. Is your Tailscale/VPN on? (${e.message})"
+                // Never got there: nothing was changed.
+                val never = e is java.net.ConnectException || e is java.net.NoRouteToHostException || e is java.net.UnknownHostException ||
+                    e is java.net.SocketTimeoutException && e.message.orEmpty().contains("connect")
+                throw if (never) IllegalStateException(text) else NoAnswer(text, e)
             } finally {
                 c.disconnect()
             }

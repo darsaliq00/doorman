@@ -4,7 +4,9 @@
 // client (interface "wwan", in the internet zone); your own WiFi, LAN and
 // DHCP stay as they are. The client and your WiFi on that radio share the
 // upstream network's channel.
-// Changes go through core.apply() (undone after 90 s unless confirmed).
+// Changes go through core.apply() (undone after 90 s unless confirmed). The
+// phone that asked for it may be the last one back on WiFi, so the watcher
+// confirms too, once the client is connected and your own WiFi is on.
 //
 // OpenWrt keeps your own WiFi on that radio off the air for as long as the
 // client searches for its network: a phone's hotspot that went away took the
@@ -23,6 +25,7 @@ let core = require('doorman.core');
 
 const IFACE = 'wwan';
 const STA = 'dm_uplink';
+const MINE = core.RUN + '/uplink-change';    // the change that joined a network
 const PARK_AFTER = 30;       // seconds of searching before your own WiFi goes first
 const OWN_AFTER = 20;        // seconds your own WiFi may stay off after the client connected
 const LOOK = 60, LOOK_MAX = 900;     // while parked and without internet: how often to listen for it
@@ -172,7 +175,8 @@ function connect(f) {
 		let nets = as_list(z.network);
 		if (!(IFACE in nets)) c.set('firewall', z['.name'], 'network', [...nets, IFACE]);
 		if (f.backup) return failover.change(c, { on: true, wifi: true });
-	});
+	}, null, true);
+	if (r?.ok) fs.writefile(MINE, core.pending_id());
 	// The app then knows that this router did both.
 	return f.backup && r?.ok ? { ...r, backup: true } : r;
 }
@@ -186,7 +190,7 @@ function disconnect() {
 		c.delete('network', IFACE);
 		let z = wan_zone(c);
 		if (z) c.set('firewall', z['.name'], 'network', filter(as_list(z.network), (n) => n != IFACE));
-	});
+	}, null, true);
 }
 
 // --- The watcher's side ---
@@ -255,6 +259,19 @@ function needed(c) {
 	return c.get('doorman', 'failover', 'on') == '1' && core.read_json(core.RUN + '/failover.json', {}).main_ok === false;
 }
 
+// Joined, with an address, and your own WiFi is on: nothing to undo. Seen
+// twice, so that it isn't just a moment.
+let fine = 0;
+function confirm_own() {
+	let id = core.pending_id();
+	if (!length(id) || id != trim(fs.readfile(MINE) ?? '')) { fine = 0; return; }
+	if (!ubus_json('network.interface.' + IFACE, 'status')?.['ipv4-address']?.[0]) { fine = 0; return; }
+	if (++fine < 2) return;
+	fine = 0;
+	fs.unlink(MINE);
+	core.confirm();
+}
+
 let searching = null, silent = null, looked = null, tries = 0;
 
 function tick() {
@@ -266,7 +283,8 @@ function tick() {
 		if (linked(sta_ifname())) {
 			searching = null; tries = 0;
 			if (same_network()) return park(c, 'same');
-			if (!own_off(c, radio)) { silent = null; return; }
+			if (!own_off(c, radio)) { silent = null; return confirm_own(); }
+			fine = 0;
 			// Connected, but at the cost of your own WiFi: 20 MHz works
 			// wherever the other network does. If not, your own goes first.
 			silent ??= t;
@@ -276,7 +294,7 @@ function tick() {
 			c.commit('wireless');
 			return reload('your own WiFi did not start next to the WiFi uplink: trying it with 20 MHz');
 		}
-		silent = null;
+		silent = null; fine = 0;
 		if (!own_wifi(c, radio)) { searching = null; return; }
 		searching ??= t;
 		if (t - searching < PARK_AFTER) return;

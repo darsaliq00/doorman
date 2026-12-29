@@ -148,7 +148,10 @@ function save_rollback(configs, services) {
 	return null;
 }
 
-function apply(configs, services, change, seconds) {
+// answer_first: the services start a second later, so that the app gets its
+// answer before the WiFi it came over restarts. Without it, a phone on that
+// WiFi never learned that there was something to confirm.
+function apply(configs, services, change, seconds, answer_first) {
 	let busy = save_rollback(configs, services);
 	if (busy) return busy;
 
@@ -161,6 +164,11 @@ function apply(configs, services, change, seconds) {
 		return res;
 	}
 	for (let x in configs) c.commit(x);
+	if (answer_first) {
+		let r = arm_rollback(configs, seconds);
+		system('(sleep 1; ' + join('; ', services) + ') >/dev/null 2>&1 </dev/null &');
+		return r;
+	}
 	for (let s in services) system(s + ' >/dev/null 2>&1');
 	return arm_rollback(configs, seconds);
 }
@@ -215,6 +223,11 @@ function revert() {
 	return true;
 }
 
+// Which change is waiting, to tell one's own from another.
+function pending_id() {
+	return fs.stat(RB + '/pending') ? trim(fs.readfile(RB + '/id') ?? '') : '';
+}
+
 function pending_change() {
 	let t = +(trim(fs.readfile(RB + '/pending') ?? '0'));
 	return t ? { revert_at: t } : null;
@@ -237,5 +250,5 @@ function pkg_install(name) {
 
 return {
 	RUN, PING_TARGETS, cursor, ensure_dir, now, mono, sh, shq, parse_json, read_json, write_json, settings, small, seq, bump, event,
-	events, apply, apply_files, confirm, revert, pending_change, pkg_installed, pkg_install,
+	events, apply, apply_files, confirm, revert, pending_change, pending_id, pkg_installed, pkg_install,
 };
