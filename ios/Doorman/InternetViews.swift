@@ -302,6 +302,7 @@ struct UplinkView: View {
 func uplinkProblem(_ s: J) -> String {
     switch s["parked"].string {
     case "same": return "Not used: that network has the same addresses as your home network, so the router can't tell them apart. Change the home network's address, then join again."
+    case "channel": return "Not used: your own WiFi can't run on the channel of that network. Set the other network to another channel or to 2.4 GHz, then join again."
     case "range": return "Not connected: the network is out of reach, or the password is wrong. The router tries again when it needs it; your own WiFi stays on meanwhile."
     default: return "Not connected right now: wrong password, or the network is out of reach"
     }
@@ -426,6 +427,7 @@ struct FailoverView: View {
         let good = o["up"].bool && o["ok"].bool
         let parked = o["parked"].string
         let text = !o.exists ? "Not set up" : parked == "same" ? "Not used: same addresses as your home network"
+            : parked == "channel" ? "Not used: your own WiFi can't run on its channel"
             : parked == "range" ? "Out of reach. The router looks for it when the main connection fails" : !o["up"].bool ? "Not connected" : !o["ok"].bool ? "Connected, but no internet" : "Working · " + o["address"].string
         return DotRow(good ? .green : .orange, title, text + (used ? " · in use" : ""))
     }
@@ -445,10 +447,36 @@ struct FailoverView: View {
         LinkRow("Search WiFi networks", wifi ? "Use another WiFi network instead of \"\(b["device"].string)\"" : "Join another router's WiFi or a phone's hotspot as the backup") {
             UplinkScanView(backup: true)
         }
+        let ssid = b["device"].string
         if on {
-            TapRow("Turn off backup internet", "Only the main connection is used", danger: true) {
-                ui.ask("Turn off backup internet?", "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off", danger: true) { save(["on": false]) }
+            TapRow("Turn off backup internet", wifi ? "The router leaves \"\(ssid)\"" : "Only the main connection is used", danger: true) {
+                ui.ask("Turn off backup internet?", wifi ? leaving(s, ssid) : "A port used for it goes back to your home network. The internet drops for a few seconds.", "Turn off", danger: true) {
+                    if wifi { leave("Backup internet is off", true) } else { save(["on": false]) }
+                }
             }
+        } else if wifi && !ssid.isEmpty {
+            // Before 4.8.3 the router stayed on it.
+            TapRow("Leave \"\(ssid)\"", "The router is still set up for this WiFi network", danger: true) {
+                ui.ask("Leave \"\(ssid)\"?", leaving(s, ssid), "Leave", danger: true) { leave("The router left \"\(ssid)\"", false) }
+            }
+        }
+    }
+
+    private func leaving(_ s: J, _ ssid: String) -> String {
+        (s["main"]["up"].bool ? "" : "The main connection is down, so there will be no internet.\n\n")
+            + "The router leaves \"\(ssid)\" and forgets its password. Your WiFi goes back to its own channel and can drop for up to a minute, also on this iPhone."
+    }
+
+    private func leave(_ done: String, _ off: Bool) {
+        app.act(done) {
+            if off {
+                let set: [String: Any] = ["on": false]
+                try await app.api.change("failover_set", ["set": set])
+            }
+            // From 4.8.3 the router did both in one step.
+            var on = true
+            if off { on = try await app.api.get("uplink")["on"].bool }
+            if on { try await app.api.change("uplink_set", ["on": false]) }
         }
     }
 

@@ -1,5 +1,11 @@
 import Foundation
 
+/// The question may have reached the router, but no answer came back: its WiFi restarted, for example.
+struct NoAnswer: LocalizedError {
+    let text: String
+    var errorDescription: String? { text }
+}
+
 /// Talks to the router's Doorman agent (same API as the Android app): over the
 /// built-in tailnet, or directly over the phone's own network.
 struct Api {
@@ -29,7 +35,11 @@ struct Api {
                 text = String(data: data, encoding: .utf8) ?? ""
                 failed = (answer as? HTTPURLResponse).map { $0.statusCode / 100 != 2 } ?? false
             } catch {
-                throw AppError("Can't reach the router at \(r.url). Are you at home, or is your VPN on? (\(error.localizedDescription))")
+                let text = "Can't reach the router at \(r.url). Are you at home, or is your VPN on? (\(error.localizedDescription))"
+                // The other errors mean it never got there: nothing was changed.
+                let lost: [URLError.Code] = [.networkConnectionLost, .timedOut]
+                if let e = error as? URLError, lost.contains(e.code) { throw NoAnswer(text: text) }
+                throw AppError(text)
             }
         } else {
             try await Tailnet.ensureUp()
@@ -38,7 +48,12 @@ struct Api {
             } catch {
                 // What the router refuses comes as: 400 {"error": "why"}
                 let m = error.localizedDescription
-                guard let brace = m.firstIndex(of: "{") else { throw error }
+                guard let brace = m.firstIndex(of: "{") else {
+                    // "502 …" is an answer; without one, it may have been lost on the way back.
+                    let answered = m.count > 3 && m.prefix(3).allSatisfy { $0.isNumber }
+                    if answered || m.contains("not started") || m.contains("dial ") { throw error }
+                    throw NoAnswer(text: m)
+                }
                 text = String(m[brace...])
                 failed = true
             }
@@ -75,7 +90,10 @@ struct Api {
     /// confirm it once the router still answers.
     @discardableResult
     func change(_ action: String, _ body: [String: Any]) async throws -> J {
-        let r = try await post(action, body)
+        let asked = Date()
+        let r: J
+        do { r = try await post(action, body) }
+        catch let e as NoAnswer { return try await recover(action, body, asked, e) }
         guard r["confirm_within"].exists else { return r }
         // For as long as the router waits: when WiFi restarts, a phone can take
         // a minute to get back on it.
@@ -94,6 +112,31 @@ struct Api {
         }
         if last == nil { throw AppError("The phone was away too long, so the router put the old settings back. Try again.") }
         throw AppError("The router stopped answering; it will undo the change by itself. (\(last?.localizedDescription ?? ""))")
+    }
+
+    /// The WiFi went down before the answer to a change arrived. The router has
+    /// made the change all the same and waits for a yes, so give it as soon as
+    /// the router can be reached again.
+    private func recover(_ action: String, _ body: [String: Any], _ asked: Date, _ why: NoAnswer) async throws -> J {
+        let set = body["set"] as? [String: Any], on = body["on"] as? Bool ?? false
+        let made = J(data: Data((set?["backup"] as? Bool == true ? #"{"ok":true,"backup":true}"# : #"{"ok":true}"#).utf8))
+        while Date().timeIntervalSince(asked) < 100 {
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let info = try? await get("info") else { continue }
+            if info["pending_change"].exists {
+                guard let done = try? await post("confirm") else { continue }
+                if !done["nothing"].bool { return made }
+            } else if action == "failover_set", set?["on"] as? Bool == false {
+                guard let f = try? await get("failover") else { continue }
+                if !f["on"].bool { return made }
+                throw why
+            } else if action != "uplink_set" { throw why }
+            // The router confirms these by itself when they work.
+            guard let u = try? await get("uplink") else { continue }
+            if u["on"].bool == on && (!on || u["ssid"].string == set?["ssid"] as? String) { return made }
+            throw why
+        }
+        throw why
     }
 }
 

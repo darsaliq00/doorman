@@ -41,7 +41,7 @@ function bundle() {
 		section('Doorman errors', 'for f in ' + core.RUN + '/nft_error ' + core.RUN + '/steer_check.json /tmp/doorman-uninstall.log ' +
 			core.RUN + '/upgrade.log; do [ -s "$f" ] && { echo "--- $f"; tail -n 40 "$f"; }; done; true'),
 		section('Activity log (last 40)', '/usr/bin/doorman log 40'),
-		section('Interfaces', 'ip -br link; ip -br addr; echo; ubus call network.interface dump | ' +
+		section('Interfaces', '{ ip -br link && ip -br addr; } 2>/dev/null || { ip -o link; ip -o addr; }; echo; ubus call network.interface dump | ' +
 			"jsonfilter -e '@.interface[*]' 2>/dev/null | head -c 6000"),
 		section('Routes', 'ip route; ip -6 route; ip rule'),
 		section('Network config', 'uci show network'),

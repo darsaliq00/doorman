@@ -43,6 +43,11 @@ function backup_iface(c) {
 	return null;
 }
 
+// Is the backup a WiFi network that Doorman joined?
+function uses_wifi(c) {
+	return c.get('doorman', 'failover', 'on') == '1' && backup_iface(c) == WIFI && c.get('wireless', 'dm_uplink') == 'wifi-iface';
+}
+
 function enabled(c) { return c.get('doorman', 'failover', 'on') == '1'; }
 
 function lan_bridge(c) {
@@ -165,6 +170,9 @@ function change(c, f) {
 	};
 	c.set('doorman', 'failover', 'failover');
 	if (!f.on) {
+		// Off means off: the router doesn't stay on the other WiFi network.
+		if (uses_wifi(c)) require('doorman.uplink').leave(c);
+		z = wan_zone(c);
 		give_back();
 		if (c.get('network', 'wan', 'metric') == '' + MAIN_METRIC) c.delete('network', 'wan', 'metric');
 		c.delete('doorman', 'failover');
@@ -211,6 +219,7 @@ function set(f) {
 	f ??= {};
 	if (require('doorman.mode').behind()) return { error: 'this router is an access point: the main router handles the internet' };
 	heal_later();
+	if (!f.on && uses_wifi(core.cursor())) return require('doorman.uplink').apply_leave((c) => change(c, f));
 	return core.apply(['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload'], (c) => change(c, f));
 }
 
@@ -250,4 +259,4 @@ function tick() {
 	core.write_json(STATE, st);
 }
 
-return { status, set, change, tick, drop_front, heal_later, heal };
+return { status, set, change, uses_wifi, tick, drop_front, heal_later, heal };
