@@ -267,11 +267,11 @@ function web() {
 	if (!cr) return { error: 'connect AdGuard Home first', login: true };
 	let p = port();
 	// The tailscale firewall zone only lets in what Doorman allows.
-	let c = core.cursor();
-	if (c.get('firewall', 'tailscale') && c.get('firewall', 'doorman_agh', 'dest_port') != '' + p) {
+	let c = core.cursor(), zone = core.ts_zone(c);
+	if (zone && (c.get('firewall', 'doorman_agh', 'dest_port') != '' + p || c.get('firewall', 'doorman_agh', 'src') != zone)) {
 		c.set('firewall', 'doorman_agh', 'rule');
 		c.set('firewall', 'doorman_agh', 'name', 'Allow-AdGuard-Home-Tailscale');
-		c.set('firewall', 'doorman_agh', 'src', 'tailscale');
+		c.set('firewall', 'doorman_agh', 'src', zone);
 		c.set('firewall', 'doorman_agh', 'proto', 'tcp');
 		c.set('firewall', 'doorman_agh', 'dest_port', '' + p);
 		c.set('firewall', 'doorman_agh', 'target', 'ACCEPT');

@@ -71,6 +71,18 @@ function write_json(path, data) {
 	fs.rename(tmp, path);
 }
 
+// The name of the firewall zone Tailscale is in, or null. It can be Doorman's
+// own section or one made by hand, often without a section name (ts-zone.sh).
+function ts_zone(c) {
+	let found = null;
+	let words = (v) => split(type(v) == 'array' ? join(' ', v) : '' + (v ?? ''), /\s+/);
+	c.foreach('firewall', 'zone', (s) => {
+		if (!s.name || found) return;
+		if ('tailscale0' in words(s.device) || 'tailscale' in words(s.network) || s.name == 'tailscale') found = s;
+	});
+	return found?.name;
+}
+
 function shq(s) { return "'" + replace('' + s, /'/g, "'\\''") + "'"; }
 
 function settings() {
@@ -249,6 +261,6 @@ function pkg_install(name) {
 }
 
 return {
-	RUN, PING_TARGETS, cursor, ensure_dir, now, mono, sh, shq, parse_json, read_json, write_json, settings, small, seq, bump, event,
+	RUN, PING_TARGETS, cursor, ensure_dir, now, mono, sh, shq, ts_zone, parse_json, read_json, write_json, settings, small, seq, bump, event,
 	events, apply, apply_files, confirm, revert, pending_change, pending_id, pkg_installed, pkg_install,
 };

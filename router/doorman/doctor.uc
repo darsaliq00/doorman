@@ -58,6 +58,20 @@ function uci_get(cfg, sec, opt) {
 	}
 }
 
+// The firewall zone Tailscale is in. It can be Doorman's own section or one
+// made by hand, often without a section name (see ts-zone.sh).
+function ts_zone() {
+	let found = null;
+	let words = (v) => split(type(v) == 'array' ? join(' ', v) : '' + (v ?? ''), /\s+/);
+	try {
+		require('uci').cursor().foreach('firewall', 'zone', (s) => {
+			if (!s.name || found) return;
+			if ('tailscale0' in words(s.device) || 'tailscale' in words(s.network) || s.name == 'tailscale') found = s;
+		});
+	} catch (e) { }
+	return found;
+}
+
 // Small-router mode: chosen by the user (doorman.main.small = 1/0), or
 // automatically for routers with little RAM or flash.
 const SMALL_RAM_KB = 131072;   // 128 MB
@@ -204,9 +218,10 @@ function checks() {
 		let running = system('ps w | grep -q "[d]oorman watch"') == 0;
 		add('service', running ? 'ok' : 'warn', running ? 'Doorman is running' : 'Doorman is installed but not running', '',
 			running ? '' : '/etc/init.d/doorman enable && /etc/init.d/doorman start');
-		let zone = uci_get('firewall', 'tailscale', 'name');
+		let zone = ts_zone();
 		add('zone', zone ? 'ok' : 'warn', zone ? 'Tailscale firewall zone' : 'Tailscale firewall zone missing',
-			zone ? 'Only the Doorman API and LuCI are reachable from the tailnet.' : '',
+			!zone ? '' : uc(zone.input ?? '') == 'ACCEPT' ? 'This zone lets the tailnet reach everything on the router.' :
+			'Only what Doorman allows is reachable from the tailnet.',
 			zone ? '' : 'Run the Doorman installer again.');
 	}
 	return out;
