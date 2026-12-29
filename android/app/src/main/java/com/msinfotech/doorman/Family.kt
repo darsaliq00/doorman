@@ -73,6 +73,7 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
             p.optBoolean("paused") -> "Paused"
             p.optJSONObject("over")?.optBoolean("time") == true -> "Paused until midnight, today's time is used up"
             paused -> "Paused by the schedule"
+            p.optLong("homework_until") > 0 -> "Homework until ${OutagesPage.hm(p.optLong("homework_until"))}: no games, videos or social media"
             else -> "Internet on"
         }
         fun set(done: String, key: String, value: Any) = a.act(done) {
@@ -88,6 +89,12 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
             if (paused) buttons("+30 min" to { Family.bonus(a, id = id, minutes = 30) }, "+1 hour" to { Family.bonus(a, id = id, minutes = 60) }, outlined = true)
             else if (p.optJSONObject("over")?.optJSONArray("apps")?.length() ?: 0 > 0) buttons("+30 min for everything" to { Family.bonus(a, id = id, minutes = 30) }, outlined = true)
             else if (until > 0) buttons("End extra time" to { Family.bonus(a, id = id, minutes = 0) }, outlined = true)
+            if (p.has("homework_until")) {
+                val busy = p.optLong("homework_until") > 0; val tube = p.optBoolean("homework_youtube")
+                row("Homework mode", if (busy) "On until ${OutagesPage.hm(p.optLong("homework_until"))}. Tap to end or change it" else "Blocks games, videos and social media for a while. School sites stay on") {
+                    Family.homework(a, name, busy, tube) { done, h -> set(done, "homework", h) }
+                }
+            }
             row("Schedule", sched?.let { "Off ${it.from} to ${it.to}, ${Family.days(it.days)}" } ?: "No set times") {
                 Family.pickSchedule(a, name, sched) { s -> set(if (s == null) "Schedule removed" else "Schedule saved", "schedule", s?.let { Family.json(it) } ?: JSONObject.NULL) }
             }
@@ -155,6 +162,22 @@ object Family {
         a.act(if (minutes == 0) "Extra time ended" else "${minutes(minutes)} more, then the pause returns") {
             a.api.post("bonus", JSONObject().put("mac", mac).put("id", id).put("minutes", minutes))
         }
+
+    /** Start, change or end homework mode. [save] gets the message to show and what to send. */
+    fun homework(a: MainActivity, who: String, busy: Boolean, tube: Boolean, save: (String, JSONObject) -> Unit) {
+        val now = java.util.Calendar.getInstance()
+        val midnight = 24 * 60 - now.get(java.util.Calendar.HOUR_OF_DAY) * 60 - now.get(java.util.Calendar.MINUTE)
+        val times = listOf("1 hour" to 60, "2 hours" to 120, "3 hours" to 180, "Until midnight" to midnight)
+        val rows = times.map { it.first } + (if (busy) listOf("End homework mode") else emptyList()) +
+            (if (tube) "Block YouTube too\nIt's allowed during homework now" else "Allow YouTube during homework\nFor lessons on YouTube. It's blocked now")
+        MaterialAlertDialogBuilder(a).setTitle("Homework for $who").setTiles(rows.toTypedArray()) { _, i ->
+            when {
+                i < times.size -> save("Homework mode is on", JSONObject().put("minutes", times[i].second))
+                i == rows.size - 1 -> save(if (tube) "YouTube is blocked during homework" else "YouTube is allowed during homework", JSONObject().put("youtube", !tube))
+                else -> save("Homework mode has ended", JSONObject().put("minutes", 0))
+            }
+        }.setNegativeButton("Cancel", null).show()
+    }
 
     /** Pick two times of the day, then the days. */
     fun pickTimes(a: MainActivity, first: String, second: String, cur: Schedule, save: (Schedule) -> Unit) {

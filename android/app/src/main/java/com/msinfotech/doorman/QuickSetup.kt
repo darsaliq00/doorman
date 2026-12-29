@@ -46,6 +46,7 @@ object QuickSetup {
                             if (key.isNotEmpty()) b.put("key", key)
                             a.api.change("wifi_set", b)
                         }
+                        WifiCopy.after(a)
                         a.runOnUiThread { done(a) }
                     }
                 }

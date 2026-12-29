@@ -36,15 +36,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import tsbridge.Tsbridge
 import java.net.URI
 import javax.net.SocketFactory
 
 /**
  * The router's command line in a terminal of its own (Termux's), with the keys
- * a phone keyboard lacks. The router's side is the same as for the terminal in
- * the web view (RouterActivity): a ttyd for this one session, with a password
- * used once. That one stays in the menu.
+ * a phone keyboard lacks. The router starts an SSH server for this one session
+ * and lets in only a key made for it (SshConnection); older routers start a ttyd
+ * with a password used once, like the terminal in the web view (RouterActivity),
+ * which stays in the menu.
  */
 class TerminalActivity : AppCompatActivity() {
     private lateinit var term: TerminalView
@@ -53,7 +55,7 @@ class TerminalActivity : AppCompatActivity() {
     private lateinit var toolbar: MaterialToolbar
     private lateinit var keys: LinearLayout
     private lateinit var session: TerminalSession
-    private var connection: TtydConnection? = null
+    private var connection: TerminalLink? = null
     private var connecting: Job? = null
     /** The web terminal took over: its session must not be ended from here. */
     private var handedOver = false
@@ -143,13 +145,22 @@ class TerminalActivity : AppCompatActivity() {
                 val api = Api(this@TerminalActivity)
                 val host = URI(Prefs(this@TerminalActivity).routerUrl).host
                 if (!api.direct) Tailnet.ensureUp(this@TerminalActivity)
-                val t = api.post("terminal")
+                // Through the app's own Tailscale only with a library that can pass SSH along.
+                val key = if (api.direct || Tailnet.canForward) withContext(Dispatchers.Default) { SshConnection.Key() } else null
+                val t = api.post("terminal", JSONObject().apply { key?.let { put("key", it.public) } })
                 val port = t.optInt("port")
                 val auth = t.optString("auth")
                 val token = auth.removePrefix("Basic ")
-                val c = if (api.direct) {
-                    // Home WiFi without internet while mobile data is on: this must use the WiFi.
-                    val sockets = Lan.networkFor(this@TerminalActivity, host)?.socketFactory ?: SocketFactory.getDefault()
+                // Home WiFi without internet while mobile data is on: this must use the WiFi.
+                val sockets = Lan.networkFor(this@TerminalActivity, host)?.socketFactory.takeIf { api.direct } ?: SocketFactory.getDefault()
+                val c = if (key != null && t.optBoolean("ssh")) {
+                    val known = t.optJSONArray("hostkeys")?.strings().orEmpty(); val user = t.optString("user", "root")
+                    if (api.direct) link { open, out, end -> SshConnection(sockets, host, port, user, key, known, open, out, end) }
+                    else {
+                        val local = Tailnet.forward("$host:$port")
+                        link { open, out, end -> SshConnection(sockets, "127.0.0.1", local, user, key, known, open, out, end) }
+                    }
+                } else if (api.direct) {
                     link(sockets, host, port, mapOf("Authorization" to auth), token)
                 } else {
                     // The app's own Tailscale has no sockets for Android; its local proxy does the same (tsbridge/proxy.go).
@@ -163,18 +174,21 @@ class TerminalActivity : AppCompatActivity() {
         }
     }
 
-    private fun link(sockets: SocketFactory, host: String, port: Int, headers: Map<String, String>, token: String): TtydConnection {
+    private fun link(sockets: SocketFactory, host: String, port: Int, headers: Map<String, String>, token: String) =
+        link { open, out, end -> TtydConnection(sockets, host, port, headers, token, open, out, end) }
+
+    private fun link(make: (() -> Unit, (ByteArray) -> Unit, (String?) -> Unit) -> TerminalLink): TerminalLink {
         var opened = false
-        return TtydConnection(sockets, host, port, headers, token,
-            onOpen = {
+        return make(
+            {
                 opened = true
                 progress.visibility = View.GONE
                 // The size can have changed since the connection was asked for.
                 session.setRemote(connection)
                 connection?.resize(session.columns, session.rows)
             },
-            onOutput = { session.append(it, it.size) },
-            onClosed = { error ->
+            { session.append(it, it.size) },
+            { error ->
                 session.setRemote(null)
                 connection = null
                 if (!opened) failed(error)
@@ -193,8 +207,34 @@ class TerminalActivity : AppCompatActivity() {
         progress.visibility = View.GONE
         again.visibility = View.VISIBLE
         if (isFinishing) return
+        // An older OpenWrt, whose SSH server can't be started for one key only (router: terminal.uc).
+        if (why?.contains("needs ttyd") == true) {
+            MaterialAlertDialogBuilder(this).setTitle("The terminal needs ttyd")
+                .setMessage("Your router's own SSH server is too old for this. ttyd is a package of about 1 MB. It only runs while the terminal is open.")
+                .setPositiveButton("Install") { _, _ -> installTtyd() }.setNegativeButton("Cancel", null).show()
+            return
+        }
         MaterialAlertDialogBuilder(this).setTitle("Terminal").setMessage("Can't open it: ${why ?: "no answer from the router"}")
             .setPositiveButton("OK", null).show()
+    }
+
+    private fun installTtyd() {
+        progress.visibility = View.VISIBLE
+        again.visibility = View.GONE
+        lifecycleScope.launch {
+            try {
+                val api = Api(this@TerminalActivity)
+                api.post("pkg_install", JSONObject().put("name", "ttyd"))
+                var state = "running"
+                for (i in 0 until 90) {
+                    kotlinx.coroutines.delay(2000)
+                    state = try { api.get("pkg_job").optString("state") } catch (e: Exception) { "running" }
+                    if (state != "running") break
+                }
+                if (state == "done") connect() else failed("ttyd wasn't installed. Store shows why")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { failed(e.message) }
+        }
     }
 
     private fun ended(text: String) {

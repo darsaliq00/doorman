@@ -331,6 +331,9 @@ class DevicesPage(a: MainActivity) : Page(a) {
         add("Device", "Rename", d.label) { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } }
         val guess = DeviceTypes.of(a, d)
         if (d.canKind) add("Device", "Kind of device", listOf(guess.text, guess.why).filter { it.isNotEmpty() }.joinToString("\n")) { DeviceTypes.pick(a, d) }
+        listOf("maker", "model").mapNotNull { k -> d.said?.optString(k)?.takeIf { it.isNotEmpty() } }.distinct().joinToString(" ").takeIf { it.isNotEmpty() }?.let { m ->
+            add("Device", "Model", m) { a.info(d.label, "It calls itself \"$m\" on your network.") }
+        }
         if (d.canMove && SameDevice.choices(d, known).isNotEmpty())
             add("Device", "It had another MAC before", "Take over the settings and data use of an old entry") { SameDevice.pick(a, d, known) }
         if (MacFilter.isRandom(d.mac)) add("Device", "Private MAC address", "How to keep it the same") { SameDevice.tip(a) }

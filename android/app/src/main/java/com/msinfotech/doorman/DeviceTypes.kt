@@ -41,7 +41,7 @@ object DeviceTypes {
 
     fun of(context: Context, d: Device): Guess {
         val vendor = Vendors.of(context, d.mac).orEmpty()
-        val key = listOf(d.kind, d.name, d.hostname, vendor, d.hints).joinToString("\u0001")
+        val key = listOf(d.kind, d.name, d.hostname, vendor, d.hints, d.said).joinToString("\u0001")
         return known.getOrPut(key) {
             if (known.size > 500) known.clear()
             guess(rules(context), d, vendor)
@@ -65,7 +65,10 @@ object DeviceTypes {
             // One maker's TV boxes and routers: how it asks for an address tells them apart.
             if (vendor.isEmpty() || h == null) null else find("both", "$vendor ${h.optString("class")} ${h.optString("opts")}", "its maker and DHCP"),
         )
-        val best = hits.maxByOrNull { it.points } ?: return Guess(Kind.OTHER, "", "")
+        val best = hits.maxByOrNull { it.points }
+        // A TV that offers itself for casting is a TV, whoever made it. Only a name from a person says more.
+        kindOf(d.said?.optString("kind"))?.let { k -> if (best == null || best.from != "its name") return Guess(k, "", "Seen from what it tells other devices") }
+        if (best == null) return Guess(Kind.OTHER, "", "")
         val agree = hits.filter { it.rule.kind == best.rule.kind }
         // "Android" goes with a TV that runs it too, "iPhone or iPad" doesn't go with an iPad.
         val detail = best.rule.detail.ifEmpty { agree.firstOrNull { it.rule.detail.isNotEmpty() }?.rule?.detail.orEmpty() }

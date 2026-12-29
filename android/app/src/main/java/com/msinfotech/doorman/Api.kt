@@ -69,6 +69,8 @@ data class Device(
     val hints: JSONObject? = null,
     /** The router can keep what kind of device it is (4.6.0 or newer). */
     val canKind: Boolean = false,
+    /** What it calls itself on the network (router: said.uc): name, model, maker, kind; or null. */
+    val said: JSONObject? = null,
 ) {
     val label: String get() = name.ifEmpty { hostname.ifEmpty { "Unnamed device" } }
 }
@@ -248,6 +250,7 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 kind = if (d.isNull("kind")) null else d.optString("kind"),
                 hints = d.optJSONObject("hints"),
                 canKind = d.has("kind"),
+                said = d.optJSONObject("said"),
                 timeline = if (d.has("timeline")) d.optBoolean("timeline") else null,
             )
         }
