@@ -187,6 +187,7 @@ class GuardService : Service() {
             "dns_plain" to "Encrypted DNS stopped / works again",
             "odd_upload" to "A camera or smart device uploads far more than usual",
             "second_dhcp" to "A second router hands out addresses",
+            "port_closed" to "A port that was open for a while closed",
             "channel_moved" to "WiFi moved to a quieter channel at night",
             "schedule" to "Scheduled action ran",
             "selfcheck" to "Problem found after an update",
@@ -256,6 +257,7 @@ class GuardService : Service() {
                 "${formatBytes(d.optLong("used"))} today. Its biggest day in two weeks was ${formatBytes(d.optLong("usual"))}. If that isn't you, block it and change its password."
             "second_dhcp" -> "A second router hands out addresses" to "${d.optString("name").ifEmpty { d.optString("ip") }} (${d.optString("mac")})" +
                 (if (d.isNull("port")) "" else " on ${d.optString("port")}") + ". Devices that join may get no internet. Unplug it, or see Router → Network guard."
+            "port_closed" -> "Port ${d.optString("port")} is closed again" to "${d.optString("name").ifEmpty { "The port forward" }} was open for a while and closed by itself."
             "channel_moved" -> "WiFi moved to channel ${d.optInt("to")}" to "${if (d.optString("band") == "5g") "5 GHz" else "2.4 GHz"}: channel ${d.optInt("from")} had too many neighbours tonight."
             "channel_back" -> "WiFi stayed on its channel" to "Channel ${d.optInt("to")} looked better, but the WiFi didn't come back there, so the router went back to ${d.optInt("from")}."
             "schedule" -> "Scheduled: ${d.optString("title")}" to "Done by the router's schedule."

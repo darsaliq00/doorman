@@ -129,6 +129,7 @@ struct DeviceRow: View {
         else if dev.lastSeen > 0 { parts.append(Clock.seen(dev.lastSeen)) }
         else { parts.append(dev.mac) }
         if dev.allowUntil > 0 { parts.append("until " + DeviceDetail.until(dev.allowUntil)) }
+        if dev.only && dev.state == "approved" { parts.append("Internet only") }
         if let s = dev.speed, s.on { parts.append("Max " + s.text) }
         if !dev.profileName.isEmpty { parts.append(dev.profileName) }
         if !dev.vpnName.isEmpty { parts.append("VPN: " + dev.vpnName) }

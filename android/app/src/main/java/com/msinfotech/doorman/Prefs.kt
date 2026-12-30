@@ -163,6 +163,18 @@ class Prefs(context: Context) {
     fun walk(routerId: String): String = p.getString("walk_$routerId", "[]") ?: "[]"
     fun setWalk(routerId: String, v: String) = p.edit().putString("walk_$routerId", v).apply()
 
+    /** The rooms the room radar knows, per router: name and signal, as JSON. */
+    fun taught(routerId: String): String = p.getString("taught_$routerId", "{}") ?: "{}"
+    fun setTaught(routerId: String, v: String) = p.edit().putString("taught_$routerId", v).apply()
+
+    /** Where those rooms are on the house map, per router, as JSON. */
+    fun walkMap(routerId: String): String = p.getString("walkmap_$routerId", "{}") ?: "{}"
+    fun setWalkMap(routerId: String, v: String) = p.edit().putString("walkmap_$routerId", v).apply()
+
+    /** The texts of the house sheet, per router, as JSON. */
+    fun sheet(routerId: String): String = p.getString("sheet_$routerId", "{}") ?: "{}"
+    fun setSheet(routerId: String, v: String) = p.edit().putString("sheet_$routerId", v).apply()
+
     /** Pending devices already alerted about, per router, so each alerts once. */
     fun notified(routerId: String): Set<String> = p.getStringSet("notified_$routerId", emptySet()) ?: emptySet()
     fun setNotified(routerId: String, v: Set<String>) = p.edit().putStringSet("notified_$routerId", v).apply()

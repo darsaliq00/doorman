@@ -83,6 +83,7 @@ function features(who) {
 		schedules: attempt(() => length(filter(require('doorman.sched').list().schedules, (s) => s.enabled))),
 		people: who?.role == 'owner' ? users : null,
 		holiday: attempt(() => { let h = require('doorman.holiday').status(); return { on: h.on, until: h.until }; }),
+		cast: attempt(() => map(filter(require('doorman.cast').status().networks, (n) => n.on), (n) => n.name)),
 		watch: attempt(() => { let d = require('doorman.dhcpwatch').status(); return { odd: core.cursor().get('doorman', 'odd', 'on') == '1', dhcp: d.on && d.can, second: length(filter(d.found, (x) => !x.ok)) }; }),
 	};
 }

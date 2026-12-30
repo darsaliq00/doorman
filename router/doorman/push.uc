@@ -43,6 +43,7 @@ const EVENTS = [
 	{ id: 'ports', title: 'Bad cable or port', kinds: ['port_slow', 'port_errors', 'port_drops', 'port_loop'], on: true },
 	{ id: 'odd', title: 'A camera or smart device uploads far more than usual', kinds: ['odd_upload'], on: true, note: 'Pick the devices in the app: Router, Network guard' },
 	{ id: 'second_dhcp', title: 'A second router hands out addresses', kinds: ['second_dhcp'], on: true },
+	{ id: 'port_closed', title: 'A port that was open for a while closed', kinds: ['port_closed'], on: false },
 	{ id: 'dns', title: 'Encrypted DNS stopped or works again', kinds: ['dns_plain', 'dns_encrypted'], on: false },
 	{ id: 'failover', title: 'Switched to backup internet', kinds: ['failover', 'failback'], on: true },
 	{ id: 'loss', title: 'ISP dropping packets', kinds: ['isp_loss', 'isp_ok'], on: false },
@@ -123,6 +124,7 @@ function describe(kind, d) {
 	case 'port_drops': return [sprintf('%s keeps losing its link', d.name ?? d.port), sprintf('%d times in %d min. Often a loose plug or a bad cable.', d.times ?? 0, d.minutes ?? 60)];
 	case 'port_loop': return [sprintf('Loop on %s', d.name ?? d.port), 'A cable leads back to the switch. Unplug it, or the whole network gets slow.', true];
 	case 'odd_upload': return [who(d) + ' uploads far more than usual', sprintf('%s today. Its biggest day in two weeks was %s. If that isn\'t you, block it and change its password.', size_text(d.used), size_text(d.usual)), true];
+	case 'port_closed': return ['Port closed again', sprintf('%s (port %s) was open for a while and is closed now.', d.name || 'Port forward', d.port), false];
 	case 'second_dhcp': return ['A second router hands out addresses', sprintf('%s (%s)%s answers devices that join. They may get no internet. Unplug it, or put its cable in the LAN port and turn off its DHCP server.',
 		d.name || d.ip || 'A device', d.mac ?? '', d.port ? ' on ' + d.port : ''), true];
 	case 'channel_moved': return [sprintf('WiFi moved to channel %d', d.to ?? 0), sprintf('%s: channel %d had too many neighbours tonight.', d.band == '5g' ? '5 GHz' : '2.4 GHz', d.from ?? 0)];

@@ -244,6 +244,9 @@ function del(name, addr) {
 		let z = zone_of(c, name);
 		let zone = z?.name;
 		c.delete('network', name);
+		// Casting to it (cast.uc) ends with it.
+		let cast = filter(as_list(c.get('doorman', 'cast', 'network')), (n) => n != name);
+		if (length(cast)) c.set('doorman', 'cast', 'network', cast); else if (c.get('doorman', 'cast')) c.delete('doorman', 'cast', 'network');
 		if (c.get('dhcp', name) == 'dhcp') c.delete('dhcp', name);
 		c.foreach('dhcp', 'dhcp', (s) => { if (s.interface == name) c.delete('dhcp', s['.name']); });
 		if (zone) {

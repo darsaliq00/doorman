@@ -27,14 +27,18 @@ function good(code) {
 	return type(code) == 'string' && length(code) == 32 && st?.code == code && st.until > core.mono();
 }
 
-// How the router hears whoever asks: null when another access point does.
-function heard(ip) {
+function mac_of(ip) {
 	ip = replace(ip ?? '', /^::ffff:/, '');
 	if (!match(ip, /^[0-9a-f.:]+$/s)) return null;
-	let m = match(core.sh('ip neigh show ' + core.shq(ip) + ' 2>/dev/null'), /lladdr ([0-9a-f:]{17})/), mac = m?.[1];
+	return match(core.sh('ip neigh show ' + core.shq(ip) + ' 2>/dev/null'), /lladdr ([0-9a-f:]{17})/)?.[1] ?? null;
+}
+
+// How the router hears whoever asks: null when another access point does.
+function heard(ip) {
+	let mac = mac_of(ip);
 	if (!mac) return null;
 	let c = filter(require('doorman.wifidoc').clients().clients, (x) => x.mac == mac)[0];
 	return c ? { ssid: c.ssid, band: c.band, channel: c.channel, signal: c.signal, link: c.tx_mbps ?? null, rating: c.rating } : null;
 }
 
-return { begin, good, heard, MOST };
+return { begin, good, heard, mac_of, MOST };

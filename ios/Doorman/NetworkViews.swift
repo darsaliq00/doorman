@@ -515,7 +515,10 @@ struct ForwardsView: View {
                     ForEach(list.indices, id: \.self) { i in row(list[i]) }
                 }
                 if app.can("internet") { TapRow("Add port forward") { ui.open { ForwardForm(old: J(nil)) { set in
-                    app.act("Port forward added") { try await app.api.post("forward_add", set) }
+                    if !r["open_for"].bool { app.act("Port forward added") { try await app.api.post("forward_add", set) }; return }
+                    howLong { h in
+                        app.act(h > 0 ? "Open for \(plural(h, "hour"))" : "Port forward added") { try await app.api.post("forward_add", set.merging(["hours": h]) { a, _ in a }) }
+                    }
                 } } } }
             }
         }
@@ -524,7 +527,18 @@ struct ForwardsView: View {
 
     private func text(_ f: J) -> String {
         let inside = f["port"].text.map { ":" + $0 } ?? ""
-        return "\(f["proto"].string.uppercased().replacingOccurrences(of: " ", with: "+")) \(f["ext_port"].string) to \(f["ip"].string)\(inside)"
+        return "\(f["proto"].string.uppercased().replacingOccurrences(of: " ", with: "+")) \(f["ext_port"].string) to \(f["ip"].string)\(inside)" +
+            (f["until"].int > 0 ? "\nCloses by itself at \(Clock.stamp(f["until"].int))" : "")
+    }
+
+    private func howLong(_ pick: @escaping (Int) -> Void) {
+        let all = [1, 4, 24, 0]
+        ui.choose("Open for how long?", all.map { $0 == 0 ? Option("Always", "Until you close it") : Option(plural($0, "hour"), "Closes by itself, the rule stays in the list") }) { pick(all[$0]) }
+    }
+
+    private func openFor(_ f: J) {
+        let id = f["id"].string
+        howLong { h in app.act(h > 0 ? "Open for \(plural(h, "hour"))" : "Open") { try await app.api.post("forward_set", ["id": id, "hours": h]) } }
     }
 
     @ViewBuilder private func row(_ f: J) -> some View {
@@ -534,6 +548,7 @@ struct ForwardsView: View {
                 Button { menu(f) } label: { Text(f["name"].text ?? "Port forward").foregroundStyle(Color.primary).subtitle(text(f)) }.buttonStyle(.borderless)
                 Spacer()
                 Toggle("", isOn: Binding(get: { f["enabled"].bool }, set: { on in
+                    if on && f["until"].exists { openFor(f); return }
                     app.act(on ? "Port forward on" : "Port forward off") { try await app.api.post("forward_set", ["id": id, "enabled": on]) }
                 })).labelsHidden()
             }
@@ -542,7 +557,8 @@ struct ForwardsView: View {
 
     private func menu(_ f: J) {
         let id = f["id"].string
-        ui.choose(f["name"].text ?? "Port forward", [Option("Edit"), Option("Delete")]) { i in
+        ui.choose(f["name"].text ?? "Port forward", [Option("Edit"), Option("Delete")] + (f["until"].exists && f["enabled"].bool ? [Option("Open for how long", f["until"].int > 0 ? "Until " + Clock.stamp(f["until"].int) : "Always")] : [])) { i in
+            if i == 2 { openFor(f); return }
             if i == 0 {
                 ui.open {
                     ForwardForm(old: f) { set in

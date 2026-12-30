@@ -62,6 +62,7 @@ object Notify {
         val api = Api(context, routerId)
         val said = when (act) {
             "approve" -> { api.approve(mac); "Device approved" }
+            "only" -> { api.post("approve", org.json.JSONObject().put("mac", mac).put("only", true)); "Internet only" }
             "block" -> { api.block(mac); "Device blocked" }
             "more_yes", "more_no" -> {
                 api.post("ask_answer", org.json.JSONObject().put("mac", mac).put("ok", act == "more_yes"))
@@ -114,6 +115,7 @@ object Notify {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .apply { if (buttons) {
                 addAction(0, "Approve", action("approve", 1))
+                if (d.only != null) addAction(0, "Internet only", action("only", 3))
                 addAction(0, "Block", action("block", 2))
             } }
             .build()

@@ -212,16 +212,20 @@ fun LinearLayout.buttons(vararg items: Pair<String, () -> Unit>, outlined: Boole
 }
 
 /** Two choices side by side. */
-fun LinearLayout.toggle(first: String, second: String, secondOn: Boolean, pick: (Boolean) -> Unit) {
+fun LinearLayout.toggle(first: String, second: String, secondOn: Boolean, pick: (Boolean) -> Unit) = choose(listOf(first, second), if (secondOn) 1 else 0) { pick(it == 1) }
+
+/** A few choices side by side. */
+fun LinearLayout.choose(labels: List<String>, now: Int, pick: (Int) -> Unit) {
     val group = MaterialButtonToggleGroup(context).apply { isSingleSelection = true; isSelectionRequired = true }
-    val ids = listOf(first, second).map { label ->
+    val ids = labels.map { label ->
         val b = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         b.id = View.generateViewId(); b.text = label; b.isAllCaps = false
+        if (labels.size > 2) b.setPadding(context.dp(6), b.paddingTop, context.dp(6), b.paddingBottom)
         group.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         b.id
     }
-    group.check(ids[if (secondOn) 1 else 0])
-    group.addOnButtonCheckedListener { _, id, on -> if (on) pick(id == ids[1]) }
+    group.check(ids[now])
+    group.addOnButtonCheckedListener { _, id, on -> if (on) pick(ids.indexOf(id)) }
     addView(group, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         .apply { setMargins(context.dp(14), context.dp(10), context.dp(14), context.dp(4)) })
 }

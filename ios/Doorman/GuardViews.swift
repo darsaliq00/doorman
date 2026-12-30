@@ -293,10 +293,15 @@ struct WalkRoom: Codable, Identifiable {
     let band: String
     let mbps: Double
     var before: String?
+    var beforeSignal: Int?
+
+    @MainActor static func stored(_ app: AppState) -> [WalkRoom] {
+        if app.demo { return Demo.rooms }
+        return UserDefaults.standard.data(forKey: "walk_" + app.currentId).flatMap { try? JSONDecoder().decode([WalkRoom].self, from: $0) } ?? []
+    }
 
     var text: String { (signal.map { "\($0) dBm · " } ?? "") + String(format: "%.0f Mbps", mbps) + (band.isEmpty ? " · through another access point" : " · " + band) }
     var word: String { signal.map { $0 >= -58 ? "Very good" : $0 >= -66 ? "Good" : $0 >= -72 ? "Fair" : "Weak" } ?? "No signal value" }
-    var color: Color { signal.map { $0 >= -66 ? Color.green : $0 >= -72 ? Color.orange : Color.red } ?? Color.gray }
     var weak: Bool { signal.map { $0 < -72 } ?? false }
 }
 
@@ -307,35 +312,41 @@ struct WalkView: View {
     @StateObject private var ui = Popups()
     @State private var rooms: [WalkRoom] = []
     @State private var busy: String?
-    private static let names = ["Living room", "Bedroom", "Kitchen", "Bathroom", "Office", "Children's room", "Hall", "Upstairs", "Balcony", "Garden"]
+    @State private var task: Task<Void, Never>?
+    @StateObject private var progress = WalkProgress()
+    static let names = ["Living room", "Bedroom", "Kitchen", "Bathroom", "Office", "Children's room", "Hall", "Upstairs", "Balcony", "Garden"]
 
     var body: some View {
         Loader(load: { try await $0.need("walk", since: since) }) { at in
             List {
+                if let busy {
+                    MeasureProgress(room: busy, state: progress) { task?.cancel() }
+                } else {
+                LiveMeter(at: at)
                 Section {
-                    Button { if busy == nil { name(at) } } label: {
-                        HStack { Text(busy.map { "Measuring \($0)…" } ?? "Measure this room"); Spacer(); if busy != nil { ProgressView() } }
-                    }.disabled(busy != nil)
+                    TapRow("Measure this room") { name(at) }
                     Note("Go to a room, stand where you use the WiFi, and measure. It takes about 5 seconds and uses no internet data.")
                 }
                 if !rooms.isEmpty {
-                    Section("Rooms") {
-                        ForEach(rooms) { r in
-                            Button { again(r, at) } label: { DotRow(r.color, r.name + ": " + r.word, r.text + (r.before.map { "\nBefore: " + $0 } ?? "")).foregroundStyle(Color.primary) }
-                        }
-                        .onDelete { i in rooms.remove(atOffsets: i); keep() }
+                    Section("Your rooms") {
+                        RoomsSummary(rooms: rooms)
+                        ForEach(rooms) { r in Button { again(r, at) } label: { RoomRow(r: r) } }
+                            .onDelete { i in rooms.remove(atOffsets: i); keep() }
                     }
+                    Section { LinkRow("House map", "Your rooms as a picture, and where an access point fits") { HouseMapView() } }
                     Section { advice }
                     Section {
                         ShareLink(item: "WiFi walk test\n\n" + rooms.map { "\($0.name): \($0.word), \($0.text)" }.joined(separator: "\n")) { Text("Share") }
                         TapRow("Start over", danger: true) { ui.ask("Forget these rooms?", "All \(rooms.count) results are deleted on this phone.", "Forget", danger: true) { rooms = []; keep() } }
                     }
                 }
-                Section { Note("The signal is how the router hears this phone. The speed is between this phone and the router, not your internet speed; a slow router or phone limits it too. Keep the phone on WiFi and stand still while it measures.") }
+                Section { Note("The signal is how the router hears this phone. The speed is between this phone and the router, not your internet speed; a slow router or phone limits it too. What the signal is enough for is judged from the signal alone.") }
+                }
             }
         }
         .page("WiFi walk test", ui)
-        .onAppear { rooms = stored() }
+        .onAppear { rooms = WalkRoom.stored(app) }
+        .onDisappear { task?.cancel() }
     }
 
     @ViewBuilder private var advice: some View {
@@ -366,32 +377,38 @@ struct WalkView: View {
 
     private func measure(_ room: String, _ at: J) {
         busy = room
-        Task {
+        progress.reset()
+        task = Task {
             defer { busy = nil }
             do {
-                var r = app.demo ? WalkRoom(name: room, signal: -61, band: "5 GHz", mbps: 312) : try await Walk.measure(room, at)
-                r.before = rooms.first { $0.name == room }?.text
+                var r = app.demo ? WalkRoom(name: room, signal: -61, band: "5 GHz", mbps: 312) : try await Walk.measure(room, at, progress)
+                if Task.isCancelled { return }
+                let old = rooms.first { $0.name == room }
+                r.before = old?.text; r.beforeSignal = old?.signal
                 rooms.removeAll { $0.name == room }
                 rooms.append(r)
                 keep()
-            } catch { app.show("Failed: " + error.localizedDescription) }
+            } catch { if !Task.isCancelled { app.show("Failed: " + error.localizedDescription) } }
         }
     }
 
     private var key: String { "walk_" + app.currentId }
-    private func stored() -> [WalkRoom] {
-        if app.demo { return Demo.rooms }
-        return UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([WalkRoom].self, from: $0) } ?? []
-    }
     private func keep() { if !app.demo { UserDefaults.standard.set(try? JSONEncoder().encode(rooms), forKey: key) } }
 }
 
 /// The measuring: straight over the WiFi, with a code the router gave for this.
 enum Walk {
-    static func measure(_ room: String, _ at: J) async throws -> WalkRoom {
-        let base = "http://\(at["ip"].string):\(at["port"].int)/cgi-bin/api?code=\(at["code"].string)&a="
-        guard let look = URL(string: base + "walk_look"), let load = URL(string: base + "walk_data&mb=60") else { throw AppError("the router gave no address") }
-        func ask() async throws -> J {
+    private static func url(_ at: J, _ a: String) throws -> URL {
+        guard let u = URL(string: "http://\(at["ip"].string):\(at["port"].int)/cgi-bin/api?code=\(at["code"].string)&a=" + a) else { throw AppError("the router gave no address") }
+        return u
+    }
+
+    /// How the router hears this phone; empty when another access point has it.
+    static func heard(_ at: J) async throws -> J { try await heard(try url(at, "walk_look")) }
+    /// The router keeps this look for a minute: teaching a room, or searching a device.
+    static func look(_ at: J, fresh: Bool) async throws -> J { try await heard(try url(at, "walk_look&keep=" + (fresh ? "new" : "1"))) }
+
+    private static func heard(_ look: URL) async throws -> J {
             let config = URLSessionConfiguration.ephemeral
             config.allowsCellularAccess = false
             let session = URLSession(configuration: config)
@@ -401,11 +418,14 @@ enum Walk {
             let j = J(try? JSONSerialization.jsonObject(with: raw))
             if let e = j["error"].text { throw AppError(e + ". Open this page again") }
             return j["heard"]
-        }
-        let first = try await ask()
-        let mbps = try await RoomMeter().run(load)
+    }
+
+    static func measure(_ room: String, _ at: J, _ progress: WalkProgress) async throws -> WalkRoom {
+        let load = try url(at, "walk_data&mb=60")
+        let first = try await heard(at)
+        let mbps = try await RoomMeter { part, speeds in Task { @MainActor in progress.part = part; progress.speeds = speeds } }.run(load)
         // Heard again after the download: the value is fresher then.
-        let after = (try? await ask()) ?? first
+        let after = (try? await heard(at)) ?? first
         let h = after.exists ? after : first
         return WalkRoom(name: room, signal: h.exists ? h["signal"].int : nil, band: h.exists ? bandName(h["band"].string) : "", mbps: mbps)
     }
@@ -415,6 +435,11 @@ enum Walk {
 private final class RoomMeter: NSObject, URLSessionDataDelegate {
     private var start = Date(), from: Date?, to = Date(), bytes = 0.0
     private var done: CheckedContinuation<Double, Error>?
+    private var running: URLSessionTask?, stopped = false
+    // The speed of each quarter second, for the picture on screen only.
+    private var speeds: [Double] = [], some = 0.0, someFrom = Date()
+    private let tell: (Double, [Double]) -> Void
+    init(_ tell: @escaping (Double, [Double]) -> Void) { self.tell = tell }
 
     func run(_ url: URL) async throws -> Double {
         let config = URLSessionConfiguration.ephemeral
@@ -424,14 +449,23 @@ private final class RoomMeter: NSObject, URLSessionDataDelegate {
         queue.maxConcurrentOperationCount = 1
         let session = URLSession(configuration: config, delegate: self, delegateQueue: queue)
         defer { session.invalidateAndCancel() }
-        return try await withCheckedThrowingContinuation { c in
-            queue.addOperation { self.done = c; self.start = Date(); session.dataTask(with: url).resume() }
-        }
+        return try await withTaskCancellationHandler { try await withCheckedThrowingContinuation { c in
+            queue.addOperation {
+                self.done = c; self.start = Date(); self.someFrom = self.start
+                let t = session.dataTask(with: url)
+                self.running = t
+                t.resume()
+                if self.stopped { t.cancel() }
+            }
+        } } onCancel: { queue.addOperation { self.stopped = true; self.running?.cancel() } }
     }
 
     func urlSession(_ s: URLSession, dataTask t: URLSessionDataTask, didReceive data: Data) {
         let now = Date(), age = now.timeIntervalSince(start)
         if age > 0.5 { if from == nil { from = now } else { bytes += Double(data.count) }; to = now }
+        some += Double(data.count)
+        let part = now.timeIntervalSince(someFrom)
+        if part > 0.25 { speeds.append(some * 8 / part / 1_000_000); some = 0; someFrom = now; tell(min(age / 4, 1), speeds) }
         if age > 4 { t.cancel() }
     }
 

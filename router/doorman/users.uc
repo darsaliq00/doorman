@@ -170,12 +170,12 @@ need('devices', 'odd_set dhcp_watch_set dhcp_look presence_set approve unapprove
 need('limits', 'family_add family_set family_del bonus ask_set ask_answer offload_off');
 need('guest', 'guest_setup guest_enable guest_rotate portal_set portal_kick');
 need('tests', 'speeds_set ping traceroute speedtest bloat_test ports_scan');
-need('wifi', 'night_channel_set wifi_set wifi_adopt wifikeys_set wifikey_add wifikey_del radio_set wifi_scan wifi_steer_set mesh_setup mesh_remove mesh_link mesh_link_close mesh_profile mesh_node_add mesh_node_del');
+need('wifi', 'only_wifi night_channel_set wifi_set wifi_adopt wifikeys_set wifikey_add wifikey_del radio_set wifi_scan wifi_steer_set mesh_setup mesh_remove mesh_link mesh_link_close mesh_profile mesh_node_add mesh_node_del');
 need(['restart', 'wifi'], 'wifi_restart');
 need(['restart', 'internet'], 'wan_reconnect');
 need('restart', 'reboot led_set lights port_lights rgb_set');
 need('adblock', 'adguard_login adguard_setup adguard_dns adguard_set adguard_filter adguard_refresh adguard_rule adguard_web');
-need('internet', 'lan_set fixed_add fixed_del forward_add forward_set forward_del ddns_set sqm_set game_set game_gamers failover_set wan_set ' +
+need('internet', 'lan_set fixed_add fixed_del forward_add forward_set forward_del cast_set ddns_set sqm_set game_set game_gamers failover_set wan_set ' +
 	'iface_action iface_edit iface_add iface_delete device_edit uplink_scan uplink_set network_access network_add network_delete ' +
 	'jack_set jack_restart jack_blink switch_set dns_set vpn_add vpn_set vpn_delete mode_set dhcp_server vlan_add vlan_edit vlan_delete');
 need('logs', 'diagnostics');
@@ -189,7 +189,7 @@ need('doorman', 'pkg_upload pkg_updates_set remote_set');
 need(ALL, 'confirm undo');
 
 // Looking is open to everyone, except this.
-const READS = { services: 'system', users: 'owner', relays: 'owner', wifi_profile: 'wifi', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
+const READS = { rooms: 'owner', room_find: 'owner', services: 'system', users: 'owner', relays: 'owner', wifi_profile: 'wifi', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
 
 function has(who, p) {
 	if (who.role == 'owner') return true;
@@ -210,7 +210,7 @@ function needs(action, b) {
 	if (action != 'device_set') return [NEEDS[action] ?? 'owner'];
 	let out = {};
 	for (let f in (b ? keys(b) : ['name', 'paused', 'vpn']))
-		if (f != 'mac') out[f in ['name', 'presence', 'kind'] ? 'devices' : f == 'vpn' ? 'internet' : 'limits'] = true;
+		if (f != 'mac') out[f in ['name', 'presence', 'kind', 'only'] ? 'devices' : f == 'vpn' ? 'internet' : 'limits'] = true;
 	return length(out) ? keys(out) : ['devices'];
 }
 

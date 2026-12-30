@@ -35,6 +35,7 @@ enum Places {
         Place("DHCP and addresses", "Router address, fixed addresses", "number", "ip lan 192.168 netmask subnet dhcp range pool lease static reserve fixed") { LanView() },
         Place("Port forwarding", "Open a port to a device at home", "arrow.left.arrow.right", "open port nat game server") { ForwardsView() },
         Place("Networks", "Keep IoT, cameras, guests apart", "square.3.layers.3d", "vlan iot cameras separate subnet") { NetworksView() },
+        Place("Cast between networks", "Chromecast, speakers, printers in another network", "airplayvideo", "chromecast airplay printer tv speaker iot mdns ssdp bonjour avahi reflector") { CastView() },
         Place("Interfaces", "Ports, bridges and VLANs", "cable.connector", "wan lan bridge port network restart vlan") { InterfacesView() },
         Place("Network guard", "Strange uploads, a second router", "shield.lefthalf.filled", "strange upload camera hacked smart device second router dhcp server rogue security") { GuardView() },
         Place("Holiday mode", "Guests off, new devices blocked, daily report", "beach.umbrella", "vacation away travel trip absent house empty") { HolidayView() },
@@ -48,6 +49,7 @@ enum Places {
         Place("Open port check", "Risky services on your devices, and ports open to the internet", "exclamationmark.shield", "security risky telnet scan cameras vulnerable", needs: ["tests", "logs"]) { PortCheckView() },
         Place("Schedules", "Restart, guest WiFi, lag test", "calendar.badge.clock", "weekly restart timer night automatic") { SchedulesView() },
         Place("Programs", "What runs on the router: start, stop, restart", "gearshape.2", "services start stop restart daemon init.d", needs: ["system"]) { ProgramsView() },
+        Place("House sheet", "To print: WiFi with QR, what to do without internet", "printer", "print pdf guests babysitter wifi qr instructions emergency") { HouseSheetView() },
         Place("Weekly report", "Data, devices and outages", "chart.bar.doc.horizontal", "sunday summary data devices outages") { WeeklyView() },
         Place("Activity log", "Who changed what, with undo", "clock.arrow.circlepath", "history who changed undo") { ActivityView() },
     ]
@@ -62,6 +64,7 @@ enum Places {
         Place("Theme", "Light, dark, colours, snow", "paintpalette", "mode night day pitch black oled colours colors look appearance style winter christmas") { LookView() },
         Place("Alerts", "The router's news as notifications", "bell", "notifications sound mute background") { AlertsView() },
         Place("Alerts sent by the router", "To ntfy, Telegram or Discord, also while this phone sleeps", "paperplane", "push webhook bot channel notifications", needs: ["system"]) { RouterAlertsView() },
+        Place("Siri and Shortcuts", "Pause the kids, guest WiFi, game mode: by voice", "mic", "voice hey siri automation action button quick") { SiriView() },
         Place("App lock", "Face ID, Touch ID or passcode", "faceid", "fingerprint face pin security") { LockView() },
         Place("Routers and Tailscale", "Switch, add or change a router", "wifi.router", "settings token address connection switch add another sign in") { SettingsView() },
         Place("Check for updates", "App and router, from GitHub", "arrow.triangle.2.circlepath", "doorman new version upgrade") { UpdatesView() },
@@ -80,6 +83,9 @@ enum Places {
         Place("Passwords per person", "An own WiFi password for everyone", "person.2", "each user remove one psk family", needs: ["wifi"]) { WifiKeysView(guest: false) },
         Place("Copy WiFi to access points", "Same names and passwords on all routers", "square.on.square", "sync ap roaming", needs: ["wifi"]) { WifiCopyView() },
         Place("WiFi doctor", "Signal of every device", "stethoscope", "signal weak slow") { WifiDoctorView() },
+        Place("House map", "The rooms of the walk test as a picture", "map", "floor plan rooms heatmap coverage access point where") { HouseMapView() },
+        Place("WiFi radar", "Your devices, the way to the router, and the networks around", "dot.radiowaves.left.and.right", "device signal weak far near find router direction compass neighbours networks nearby") { RadarPage() },
+        Place("Room radar", "Which room a phone is in, and who a stranger on your WiFi is", "person.fill.questionmark", "which room phone where locate stranger unknown device who intruder neighbour find teach", needs: ["owner"]) { RoomRadarView() },
         Place("WiFi walk test", "Measure every room with this phone", "figure.walk", "room signal strength speed dead spot coverage weak access point where") { WalkView() },
         Place("Best channel", "A quieter WiFi channel", "dial.low", "scan quiet interference neighbours slow", needs: ["wifi"]) { ChannelView() },
         Place("Mesh WiFi", "More range with a second router", "point.3.connected.trianglepath.dotted", "second router extender repeater range 802.11s node coverage") { MeshView() },
@@ -219,6 +225,7 @@ struct RouterView: View {
             guard let n = on?["schedules"], n.exists else { return nil }
             return n.int == 0 ? "None on" : "\(n.int) on"
         case "Network guard": return on.flatMap { $0["watch"].exists ? GuardView.summary($0["watch"]) : nil }
+        case "Cast between networks": return on.flatMap { CastView.summary($0["cast"]) }
         case "Holiday mode": return on.flatMap { HolidayView.summary($0["holiday"]) }
         case "People":
             guard let n = on?["people"], n.exists else { return nil }

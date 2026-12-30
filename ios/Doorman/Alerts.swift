@@ -44,6 +44,7 @@ final class Alerts: ObservableObject {
         ("dns_plain", "Encrypted DNS stopped / works again"),
         ("odd_upload", "A camera or smart device uploads far more than usual"),
         ("second_dhcp", "A second router hands out addresses"),
+        ("port_closed", "A port that was open for a while closed"),
         ("channel_moved", "WiFi moved to a quieter channel at night"),
         ("schedule", "Scheduled action ran"),
         ("selfcheck", "Problem found after an update"),
@@ -166,6 +167,7 @@ final class Alerts: ObservableObject {
         case "dns_plain": return ("Encrypted DNS doesn't answer", "The router asks \(d["provider"].string) without encryption until it is back.")
         case "dns_encrypted": return ("Encrypted DNS works again", "Lookups through \(d["provider"].string) are encrypted again.")
         case "odd_upload": return (who(d) + " uploads far more than usual", "\(formatBytes(d["used"].double)) today. Its biggest day in two weeks was \(formatBytes(d["usual"].double)). If that isn't you, block it and change its password.")
+        case "port_closed": return ("Port \(d["port"].string) is closed again", "\(d["name"].text ?? "The port forward") was open for a while and closed by itself.")
         case "second_dhcp": return ("A second router hands out addresses", "\(d["name"].text ?? d["ip"].string) (\(d["mac"].string))" + (d["port"].text.map { " on " + $0 } ?? "") + ". Devices that join may get no internet. Unplug it, or see Router, Network guard.")
         case "channel_moved": return ("WiFi moved to channel \(d["to"].int)", "\(bandName(d["band"].string)): channel \(d["from"].int) had too many neighbours tonight.")
         case "channel_back": return ("WiFi stayed on its channel", "Channel \(d["to"].int) looked better, but the WiFi didn't come back there, so the router went back to \(d["from"].int).")

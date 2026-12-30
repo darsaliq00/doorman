@@ -63,7 +63,7 @@ function all() {
 			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
 			speed: require('doorman.slow').read(s), presence: s.presence == '1',
 			vpn: s.vpn ?? null, timeline: s.timeline == '1', profile: s.profile ?? null, bonus_until: +(s.bonus_until ?? 0),
-			allow_until: +(s.allow_until ?? 0), pause_until: s.paused == '1' ? +(s.pause_until ?? 0) : 0,
+			allow_until: +(s.allow_until ?? 0), only: s.only == '1', pause_until: s.paused == '1' ? +(s.pause_until ?? 0) : 0,
 			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] }, was: as_list(s.was), kind: s.kind ?? null,
 		});
 	});
@@ -147,6 +147,7 @@ function apply_rules() {
 	// Only well-formed MACs, each once (a duplicate or odd one fails the whole load).
 	let uniq = (l) => { let s = {}; for (let m in l) { m = norm_mac(m); if (m) s[m] = true; } return sort(keys(s)); };
 	ok = uniq(ok); bad = uniq(bad); pz = uniq(pz);
+	let only = require('doorman.only').rules(uniq(map(filter(devs, (d) => d.only && d.state == 'approved'), (d) => d.mac)), st.lan);
 	let el = (l) => length(l) ? sprintf('elements = { %s }', join(', ', l)) : '';
 	let verdict = st.enforce ? 'counter drop' : 'counter';
 	let lan = st.lan;
@@ -176,17 +177,17 @@ table inet doorman {
 		iifname "${lan}" update @up6 { ip6 saddr }
 		oifname "${lan}" update @down6 { ip6 daddr }
 	}
-${vpn_rules(devs, uniq)}${require('doorman.block').rules(devs, uniq, lan)}${require('doorman.family').ask_rules(lan)}${require('doorman.slow').rules(devs, profs, norm_mac, lan)}}
+${vpn_rules(devs, uniq)}${require('doorman.block').rules(devs, uniq, lan)}${require('doorman.family').ask_rules(lan)}${require('doorman.slow').rules(devs, profs, norm_mac, lan)}${only.inet}}
 `;
 	let br = `
 table bridge doorman {
 	set approved { type ether_addr; ${el(ok)} }
 	set blocked { type ether_addr; ${el(bad)} }
-	chain check {
+${only.set}	chain check {
 		type filter hook forward priority filter - 5; policy accept;
 		meta ibrname "${bridge}" ether saddr @blocked counter drop comment "doorman: blocked"
 		meta ibrname "${bridge}" ether saddr != @approved ${verdict} comment "doorman: not approved"
-	}
+${only.bridge}	}
 }
 `;
 	core.ensure_dir(core.RUN);
@@ -502,20 +503,27 @@ function add_bulk(text, state) {
 }
 
 // hours: approved for so long only, then it waits again (expire).
-function set_state(mac, state, hours) {
+// only: internet only, kept away from the other devices (only.uc).
+function set_state(mac, state, hours, only) {
 	mac = norm_mac(mac);
 	if (!mac || !(state in ['approved', 'blocked', 'pending'])) return { error: 'bad mac or state' };
 	let c = core.cursor();
 	if (!c.get('doorman', sid(mac))) return { error: 'unknown device' };
 	if (hours != null && (state != 'approved' || !match('' + hours, /^[0-9]{1,3}$/s) || +hours < 1)) return { error: 'give the hours, 1 to 999' };
+	let why = only && state == 'approved' ? require('doorman.only').why() : null;
+	if (why) return { error: why };
 	c.set('doorman', sid(mac), 'state', state);
 	if (hours != null) c.set('doorman', sid(mac), 'allow_until', '' + (core.now() + hours * 3600));
 	else c.delete('doorman', sid(mac), 'allow_until');
+	if (only && state == 'approved') c.set('doorman', sid(mac), 'only', '1');
+	else c.delete('doorman', sid(mac), 'only');
 	if (state != 'pending') on_its_own(c, mac);
 	c.commit('doorman');
 	core.event('device_' + state, { mac });
 	let ok = apply_rules();
 	if (state == 'blocked') wifi_bans([mac]);
+	// wifi: false: devices on this WiFi could still reach each other (only.prepare).
+	if (ok && only) return { ok: true, wifi: require('doorman.only').wifi_ready() };
 	return ok ? { ok: true } : { error: 'firewall update failed: ' + (rules_error() ?? 'unknown error') };
 }
 
@@ -597,6 +605,13 @@ function set_fields(mac, f) {
 		if (f.presence) c.set('doorman', sid(mac), 'presence', '1');
 		else c.delete('doorman', sid(mac), 'presence');
 	}
+	if ('only' in f) {
+		if (f.only && c.get('doorman', sid(mac), 'state') != 'approved') return { error: 'approve the device first' };
+		let why = f.only ? require('doorman.only').why() : null;
+		if (why) return { error: why };
+		if (f.only) c.set('doorman', sid(mac), 'only', '1');
+		else c.delete('doorman', sid(mac), 'only');
+	}
 	// A VPN profile's id, or null for the normal internet.
 	if ('vpn' in f) {
 		if (f.vpn && !require('doorman.vpn').exists(c, f.vpn)) return { error: 'no such VPN profile' };
@@ -616,10 +631,11 @@ function set_fields(mac, f) {
 		apply_rules();
 		return { error: 'this router\'s firewall can\'t limit speed: ' + why };
 	}
-	if (!applied && ('vpn' in f || 'blocks' in f)) return { error: 'the firewall didn\'t take the change: ' + (rules_error() ?? 'unknown error') };
+	if (!applied && ('vpn' in f || 'blocks' in f || 'only' in f)) return { error: 'the firewall didn\'t take the change: ' + (rules_error() ?? 'unknown error') };
 	// Open connections keep their old way out: close them, so the device
 	// opens new ones through the VPN (or without it), and not to a blocked site.
-	if ('vpn' in f || 'blocks' in f || 'profile' in f) cut([mac]);
+	if ('vpn' in f || 'blocks' in f || 'profile' in f || f.only) cut([mac]);
+	if (f.only) return { ok: true, wifi: require('doorman.only').wifi_ready() };
 	return { ok: true };
 }
 

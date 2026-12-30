@@ -23,9 +23,9 @@ const DIR = core.RUN + '/buttons', PIDF = core.RUN + '/buttons.pid', OFFSET = co
 const KEEP = 86400, UNDO = 300, OLD = 300;
 const POLL = 50;                               // seconds one question waits at Telegram
 const WAIT = [2, 5, 15, 30, 60];               // after errors
-const NEW = ['ap', '24', 'bl'];
-const DONE = { ap: 'Approved', '24': 'Allowed for 24 hours', bl: 'Blocked' };
-const STATE = { ap: 'approved', '24': 'approved', bl: 'blocked' };
+const NEW = ['ap', '24', 'io', 'bl'];
+const DONE = { ap: 'Approved', '24': 'Allowed for 24 hours', io: 'Allowed, internet only', bl: 'Blocked' };
+const STATE = { ap: 'approved', '24': 'approved', io: 'approved', bl: 'blocked' };
 
 const SHARED = 'another router or program uses the same bot: make one for this router alone';
 
@@ -56,18 +56,24 @@ function all() {
 }
 
 function markup(n, codes) {
-	let names = { ap: '✅ Approve', '24': '⏳ 24 hours', bl: '🚫 Block', un: '↩️ Undo' };
-	return { inline_keyboard: length(codes) ? [map(codes, (k) => ({ text: names[k], callback_data: k + ':' + n }))] : [] };
+	let names = { ap: '✅ Approve', '24': '⏳ 24 hours', io: '🌐 Internet only', bl: '🚫 Block', un: '↩️ Undo' };
+	let row = (l) => map(l, (k) => ({ text: names[k], callback_data: k + ':' + n }));
+	// Four in one row would be cut off on a phone.
+	return { inline_keyboard: length(codes) > 3 ? [row(slice(codes, 0, 2)), row(slice(codes, 2))] : length(codes) ? [row(codes)] : [] };
 }
 
 function device(mac) { return filter(dev().all(), (d) => d.mac == mac)[0]; }
+
+// Where the firewall can't keep a device apart, there is no button for it.
+function fresh() { return require('doorman.only').why() ? filter(NEW, (k) => k != 'io') : NEW; }
 
 // Buttons for the alert about this device, or null. n is the alert's own
 // number, so an alert that is sent again keeps its buttons.
 function offer(f, n, mac, text) {
 	if (!active(f) || !core.settings().enforce || device(mac)?.state != 'pending') return null;
-	save(n, { mac, allowed: NEW, chat: f.chat, until: core.mono() + KEEP, text });
-	return markup(n, NEW);
+	let can = fresh();
+	save(n, { mac, allowed: can, chat: f.chat, until: core.mono() + KEEP, text });
+	return markup(n, can);
 }
 
 // The alert arrived: its number at Telegram, to take the buttons off later.
@@ -106,15 +112,15 @@ function act(action, body, run) {
 	return r;
 }
 
-function change(mac, state, hours) {
-	return act(state == 'blocked' ? 'block' : state == 'pending' ? 'unapprove' : 'approve', { mac, hours }, () => dev().set_state(mac, state, hours));
+function change(mac, state, hours, only) {
+	return act(state == 'blocked' ? 'block' : state == 'pending' ? 'unapprove' : 'approve', { mac, hours, ...(only ? { only: true } : {}) }, () => dev().set_state(mac, state, hours, only));
 }
 
 function state_text(d) { return !d ? 'It is no longer in the list' : d.state == 'approved' ? 'Approved' : d.state == 'blocked' ? 'Blocked' : 'Waiting'; }
 
 // One tap. Returns what the person sees for a moment, or null when that is done.
 function tap(f, q) {
-	let data = type(q.data) == 'string' ? q.data : '', m = match(data, /^(ap|24|bl|un):([0-9a-f]{12})$/s), scr = match(data, /^m:([0-9a-f]{12}):([0-9]{1,2})$/s);
+	let data = type(q.data) == 'string' ? q.data : '', m = match(data, /^(ap|24|io|bl|un):([0-9a-f]{12})$/s), scr = match(data, /^m:([0-9a-f]{12}):([0-9]{1,2})$/s);
 	if (!m && !scr) return 'This button is not known';
 	// The person and the chat, both. A stranger's tap doesn't use the button up.
 	if (type(q.from?.id) != 'int' || '' + q.from.id != f.chat || '' + (q.message?.chat?.id ?? '') != f.chat) return 'You may not do this';
@@ -133,13 +139,13 @@ function tap(f, q) {
 		let r = change(e.mac, 'pending');
 		if (r.error) return 'Failed: ' + r.error;
 		drop(n);
-		let x = nonce();
-		save(x, { mac: e.mac, allowed: NEW, chat: f.chat, until: core.mono() + KEEP, text: e.text, message });
-		edit(f, e, message, e.text, x, NEW);
+		let x = nonce(), can = fresh();
+		save(x, { mac: e.mac, allowed: can, chat: f.chat, until: core.mono() + KEEP, text: e.text, message });
+		edit(f, e, message, e.text, x, can);
 		return 'Undone: it waits again';
 	}
 	if (d?.state != 'pending') { drop(n); edit(f, e, message, e.text + '\n\n' + state_text(d), n, []); return state_text(d) + ' already'; }
-	let r = change(e.mac, STATE[what], what == '24' ? 24 : null);
+	let r = change(e.mac, STATE[what], what == '24' ? 24 : null, what == 'io');
 	if (r.error) return 'Failed: ' + r.error;
 	drop(n);
 	let x = nonce(), text = sprintf('%s\n\n%s %s at %s', e.text, what == 'bl' ? '🚫' : '✅', DONE[what], hm());

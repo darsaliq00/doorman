@@ -141,6 +141,13 @@ abstract class ToggleTile : TileService() {
         super.onClick()
         val tile = qsTile ?: return
         if (tile.state == Tile.STATE_UNAVAILABLE) { onStartListening(); return }
+        // Not for whoever finds the locked phone, nor past the app lock.
+        if (AppLock.on(this)) { Toast.makeText(applicationContext, "Doorman is locked: open the app", Toast.LENGTH_LONG).show(); return }
+        if (isLocked) unlockAndRun { flip() } else flip()
+    }
+
+    private fun flip() {
+        val tile = qsTile ?: return
         val on = tile.state != Tile.STATE_ACTIVE
         show(on, "Switching…")
         scope.launch {
@@ -181,4 +188,61 @@ class GuestTile : ToggleTile() {
     override suspend fun read(api: Api): Boolean? =
         api.get("wifi").optJSONObject("guest")?.let { if (!it.optBoolean("exists")) null else it.optBoolean("enabled") }
     override suspend fun write(api: Api, on: Boolean) { api.post("guest_enable", JSONObject().put("on", on)) }
+}
+
+/** Pauses every family profile at once, and lets them go on. */
+class KidsTile : ToggleTile() {
+    override val label = "Pause the kids"
+    override val iconRes = R.drawable.ic_m_pause
+    private suspend fun profiles(api: Api) = api.get("family").optJSONArray("profiles")?.objects().orEmpty()
+    override suspend fun read(api: Api): Boolean? = profiles(api).let { l -> if (l.isEmpty()) null else l.all { it.optBoolean("paused") } }
+    override suspend fun write(api: Api, on: Boolean) = pauseAll(api, on)
+
+    companion object {
+        suspend fun pauseAll(api: Api, on: Boolean) {
+            val l = api.get("family").optJSONArray("profiles")?.objects().orEmpty()
+            if (l.isEmpty()) throw IllegalStateException("no family profiles yet")
+            l.filter { it.optBoolean("paused") != on }.forEach {
+                api.post("family_set", JSONObject().put("id", it.optString("id")).put("set", JSONObject().put("paused", on)))
+            }
+        }
+    }
+}
+
+/** Router, This app: the quick settings tiles, each with a button that adds it. */
+class QuickButtonsPage(a: MainActivity) : SubPage(a) {
+    override val title = "Quick buttons"
+    override suspend fun load() {}
+
+    override fun render(root: android.widget.LinearLayout) {
+        root.note("Buttons in the panel you pull down from the top of the screen. They work without opening Doorman, also away from home.")
+        root.sectionTitle("Add a button")
+        root.card {
+            TILES.forEach { t -> row(t.title, t.text, icon = t.icon) { add(t) } }
+        }
+        root.note("They ask for your fingerprint or PIN while the phone is locked. With the app lock on they don't switch anything: open Doorman instead.")
+    }
+
+    private class T(val cls: Class<*>, val title: String, val text: String, val icon: Int)
+
+    private fun add(t: T) {
+        val by = "Pull down the panel twice, tap the pencil, and drag \"${t.title}\" to the others."
+        if (android.os.Build.VERSION.SDK_INT < 33) { a.info("Add it by hand", by); return }
+        val m = a.getSystemService(android.app.StatusBarManager::class.java)
+        m.requestAddTileService(ComponentName(a, t.cls), t.title, Icon.createWithResource(a, t.icon), a.mainExecutor) { r ->
+            when (r) {
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> a.toast("Added: pull down from the top")
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> a.toast("It's there already")
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> {}
+                else -> a.info("Add it by hand", by)
+            }
+        }
+    }
+
+    private companion object {
+        val TILES = listOf(
+            T(KidsTile::class.java, "Pause the kids", "No internet for every family profile, until you tap again", R.drawable.ic_m_pause),
+            T(GuestTile::class.java, "Guest WiFi", "On and off", R.drawable.ic_wifi),
+            T(GameTile::class.java, "Game mode", "Gaming devices first", R.drawable.ic_game))
+    }
 }

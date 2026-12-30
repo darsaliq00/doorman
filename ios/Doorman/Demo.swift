@@ -7,8 +7,9 @@ enum Demo {
     /// A phone that changed its MAC, and its entry from before.
     static let newPhone = "da:a1:19:65:ff:06"
     static let oldPhone = "7a:0c:4e:18:d2:91"
-    static let rooms = [WalkRoom(name: "Living room", signal: -48, band: "5 GHz", mbps: 612), WalkRoom(name: "Kitchen", signal: -63, band: "5 GHz", mbps: 288, before: "-71 dBm · 74 Mbps · 5 GHz"),
+    static let rooms = [WalkRoom(name: "Living room", signal: -48, band: "5 GHz", mbps: 612), WalkRoom(name: "Kitchen", signal: -63, band: "5 GHz", mbps: 288, before: "-71 dBm · 74 Mbps · 5 GHz", beforeSignal: -71),
                         WalkRoom(name: "Bedroom", signal: -78, band: "2.4 GHz", mbps: 11)]
+    static let plan = HousePlan(boxes: ["Living room": PlanBox(x: 0, y: 0, w: 4, h: 3), "Kitchen": PlanBox(x: 0, y: 3, w: 3, h: 3), "Bedroom": PlanBox(x: 3, y: 3, w: 3, h: 3)], routerX: 3.2, routerY: 1.9)
 
     static func answer(_ action: String, _ body: [String: Any]?) -> J {
         let now = Int(Date().timeIntervalSince1970)
@@ -23,7 +24,7 @@ enum Demo {
             func d(_ mac: String, _ name: String, _ state: String, _ online: Bool, ip: String = "", paused: Bool = false) -> [String: Any] {
                 var o: [String: Any] = ["mac": mac, "name": name, "hostname": "", "state": state, "online": online, "ip": ip, "paused": paused,
                                         "paused_now": paused, "last_seen": online ? now : now - 7200, "first_seen": now - 900_000,
-                                        "speed": NSNull(), "kind": NSNull(), "hints": NSNull(), "presence": false, "same_as": NSNull(), "blocks": ["apps": [String](), "sites": [String]()]]
+                                        "speed": NSNull(), "kind": NSNull(), "hints": NSNull(), "presence": false, "only": false, "same_as": NSNull(), "blocks": ["apps": [String](), "sites": [String]()]]
                 if mac == newPhone {
                     o["hostname"] = "Galaxy-A54"; o["same_as"] = oldPhone; o["first_seen"] = now - 600
                 }
@@ -170,6 +171,9 @@ extension Demo {
             func e(_ ago: Int, _ kind: String, _ data: [String: Any]) -> [String: Any] { ["time": now - ago, "kind": kind, "data": data] }
             return ["seq": 41, "events": [e(9000, "speedtest", ["down_bps": 287_000_000]), e(5400, "isp_loss", ["isp_lost": 5, "net_lost": 5]),
                                           e(600, "new_device", ["name": "", "hostname": "Galaxy-A54", "mac": new])]]
+        case "cast":
+            return ["can": true, "why": NSNull(), "installed": true, "package": "udp-broadcast-relay-redux", "running": true,
+                    "networks": [["name": "iot", "ssid": "Home-IoT", "guest": false, "on": true] as [String: Any], ["name": "guest", "ssid": "Home-Guest", "guest": true, "on": false] as [String: Any]]] as [String: Any]
         case "holiday":
             return ["on": true, "since": now - 190_000, "until": now + 500_000, "report": true, "guest": false, "stopped": [["mac": "7a:10:55:01:02:03", "name": "Galaxy-A54", "time": now - 40_000] as [String: Any]]]
         case "watch":
@@ -201,9 +205,9 @@ extension Demo {
             return ["online": true, "how": "cable", "wan": ["proto": "pppoe", "up": true, "address": "203.0.113.24", "via": "eth0"] as [String: Any], "wifi": ["on": false], "can_reconnect": true]
         case "lan":
             func rule(_ id: String, _ name: String, _ proto: String, _ ext: String, _ ip: String, _ port: String, _ on: Bool) -> [String: Any] {
-                ["id": id, "name": name, "proto": proto, "ext_port": ext, "ip": ip, "port": port, "enabled": on]
+                ["id": id, "name": name, "proto": proto, "ext_port": ext, "ip": ip, "port": port, "enabled": on, "until": id == "r1" ? now + 7000 : 0]
             }
-            return ["ipaddr": "192.168.1.1", "netmask": "255.255.255.0", "dhcp": ["enabled": true, "start": 100, "limit": 150, "leasetime": "12h"] as [String: Any],
+            return ["open_for": true, "ipaddr": "192.168.1.1", "netmask": "255.255.255.0", "dhcp": ["enabled": true, "start": 100, "limit": 150, "leasetime": "12h"] as [String: Any],
                     "fixed": [["id": "f1", "name": "Printer", "mac": "b8:27:eb:54:ee:05", "ip": "192.168.1.10"]],
                     "forwards": [rule("r1", "Minecraft", "tcp udp", "25565", "192.168.1.140", "25565", true), rule("r2", "Camera", "tcp", "8443", "192.168.1.60", "443", false)]]
         case "bloat":
@@ -259,7 +263,24 @@ extension Demo {
             return ["networks": [main, iot]]
         case "wifi_scan":
             let channels: [[String: Any]] = [1, 6, 11].map { c in ["channel": c, "score": c == 11 ? 12.0 : c == 6 ? 71.0 : 38.0, "networks": c == 11 ? 2 : 7] }
-            return ["radios": [["radio": "radio0", "band": "2g", "ssid": "Home", "current": 6, "best": 11, "better": true, "neighbours": 16, "channels": channels] as [String: Any]]]
+            func net(_ ssid: String, _ signal: Int, _ channel: Int, _ own: Bool = false) -> [String: Any] { ["ssid": ssid, "signal": signal, "channel": channel, "own": own] }
+            let nets: [[String: Any]] = [net("Home", -47, 6, true), net("Maple 12", -63, 6), net("CoffeeCorner", -70, 1), net("SkyNet", -72, 11), net("Flat 9", -80, 11), net("", -86, 1)]
+            return ["radios": [["radio": "radio0", "band": "2g", "ssid": "Home", "current": 6, "best": 11, "better": true, "neighbours": 16, "channels": channels, "nets": nets] as [String: Any]]]
+        case "rooms":
+            func room(_ name: String, _ signal: Int, _ mixed: [String]) -> [String: Any] { ["name": name, "time": now - 7200, "signal": signal, "level": signal - 4, "mixed": mixed, "bands": ["2g", "5g"]] }
+            func at(_ mac: String, _ name: String, _ signal: Int, _ band: String, _ room: String?, likely: Bool = true, or: String? = nil, stranger: Bool = false) -> [String: Any] {
+                ["mac": mac, "name": name, "signal": signal, "band": band, "idle": 1, "stranger": stranger, "first_seen": now - 93_000, "room": room as Any? ?? NSNull(), "outside": room == nil, "likely": likely, "or": or as Any? ?? NSNull()]
+            }
+            return ["rooms": [room("Living room", -48, []), room("Kitchen", -63, ["Bedroom"]), room("Bedroom", -78, ["Kitchen"])],
+                    "devices": [at("3c:22:fb:10:aa:01", "Phone", -48, "5g", "Living room"), at("02:00:00:00:01:04", "Sara's phone", -62, "5g", "Kitchen", likely: false, or: "Bedroom"),
+                                at("f0:18:98:32:cc:03", "Laptop", -57, "5g", "Living room"), at("02:00:00:00:01:09", "", -84, "2g", nil, stranger: true)]]
+        case "room_find": return ["them": ["signal": -71, "band": "2g", "idle": 1] as [String: Any], "me": ["signal": -68, "band": "2g", "idle": 0] as [String: Any], "self": false, "alike": 78, "rough": false]
+        case "wifi_clients":
+            func one(_ mac: String, _ name: String, _ signal: Int, _ band: String) -> [String: Any] {
+                ["mac": mac, "name": name, "signal": signal, "band": band, "channel": band == "5g" ? 36 : 6, "rating": signal < -73 ? "weak" : "good", "tx_mbps": 433.0, "rx_mbps": 390.0, "connected_s": 5400]
+            }
+            return ["clients": [one("02:00:00:00:01:01", "Camera", -81, "2g"), one("02:00:00:00:01:02", "Tablet", -70, "5g"), one("02:00:00:00:01:03", "Printer", -64, "2g"),
+                                one("02:00:00:00:01:04", "Sara's phone", -62, "5g"), one("f0:18:98:32:cc:03", "Laptop", -57, "5g"), one("3c:22:fb:10:aa:01", "Phone", -48, "5g")]]
         case "mesh":
             return ["on": true, "up": true, "channel": "36", "routers": [["name": "Upstairs", "mac": "02:00:00:00:00:11", "ip": "192.168.1.2", "linked": true, "signal": -61, "tx_mbit": 866] as [String: Any]]]
         default: return store(action)
@@ -354,9 +375,20 @@ struct DemoPage: View {
         case "people": WifiKeysView(guest: false)
         case "passes": WifiKeysView(guest: true)
         case "holiday": HolidayView()
+        case "cast": CastView()
+        case "siri": SiriView()
+        case "sheet": HouseSheetView()
         case "guard": GuardView()
         case "programs": ProgramsView()
         case "walk": WalkView()
+        case "housemap": HouseMapView()
+        case "radar": RadarPage()
+        case "rooms": RoomRadarView()
+        case "stranger": StrangerView(mac: "02:00:00:00:01:09")
+        case "find": FindView(mac: "02:00:00:00:01:09", label: "Unknown device")
+        case "teach": TeachView()
+        case "radarfind": RadarPage(part: .find)
+        case "radararound": RadarPage(part: .around)
         case "copy": WifiCopyView()
         case "jacks": PortsView()
         case "dns": DnsView()

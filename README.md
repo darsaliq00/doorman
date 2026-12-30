@@ -60,6 +60,8 @@ The devices and numbers shown are examples.
 **Devices**
 - New devices get **no internet and no access to your other devices** until
   you approve them, and your phone alerts you with **Approve / Block** buttons.
+- **Internet only** for a new device you don't trust yet: it gets the internet, but
+  neither reaches your other devices nor the router's settings, and they don't reach it.
 - **Pause** a device's internet with one tap, or give it a **bedtime
   schedule** (e.g. off 23:00–07:00 on school nights).
 - **Family profiles**: a child's devices together, with one pause, bedtime
@@ -105,10 +107,22 @@ The devices and numbers shown are examples.
 - **Login page for guests**: your text and a Connect button, with an optional code.
 - **WiFi walk test**: walk through the house with the phone and measure the signal
   and speed in every room. Doorman names the weak rooms and where an access point
-  helps. The results stay on the phone.
+  helps. The results stay on the phone. With a live signal meter, the speed while it
+  measures, and a **house map** you arrange yourself.
+- **WiFi radar**: your devices around the router (near the edge = weak), the rough
+  direction of the router when you turn around once with the phone, and the networks
+  around you with the ones that share your channel. The Android app asks for the
+  location permission only there, because Android wants it for a list of networks;
+  nothing is kept or sent.
+- **Room radar**: after you teach the router each room once (20 seconds of walking),
+  the house map shows which room each phone is in, and devices you don't know in red:
+  where they are, when they are usually here, and a warmer or colder search with your
+  own phone. Rooms, not exact spots, and it can be the wrong one. Only the owner sees
+  it, and the router doesn't keep where anyone was.
 - **Best channel by itself**: at 4 o'clock at night, only when another channel is
   clearly better, and back again if the WiFi doesn't return there. Off until you
   turn it on.
+- **NFC sticker** for guests with Android phones: hold the phone against it to join.
 - **New guest password** every week or month, and a scan for the **best channel**.
 - Channel and channel width per radio, restart WiFi.
 
@@ -171,7 +185,14 @@ The devices and numbers shown are examples.
 - **Backup internet**: a second cable, USB modem, phone or WiFi network takes over
   when the main connection fails. A backup WiFi that is out of reach never keeps
   your own WiFi off the air.
-- Home network address and DHCP range, **port forwarding**.
+- Home network address and DHCP range, **port forwarding**, also for 1, 4 or 24 hours
+  only: the port closes by itself.
+- **Cast between networks**: phones in your main network find Chromecasts, speakers,
+  printers and TVs in a network of their own.
+- **House sheet**: one page to print, with the guest WiFi as a QR code and what to do
+  when the internet is down.
+- **Quick buttons** on Android and **Siri** on the iPhone: pause the kids, guest WiFi,
+  game mode.
 - **Firmware updates** that keep your packages and settings (via `owut`).
 - **Backup** all settings to your phone, and restore them.
 - **Automatic backup** to the app every week and before firmware upgrades.
@@ -327,9 +348,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.10.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.10.0-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.10.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.11.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.11.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.11.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -441,6 +462,7 @@ or the router undoes them.
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `telegram_link`, `telegram_look`, `discord_link`, `discord_look`, `weekly`, `ports`, `ports_scan` |
 | Ports | `jacks` (`fast=1` skips the search for the port to the main router), `jack_set` (`name`, `on`, `job`, `vlan`, `limit`), `jack_restart`, `jack_blink`, `switch_set` (`loop`, `igmp`, `mirror`, `trunks`, `uplink`) |
 | DNS | `dns`, `dns_set` (`provider`, `encrypted`) |
+| Internet only, casting | `only_wifi` (restarts the WiFi once), `cast`, `cast_set` (`networks`); `approve` and `device_set` take `only`; `forward_add` and `forward_set` take `hours` (0 = always) |
 | Holiday, guard, programs | `holiday`, `holiday_set` (`on`, `until`), `watch`, `odd_set` (`on`, `macs`), `dhcp_watch_set` (`on`, or `mac` and `ok`), `dhcp_look`, `night_channel`, `night_channel_set` (`on`), `services`, `service_act` (`id`, `action`), `walk` (a code for `walk_look` and `walk_data`) |
 | Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |

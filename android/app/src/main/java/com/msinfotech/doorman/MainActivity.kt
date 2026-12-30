@@ -136,8 +136,15 @@ class MainActivity : AppCompatActivity() {
             if (!can("devices")) return@launch
             val more = waiting.count { "$routerId/${it.mac}" !in askedThisOpen }
             val detail = listOf(next.ip, next.mac).filter { it.isNotEmpty() }.joinToString(" · ")
-            MaterialAlertDialogBuilder(this@MainActivity)
+            var asked: androidx.appcompat.app.AlertDialog? = null
+            // A third way to say yes, where the router can do it.
+            val only = if (next.only == null) null else com.google.android.material.button.MaterialButton(this@MainActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "Internet only: try it first"
+                setOnClickListener { asked?.dismiss(); OnlyNet.approve(this@MainActivity, next) { askAboutWaiting() } }
+            }
+            asked = MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("New device: ${next.label}")
+                .apply { if (only != null) setView(android.widget.FrameLayout(this@MainActivity).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(only) }) }
                 .setMessage("$detail\n\nIt wants to join your network. It has no internet until you approve it.\n\n" +
                     "Ignore: don't ask about it again. It stays without internet, in Devices under Waiting. Tap outside this message to decide later." +
                     if (more > 0) "\n\n$more more waiting after this one." else "")
@@ -365,6 +372,8 @@ class MainActivity : AppCompatActivity() {
         if (y > 0) scroller?.let { s -> s.post { s.scrollTo(0, y) } }
     }
     private var drawnPage: Page? = null
+
+    fun toTop() { scroller?.let { s -> s.post { s.scrollTo(0, 0) } } }
 
     /** Re-draw the current page without loading (after a tick or local change). */
     fun redraw() {

@@ -7,8 +7,8 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "1.8.0"
-    CURRENT_PROJECT_VERSION: "13"
+    MARKETING_VERSION: "1.9.0"
+    CURRENT_PROJECT_VERSION: "14"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
 packages:
@@ -46,6 +46,7 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: "Doorman scans the QR code your router shows to connect to it."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Doorman talks to your router on your home network."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Doorman can ask for Face ID before it opens or changes your router."
+        INFOPLIST_KEY_NSMotionUsageDescription: "Doorman uses which way you turn to find the direction of your router."
         OTHER_LDFLAGS: "-lresolv"
     info:
       path: Doorman/Info.plist

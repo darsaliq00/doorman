@@ -14,6 +14,8 @@ struct DeviceDetail: View {
         let offloading: Bool
         /// Minutes until a device counts as gone; 0 when the router is older than 4.8.5.
         let presenceAfter: Int
+        /// False: devices on the same WiFi still reach those with internet only.
+        let onlyReady: Bool
         let history: J
         let online: [J]
         let family: J
@@ -22,6 +24,7 @@ struct DeviceDetail: View {
     }
     enum Edit: String, Identifiable { case name, speed, day, month, schedule, blocks, profile, vpn, same, kind; var id: String { rawValue } }
 
+    @StateObject private var ui = Popups()
     @State private var daily = false
     @State private var speed = J(nil)
     @State private var edit: Edit?
@@ -44,6 +47,7 @@ struct DeviceDetail: View {
             let all = list["devices"].array.map(Device.init)
             return Snap(device: all.first { $0.mac == m }, all: all,
                         enforce: list["enforce"].bool, offloading: list["offloading"].bool, presenceAfter: list["presence_after"].int,
+                        onlyReady: !list["only_ready"].exists || list["only_ready"].bool,
                         history: (try? await h) ?? J(nil), online: ((try? await o) ?? J(nil))["days"].array,
                         family: (try? await f) ?? J(nil),
                         month: used.exists ? used["down"].double + used["up"].double : nil,
@@ -54,6 +58,7 @@ struct DeviceDetail: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .popups(ui)
         .task {
             while !Task.isCancelled {
                 if let r = try? await app.api.get("speed") { speed = r }
@@ -115,6 +120,7 @@ struct DeviceDetail: View {
                 }
             }.padding(.vertical, 4)
             buttons(d)
+            if app.can("devices") && d.canOnly && d.state == "pending" { Button("Internet only: try it first") { app.tryOnly(d, ui) } }
             if app.can("devices") && d.allowUntil > 0 && d.state == "approved" { Button("Keep approved") { send("Approved for good", "approve") } }
             if app.can("devices"), !d.sameAs.isEmpty, let old = s.all.first(where: { $0.mac == d.sameAs }) {
                 Button("Is it \(old.label) with a new MAC?") { edit = .same }
@@ -175,12 +181,19 @@ struct DeviceDetail: View {
                 }
             }
         }
-        if app.can("internet", "devices") { networkSection(d) }
+        if app.can("internet", "devices") { networkSection(d, s) }
         if app.can("devices") { deviceSection(d, s) }
     }
 
-    @ViewBuilder private func networkSection(_ d: Device) -> some View {
+    @ViewBuilder private func networkSection(_ d: Device, _ s: Snap) -> some View {
         Section("Network") {
+            if d.online && app.rights.owner { LinkRow("Find it", "Warmer or colder, while you walk with this phone", icon: "location.magnifyingglass") { FindView(mac: mac, label: d.label) } }
+            if d.state == "approved" && d.canOnly && app.can("devices") {
+                SwitchRow("Internet only", d.only ? "Kept away from your other devices" : "Off: it reaches your other devices", on: d.only) { on in
+                    if on { app.askOnly(d, ui) } else { app.liftOnly(d, ui) }
+                }
+                if d.only && !s.onlyReady { TapRow("Not on the same WiFi yet", "Devices on this WiFi still reach it. Tap to fix it.") { app.onlyWifi(ui) } }
+            }
             if d.state == "approved" && app.can("internet") { row("Internet through", d.vpnName.isEmpty ? "Normal connection" : "VPN: " + d.vpnName, .vpn) }
             if !d.ip.isEmpty && app.can("internet") {
                 Button("Always give it \(d.ip)") {
