@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import tsbridge.Tsbridge
 import java.net.URI
@@ -222,15 +223,24 @@ class TerminalActivity : AppCompatActivity() {
         progress.visibility = View.GONE
         again.visibility = View.VISIBLE
         if (isFinishing) return
-        // An older OpenWrt, whose SSH server can't be started for one key only (router: terminal.uc).
-        if (why?.contains("needs ttyd") == true) {
-            MaterialAlertDialogBuilder(this).setTitle("The terminal needs ttyd")
-                .setMessage("Your router's own SSH server is too old for this. ttyd is a package of about 1 MB. It only runs while the terminal is open.")
-                .setPositiveButton("Install") { _, _ -> installTtyd() }.setNegativeButton("Cancel", null).show()
-            return
-        }
+        if (why?.contains("needs ttyd") == true) { needsTtyd(); return }
         MaterialAlertDialogBuilder(this).setTitle("Terminal").setMessage("Can't open it: ${why ?: "no answer from the router"}")
             .setPositiveButton("OK", null).show()
+    }
+
+    /** An older Doorman on the router always wants ttyd; a newer one only when the router's SSH server is too old (terminal.uc). */
+    private fun needsTtyd() {
+        lifecycleScope.launch {
+            val have = try { withTimeoutOrNull(5000) { Api(this@TerminalActivity).get("agent_version").optString("installed") } }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { null }.orEmpty()
+            val old = have.isNotEmpty() && Updater.newer("4.8.0", have)
+            MaterialAlertDialogBuilder(this@TerminalActivity).setTitle(if (old) "Update Doorman on the router" else "The terminal needs ttyd")
+                .setMessage((if (old) "This router has Doorman $have. Since 4.8.0 the terminal needs nothing extra on OpenWrt 25.12 and newer, so update Doorman on the router first.\n\nOr install ttyd, "
+                    else "The SSH server on this router is too old for this, or missing. ttyd is ") +
+                    "a package of about 1 MB. It only runs while the terminal is open.")
+                .setPositiveButton(if (old) "OK" else "Install") { _, _ -> if (!old) installTtyd() }
+                .setNegativeButton(if (old) "Install ttyd" else "Cancel") { _, _ -> if (old) installTtyd() }.show()
+        }
     }
 
     private fun installTtyd() {

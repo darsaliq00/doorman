@@ -47,6 +47,8 @@ class HomePage(a: MainActivity) : Page(a) {
     override suspend fun tick(): Boolean {
         if (a.isSwitch) return false
         rates = try { a.api.speed() } catch (e: Exception) { return false }
+        // An access point that took longer to say who is on it.
+        if (NetOthers.late) try { netmap = NetOthers.load(a, a.api); return true } catch (e: Exception) {}
         speed?.show(null)
         miniMap?.setRates(rates)
         // While game mode is on, ping is measured live (every ~20 s). Only that needs a full redraw; speed is updated in place.

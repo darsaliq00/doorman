@@ -9,29 +9,51 @@ actor NetOthers {
     private var known: [String: Answer] = [:]
     private var asking: Set<String> = []
     private var silent: [String: Date] = [:]
+    private var why: [String: String] = [:]
 
     /// The current router's map, with the access points and switches on its cables.
-    static func load(_ api: Api) async throws -> J {
+    static func load(_ api: Api) async throws -> J { try await loadAll(api).map }
+
+    /// Also why a router of this app isn't on the map (`notes`), and whether an answer is still on its way (`late`).
+    static func loadAll(_ api: Api) async throws -> (map: J, notes: [String], late: Bool) {
         let main = try await api.get("netmap")
-        guard !api.demo, main["mode"].string == "router", let me = api.router else { return main }
-        let others = AppState.stored().filter { $0.id != me.id && !$0.isPaused }
-        if others.isEmpty { return main }
-        let found = await shared.answers(Array(others.prefix(8)))
+        guard !api.demo, main["mode"].string == "router", let me = api.router else { return (main, [], false) }
+        let others = Array(AppState.stored().filter { $0.id != me.id }.prefix(8))
+        if others.isEmpty { return (main, [], false) }
+        let found = await shared.answers(others)
         let aps = merge(main, found.filter { $0.1["mode"].string == "ap" })
-        return switches(aps, found.filter { $0.1["mode"].string == "switch" })
+        let map = switches(aps, found.filter { $0.1["mode"].string == "switch" })
+        let (notes, late) = await shared.missing(others, map, me.name)
+        return (map, notes, late)
+    }
+
+    private func missing(_ others: [Router], _ map: J, _ here: String) -> ([String], Bool) {
+        let placed = Set(map["nodes"].array.map { $0["name"].string })
+        var notes: [String] = []
+        for r in others where !placed.contains(r.name) {
+            if let k = known[r.id], ["ap", "switch"].contains(k.map["mode"].string), Date().timeIntervalSince(k.at) < 90 {
+                notes.append("\(r.name) answered, but \(here) doesn't see it on a cable.")
+            } else if asking.contains(r.id) {
+                notes.append("Waiting for \(r.name) to say who is on it.")
+            } else if let w = why[r.id] {
+                notes.append("\(r.name) didn't say who is on it: \(w.prefix(200))")
+            }
+        }
+        return (notes, others.contains { asking.contains($0.id) })
     }
 
     private func answers(_ others: [Router]) async -> [(String, J)] {
         var fresh: Set<String> = []
         for r in others {
-            // One that isn't an access point is asked again after ten minutes only.
-            if let k = known[r.id], Date().timeIntervalSince(k.at) < (["ap": 10, "switch": 45][k.map["mode"].string] ?? 600) { continue }
-            // One that doesn't answer holds the map up only once, and gets another try after two minutes.
-            if asking.contains(r.id) || Date().timeIntervalSince(silent[r.id] ?? .distantPast) < 120 { continue }
+            // Paused ones too: pausing is about background checks, and the map is on screen.
+            // One that isn't an access point is asked again after a minute only: it can become one.
+            if let k = known[r.id], Date().timeIntervalSince(k.at) < (["ap": 10, "switch": 45][k.map["mode"].string] ?? 60) { continue }
+            // One that doesn't answer holds the map up only once, and gets another try after half a minute.
+            if asking.contains(r.id) || Date().timeIntervalSince(silent[r.id] ?? .distantPast) < 30 { continue }
             asking.insert(r.id); fresh.insert(r.id)
             Task {
-                let m = try? await Api(router: r, demo: false).get("netmap")
-                self.answered(r.id, m)
+                do { self.answered(r.id, try await Api(router: r, demo: false).get("netmap"), nil) }
+                catch { self.answered(r.id, nil, error.localizedDescription) }
             }
         }
         for _ in 0..<12 {
@@ -43,9 +65,12 @@ actor NetOthers {
             return (r.name, k.map)
         }
     }
-    private func answered(_ id: String, _ m: J?) {
+    private func answered(_ id: String, _ m: J?, _ problem: String?) {
         asking.remove(id)
-        if let m, !m["error"].exists { known[id] = Answer(at: Date(), map: m) } else { silent[id] = Date() }
+        if let m, !m["error"].exists { known[id] = Answer(at: Date(), map: m); why[id] = nil; return }
+        silent[id] = Date()
+        let e = problem ?? m?["error"].string ?? ""
+        why[id] = e.isEmpty || e == "unknown action" ? "its Doorman is too old" : e
     }
 
     /// Puts switches with Doorman on their port, and what is on that port under them. After `merge`.

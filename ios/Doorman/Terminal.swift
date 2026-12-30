@@ -299,8 +299,16 @@ struct RouterTerminal: View {
         .onChange(of: session.problem) { p in
             guard let p else { return }
             if p.contains("needs ttyd") && app.can("software") {
-                ui.ask("The terminal needs ttyd", "Your router's own SSH server is too old for this. ttyd is a package of about 1 MB. It only runs while the terminal is open.", "Install") {
-                    PkgQueue.shared.run(app, "pkg_install", ["ttyd"], done: "Installed") { session.connect(app) }
+                Task {
+                    // An older Doorman on the router always wants ttyd; a newer one only when the router's SSH server is too old.
+                    let have = (try? await app.api.get("agent_version"))?["installed"].string ?? ""
+                    let old = !have.isEmpty && have.compare("4.8.0", options: .numeric) == .orderedAscending
+                    ui.ask(old ? "Update Doorman on the router" : "The terminal needs ttyd",
+                           old ? "This router has Doorman \(have). Since 4.8.0 the terminal needs nothing extra on OpenWrt 25.12 and newer, so update Doorman on the router first. Or install ttyd, a package of about 1 MB."
+                               : "The SSH server on this router is too old for this, or missing. ttyd is a package of about 1 MB. It only runs while the terminal is open.",
+                           old ? "Install ttyd" : "Install") {
+                        PkgQueue.shared.run(app, "pkg_install", ["ttyd"], done: "Installed") { session.connect(app) }
+                    }
                 }
             } else { ui.info("Terminal", p) }
         }
