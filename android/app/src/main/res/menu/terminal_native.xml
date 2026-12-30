@@ -7,6 +7,10 @@
         android:title="Paste"
         app:showAsAction="always" />
     <item
+        android:id="@+id/menu_tab"
+        android:title="New tab"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/menu_copy"
         android:title="Copy everything"
         app:showAsAction="never" />

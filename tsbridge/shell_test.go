@@ -90,13 +90,20 @@ func TestShell(t *testing.T) {
 	var pub string
 	addr, host, sizes := echoServer(t, func() string { return pub }, 0)
 	key := func() { pub, _ = ShellKey() }
-	open := func() error { return ShellOpen(addr, true, "root", "ssh-rsa AAAA\n"+host, 80, 24) }
+	id := 0
+	open := func() error {
+		err := ShellConnect(addr, true, "root", "ssh-rsa AAAA\n"+host)
+		if err == nil {
+			id, err = ShellStart(80, 24)
+		}
+		return err
+	}
 
 	if err := open(); err == nil {
 		t.Fatal("opened without a key")
 	}
 	key()
-	if err := ShellOpen(addr, true, "root", "ssh-rsa AAAA", 80, 24); err == nil || !strings.Contains(err.Error(), "something else answered") {
+	if err := ShellConnect(addr, true, "root", "ssh-rsa AAAA"); err == nil || !strings.Contains(err.Error(), "something else answered") {
 		t.Fatal("another host key:", err)
 	}
 	key()
@@ -109,38 +116,38 @@ func TestShell(t *testing.T) {
 		if err := open(); err != nil {
 			t.Fatal(err)
 		}
-		ShellResize(100, 30)
+		ShellResize(id, 100, 30)
 		if s := <-sizes; s != [2]uint32{100, 30} {
 			t.Fatal("size", s)
 		}
-		ShellWrite([]byte("hello"))
-		if b, err := ShellRead(); string(b) != "hello" || err != nil {
+		ShellWrite(id, []byte("hello"))
+		if b, err := ShellRead(id); string(b) != "hello" || err != nil {
 			t.Fatal(string(b), err)
 		}
-		ShellWrite([]byte("flood"))
+		ShellWrite(id, []byte("flood"))
 		for n := 0; n < 1<<20; {
-			b, err := ShellRead()
+			b, err := ShellRead(id)
 			if err != nil || len(b) == 0 {
 				t.Fatal("flood stopped at", n, err)
 			}
 			n += len(b)
 		}
-		ShellWrite([]byte(end))
-		if b, err := ShellRead(); len(b) != 0 || (err != nil) != (end == "break") {
+		ShellWrite(id, []byte(end))
+		if b, err := ShellRead(id); len(b) != 0 || (err != nil) != (end == "break") {
 			t.Fatal(end, len(b), err)
 		}
 	}
 	// Closing gets past a flood nobody reads, and ends a waiting read.
 	key()
 	open()
-	ShellWrite([]byte("flood"))
+	ShellWrite(id, []byte("flood"))
 	time.Sleep(50 * time.Millisecond)
 	ShellClose()
 	ShellClose()
 	key()
 	open()
 	done := make(chan bool)
-	go func() { ShellRead(); done <- true }()
+	go func() { ShellRead(id); done <- true }()
 	time.Sleep(20 * time.Millisecond)
 	ShellClose()
 	select {
@@ -156,14 +163,70 @@ func TestShellClosedEarly(t *testing.T) {
 	addr, host, _ := echoServer(t, func() string { return pub }, 200*time.Millisecond)
 	pub, _ = ShellKey()
 	res := make(chan error)
-	go func() { res <- ShellOpen(addr, true, "root", host, 80, 24) }()
+	go func() { res <- ShellConnect(addr, true, "root", host) }()
 	time.Sleep(50 * time.Millisecond)
 	ShellClose()
 	if err := <-res; err == nil {
 		t.Fatal("opened after it was closed")
 	}
-	if ShellWrite([]byte("x")) == nil {
+	if ShellWrite(1, []byte("x")) == nil {
 		t.Fatal("a session was left")
+	}
+}
+
+// Two shells on one connection: apart from each other, until the connection breaks.
+func TestShellTabs(t *testing.T) {
+	var pub string
+	addr, host, _ := echoServer(t, func() string { return pub }, 0)
+	pub, _ = ShellKey()
+	if _, err := ShellStart(80, 24); err == nil {
+		t.Fatal("started without a connection")
+	}
+	if err := ShellConnect(addr, true, "root", host); err != nil {
+		t.Fatal(err)
+	}
+	start := func() int {
+		id, err := ShellStart(80, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	says := func(id int, s string) {
+		t.Helper()
+		ShellWrite(id, []byte(s))
+		if b, err := ShellRead(id); string(b) != s || err != nil {
+			t.Fatal(id, string(b), err)
+		}
+	}
+	a, b := start(), start()
+	says(a, "one")
+	says(b, "two")
+	// A flood nobody reads in one doesn't hold up the other.
+	ShellWrite(a, []byte("flood"))
+	time.Sleep(50 * time.Millisecond)
+	says(b, "still here")
+	ShellEnd(a)
+	says(b, "alone")
+	c := start()
+	ShellWrite(c, []byte("exit"))
+	if d, err := ShellRead(c); len(d) != 0 || err != nil {
+		t.Fatal("exit", d, err)
+	}
+	says(b, "after exit")
+	d := start()
+	ShellWrite(d, []byte("break"))
+	for _, id := range []int{b, d} {
+		if _, err := ShellRead(id); err == nil {
+			t.Fatal("no word of the broken connection")
+		}
+	}
+	if _, err := ShellStart(80, 24); err == nil {
+		t.Fatal("started on a broken connection")
+	}
+	ShellClose()
+	if len(shTabs) != 0 {
+		t.Fatal("shells left")
 	}
 }
 

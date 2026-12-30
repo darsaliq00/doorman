@@ -24,8 +24,10 @@ import (
 // Android has an SSH client of its own and needs only a way through the
 // tailnet (StartForward). The iPhone uses the Shell functions.
 
+// One SSH connection (the router lets in only one login), and on it a shell for
+// every tab of the terminal.
+
 type shellConn struct {
-	cli  *ssh.Client
 	ses  *ssh.Session
 	in   io.WriteCloser
 	out  chan []byte
@@ -38,8 +40,10 @@ type shellConn struct {
 var (
 	shMu   sync.Mutex
 	shKey  ssh.Signer
-	shConn *shellConn
-	shTurn int // counts closings: a ShellOpen that was closed meanwhile gives up
+	shCli  *ssh.Client
+	shTabs = map[int]*shellConn{}
+	shLast int
+	shTurn int // counts closings: a call that was closed meanwhile gives up
 )
 
 // ShellKey makes a new key for the next session and returns its public half
@@ -59,10 +63,10 @@ func ShellKey() (string, error) {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
 
-// ShellOpen connects to target ("host:port") with the key from ShellKey and
-// starts a shell. direct: over the phone's own network, not the built-in
+// ShellConnect connects to target ("host:port") with the key from ShellKey.
+// ShellStart then starts the shells. direct: over the phone's own network, not the built-in
 // Tailscale. hostKeys: the keys to accept, one "type base64" per line.
-func ShellOpen(target string, direct bool, user, hostKeys string, columns, rows int) error {
+func ShellConnect(target string, direct bool, user, hostKeys string) error {
 	key, turn := endShell()
 	if key == nil {
 		return errors.New("no key for this session")
@@ -97,20 +101,40 @@ func ShellOpen(target string, direct bool, user, hostKeys string, columns, rows 
 		return err
 	}
 	conn.SetDeadline(time.Time{})
-	c := &shellConn{cli: ssh.NewClient(cc, chans, reqs), out: make(chan []byte, 16), done: make(chan struct{})}
-	if err := c.start(columns, rows); err != nil {
-		c.cli.Close()
-		return err
+	cli := ssh.NewClient(cc, chans, reqs)
+	shMu.Lock()
+	defer shMu.Unlock()
+	if shTurn != turn {
+		cli.Close()
+		return errors.New("closed")
 	}
-	go sshKeepAlive(c.cli)
+	shCli = cli
+	go sshKeepAlive(cli)
+	return nil
+}
+
+// ShellStart starts a shell on the connection and returns its number.
+func ShellStart(columns, rows int) (int, error) {
+	shMu.Lock()
+	cli, turn := shCli, shTurn
+	shMu.Unlock()
+	if cli == nil {
+		return 0, errors.New("the terminal isn't connected")
+	}
+	c := &shellConn{out: make(chan []byte, 16), done: make(chan struct{})}
+	if err := c.start(cli, columns, rows); err != nil {
+		c.close()
+		return 0, err
+	}
 	shMu.Lock()
 	defer shMu.Unlock()
 	if shTurn != turn {
 		c.close()
-		return errors.New("closed")
+		return 0, errors.New("closed")
 	}
-	shConn = c
-	return nil
+	shLast++
+	shTabs[shLast] = c
+	return shLast, nil
 }
 
 func dialShell(target string, direct bool) (net.Conn, error) {
@@ -128,10 +152,10 @@ func dialShell(target string, direct bool) (net.Conn, error) {
 	return s.Dial(ctx, "tcp", target)
 }
 
-func (c *shellConn) start(columns, rows int) error {
+func (c *shellConn) start(cli *ssh.Client, columns, rows int) error {
 	var err error
-	if c.ses, err = c.cli.NewSession(); err != nil {
-		return err
+	if c.ses, err = cli.NewSession(); err != nil {
+		return errors.New("the connection was lost")
 	}
 	if err = c.ses.RequestPty("xterm-256color", rows, columns, ssh.TerminalModes{}); err != nil {
 		return err
@@ -168,22 +192,21 @@ func (c *shellConn) start(columns, rows int) error {
 			c.err = errors.New("the connection was lost")
 			c.mu.Unlock()
 		}
-		c.cli.Close()
 		close(c.out)
 	}()
 	return nil
 }
 
-func shell() *shellConn {
+func shell(id int) *shellConn {
 	shMu.Lock()
 	defer shMu.Unlock()
-	return shConn
+	return shTabs[id]
 }
 
-// ShellRead waits for output, all there is. It returns nothing when the
-// session has ended, or an error when the connection broke.
-func ShellRead() ([]byte, error) {
-	c := shell()
+// ShellRead waits for output of a shell, all there is. It returns nothing when
+// the shell has ended, or an error when the connection broke.
+func ShellRead(id int) ([]byte, error) {
+	c := shell(id)
 	if c == nil {
 		return nil, nil
 	}
@@ -208,8 +231,8 @@ func ShellRead() ([]byte, error) {
 }
 
 // ShellWrite sends typed text.
-func ShellWrite(b []byte) error {
-	c := shell()
+func ShellWrite(id int, b []byte) error {
+	c := shell(id)
 	if c == nil {
 		return errors.New("the terminal isn't connected")
 	}
@@ -218,25 +241,39 @@ func ShellWrite(b []byte) error {
 }
 
 // ShellResize tells the router the terminal's new size.
-func ShellResize(columns, rows int) {
-	if c := shell(); c != nil {
+func ShellResize(id, columns, rows int) {
+	if c := shell(id); c != nil {
 		c.ses.WindowChange(rows, columns)
 	}
 }
 
-// ShellClose ends the session, also one that is still connecting; the router's
-// server goes with it.
+// ShellEnd ends one shell; the others keep the connection.
+func ShellEnd(id int) {
+	shMu.Lock()
+	c := shTabs[id]
+	delete(shTabs, id)
+	shMu.Unlock()
+	if c != nil {
+		c.close()
+	}
+}
+
+// ShellClose ends the connection with all its shells, also one that is still
+// connecting; the router's server goes with it.
 func ShellClose() { endShell() }
 
 // endShell returns the key that was waiting for a session, and the new turn.
 func endShell() (ssh.Signer, int) {
 	shMu.Lock()
-	c, key := shConn, shKey
-	shConn, shKey = nil, nil
+	cli, tabs, key := shCli, shTabs, shKey
+	shCli, shTabs, shKey = nil, map[int]*shellConn{}, nil
 	shTurn++
 	turn := shTurn
 	shMu.Unlock()
-	if c != nil {
+	if cli != nil {
+		cli.Close()
+	}
+	for _, c := range tabs {
 		c.close()
 	}
 	return key, turn
@@ -244,7 +281,9 @@ func endShell() (ssh.Signer, int) {
 
 func (c *shellConn) close() {
 	c.once.Do(func() { close(c.done) })
-	c.cli.Close()
+	if c.ses != nil {
+		c.ses.Close()
+	}
 }
 
 // StartForward opens a port on this phone that leads to target ("host:port")
