@@ -43,6 +43,7 @@ put ts-zone.sh 0755 /usr/share/doorman/ts-zone.sh
 put uninstall.sh 0755 /usr/share/doorman/uninstall.sh
 put web.sh 0755 /usr/share/doorman/web.sh
 put hints.sh 0755 /usr/share/doorman/hints.sh
+put bot.jpg 0644 /usr/share/doorman/bot.jpg
 
 # The web app (http://doorman.lan), when this folder has it: a www/ folder
 # beside this script, copied from www/ in the doorman-console repository.

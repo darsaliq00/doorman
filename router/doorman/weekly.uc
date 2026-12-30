@@ -66,7 +66,7 @@ function text(d) {
 	let p = require('doorman.push'), out = [], some = (l) => join(', ', slice(l, 0, 5)) + (length(l) > 5 ? sprintf(' and %d more', length(l) - 5) : '');
 	if (d.counted) push(out, sprintf('Data: %s down, %s up', p.size_text(d.down), p.size_text(d.up)));
 	if (length(d.top)) push(out, 'Most: ' + join(', ', map(slice(d.top, 0, 3), (t) => t.name + ' ' + p.size_text(t.bytes))));
-	if (d.outages?.on) push(out, d.outages.count ? sprintf('Internet down: %d times, together %s', d.outages.count, p.length_text(d.outages.seconds)) : 'Internet: no outage');
+	if (d.outages?.on) push(out, d.outages.count ? sprintf(d.outages.count == 1 ? 'Internet down: once, %s' : 'Internet down: %d times, together %s', ...(d.outages.count == 1 ? [] : [d.outages.count]), p.length_text(d.outages.seconds)) : 'Internet: no outage');
 	if (d.avg_ping) push(out, sprintf('Average ping: %.0f ms', d.avg_ping));
 	if (length(d.new_devices)) push(out, 'New devices: ' + some(d.new_devices));
 	if (d.waiting) push(out, d.waiting == 1 ? '1 device waits for your answer' : d.waiting + ' devices wait for your answer');
