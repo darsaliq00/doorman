@@ -273,14 +273,17 @@ struct LoadsView: View {
         }
     }
 
+    private func load(_ url: String, _ name: String, _ path: String) {
+        app.act("The router downloads it") { try await app.api.post("load_add", ["url": url, "name": name, "path": path]) }
+    }
+
     private func ask(_ drives: [J]) {
         ui.form("Download a file", [Field("Link", "", .address, hint: "https://", needed: true), Field("File name (empty = from the link)")], button: "Download") { v in
             let url = v[0].trimmed, name = v[1].trimmed
-            func add(_ path: String) { app.act("The router downloads it") { try await app.api.post("load_add", ["url": url, "name": name, "path": path]) } }
             let low = url.lowercased()
             if !low.hasPrefix("http://") && !low.hasPrefix("https://") { ui.info("That's not a link", "It has to start with https:// or http://.") }
-            else if drives.count == 1 { add(drives[0]["path"].string) }
-            else { ui.choose("On which drive?", drives.map { Option(Self.short($0)) }) { add(drives[$0]["path"].string) } }
+            else if drives.count == 1 { load(url, name, drives[0]["path"].string) }
+            else { ui.choose("On which drive?", drives.map { Option(Self.short($0)) }) { load(url, name, drives[$0]["path"].string) } }
         }
     }
 }
