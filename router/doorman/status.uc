@@ -82,6 +82,8 @@ function features(who) {
 		speed_test: attempt(() => { let s = require('doorman.diag').speeds(); return { on: s.on, last: s.entries[-1] ?? null }; }),
 		schedules: attempt(() => length(filter(require('doorman.sched').list().schedules, (s) => s.enabled))),
 		people: who?.role == 'owner' ? users : null,
+		holiday: attempt(() => { let h = require('doorman.holiday').status(); return { on: h.on, until: h.until }; }),
+		watch: attempt(() => { let d = require('doorman.dhcpwatch').status(); return { odd: core.cursor().get('doorman', 'odd', 'on') == '1', dhcp: d.on && d.can, second: length(filter(d.found, (x) => !x.ok)) }; }),
 	};
 }
 

@@ -33,6 +33,18 @@ let auth = getenv('HTTP_AUTHORIZATION') ?? '';
 let bearer = substr(auth, 0, 7) == 'Bearer ';
 let who = bearer ? users.from_token(substr(auth, 7)) : null;
 
+// The WiFi walk test, straight over the WiFi with a code instead of a key.
+if (q.a in ['walk_look', 'walk_data']) {
+	let walk = require('doorman.walk');
+	if (method != 'GET' || !walk.good(q.code)) reply('403 Forbidden', { error: 'this code is over' });
+	if (q.a == 'walk_look') reply('200 OK', { ok: true, heard: walk.heard(getenv('REMOTE_ADDR')) });
+	let mb = min(max(int(+(q.mb ?? 0)) || 1, 1), walk.MOST);
+	print('Status: 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\n\r\n');
+	fs.stdout.flush();
+	system(sprintf('head -c %d /dev/zero', mb * 1048576));
+	exit(0);
+}
+
 // The web app's sign-in page shows which router it is, like LuCI's does.
 if (q.a == 'web_hello')
 	reply('200 OK', { router: users.router_name(), signed_in: !!(who ?? web.from_cookie()) });
@@ -212,6 +224,18 @@ let routes = {
 	game_ping:       ['GET',  () => require('doorman.game').ping()],
 	wifi_clients:    ['GET',  () => require('doorman.wifidoc').clients()],
 	wifi_scan:       ['POST', () => require('doorman.wifidoc').scan()],
+	// By itself: a quieter channel at night, holiday mode, odd uploads, a second DHCP server
+	night_channel:   ['GET',  () => require('doorman.night').status()],
+	night_channel_set: ['POST', () => require('doorman.night').set(!!body.on)],
+	holiday:         ['GET',  () => require('doorman.holiday').status()],
+	holiday_set:     ['POST', () => require('doorman.holiday').set(body)],
+	watch:           ['GET',  () => ({ odd: require('doorman.odd').status(), dhcp: require('doorman.dhcpwatch').status() })],
+	odd_set:         ['POST', () => require('doorman.odd').set(body)],
+	dhcp_watch_set:  ['POST', () => require('doorman.dhcpwatch').set(body)],
+	dhcp_look:       ['POST', () => require('doorman.dhcpwatch').look()],
+	walk:            ['GET',  () => require('doorman.walk').begin()],
+	services:        ['GET',  () => require('doorman.services').list()],
+	service_act:     ['POST', () => require('doorman.services').act(body.id, body.action)],
 	schedules:       ['GET',  () => require('doorman.sched').list()],
 	push:            ['GET',  () => require('doorman.push').status()],
 	push_set:        ['POST', () => require('doorman.push').set(body.set ?? {})],

@@ -223,7 +223,8 @@ function confirm() {
 	return { ok: true };
 }
 
-function revert() {
+// quiet: it was this router's own try, so nobody has to hear about it.
+function revert(quiet) {
 	if (!fs.stat(RB + '/pending')) return false;
 	let files = {};
 	for (let c in split(trim(fs.readfile(RB + '/configs') ?? ''), ' '))
@@ -231,7 +232,7 @@ function revert() {
 	let services = split(trim(fs.readfile(RB + '/services') ?? ''), '\n');
 	system('rm -rf ' + RB);
 	put_back(files, services);
-	event('reverted', {});
+	event(quiet ? 'taken_back' : 'reverted', {});
 	return true;
 }
 

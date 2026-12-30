@@ -166,11 +166,11 @@ function del(id) {
 // that isn't here is the owner's, so a new one is never open by accident.
 const NEEDS = {};
 function need(p, actions) { for (let a in split(actions, ' ')) NEEDS[a] = p; }
-need('devices', 'presence_set approve unapprove block forget rename device_move mac_add mac_bulk wifi_block enforce wake');
+need('devices', 'odd_set dhcp_watch_set dhcp_look presence_set approve unapprove block forget rename device_move mac_add mac_bulk wifi_block enforce wake');
 need('limits', 'family_add family_set family_del bonus ask_set ask_answer offload_off');
 need('guest', 'guest_setup guest_enable guest_rotate portal_set portal_kick');
 need('tests', 'speeds_set ping traceroute speedtest bloat_test ports_scan');
-need('wifi', 'wifi_set wifi_adopt wifikeys_set wifikey_add wifikey_del radio_set wifi_scan wifi_steer_set mesh_setup mesh_remove mesh_link mesh_link_close mesh_profile mesh_node_add mesh_node_del');
+need('wifi', 'night_channel_set wifi_set wifi_adopt wifikeys_set wifikey_add wifikey_del radio_set wifi_scan wifi_steer_set mesh_setup mesh_remove mesh_link mesh_link_close mesh_profile mesh_node_add mesh_node_del');
 need(['restart', 'wifi'], 'wifi_restart');
 need(['restart', 'internet'], 'wan_reconnect');
 need('restart', 'reboot led_set lights port_lights rgb_set');
@@ -181,7 +181,7 @@ need('internet', 'lan_set fixed_add fixed_del forward_add forward_set forward_de
 need('logs', 'diagnostics');
 need('sites', 'sites_set timeline_set');
 need('software', 'install pkg_install pkg_remove pkg_update pkg_refresh pkg_cancel');
-need('system', 'firmware_upgrade backup restore schedule_add schedule_del schedule_set usb_share usb_tv outages_set outages_clear push_set push_test');
+need('system', 'service_act firmware_upgrade backup restore schedule_add schedule_del schedule_set usb_share usb_tv outages_set outages_clear push_set push_test');
 need('terminal', 'terminal terminal_stop luci_session');
 need('doorman', 'pkg_upload pkg_updates_set remote_set');
 // Keeping a change after it worked, for everyone who can make one; undo looks
@@ -189,7 +189,7 @@ need('doorman', 'pkg_upload pkg_updates_set remote_set');
 need(ALL, 'confirm undo');
 
 // Looking is open to everyone, except this.
-const READS = { users: 'owner', relays: 'owner', wifi_profile: 'wifi', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
+const READS = { services: 'system', users: 'owner', relays: 'owner', wifi_profile: 'wifi', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
 
 function has(who, p) {
 	if (who.role == 'owner') return true;
@@ -205,6 +205,8 @@ function needs(action, b) {
 	// The menu can do a bit of everything, so only the owner hands it out.
 	if (action == 'push_set' && (b?.set?.menu || b?.set?.big)) return ['owner'];
 	if (action == 'push_set' && b?.set?.buttons) return ['system', 'devices'];
+	// Turns the guest WiFi off, and decides about new devices.
+	if (action == 'holiday_set') return ['devices', 'guest'];
 	if (action != 'device_set') return [NEEDS[action] ?? 'owner'];
 	let out = {};
 	for (let f in (b ? keys(b) : ['name', 'paused', 'vpn']))

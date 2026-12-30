@@ -254,9 +254,16 @@ function seen(mac, ip, host, approve_new, absent) {
 	c.set('doorman', sid(mac), 'device');
 	c.set('doorman', sid(mac), 'mac', mac);
 	if (host) c.set('doorman', sid(mac), 'hostname', host);
-	c.set('doorman', sid(mac), 'state', approve_new ? 'approved' : 'pending');
+	// Nobody is home to answer: blocked, and only in the morning's report.
+	let away = !approve_new && c.get('doorman', 'holiday', 'on') == '1';
+	c.set('doorman', sid(mac), 'state', approve_new ? 'approved' : away ? 'blocked' : 'pending');
 	c.set('doorman', sid(mac), 'first_seen', '' + core.now());
 	c.commit('doorman');
+	if (away) {
+		core.event('holiday_blocked', { mac, ip: ip ?? '', hostname: host ?? '' });
+		apply_rules();
+		return 'blocked';
+	}
 	if (!approve_new) core.event('new_device', { mac, ip: ip ?? '', hostname: host ?? '' });
 	return approve_new ? 'approved' : 'pending';
 }

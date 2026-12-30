@@ -143,6 +143,7 @@ function more(f) {
 			[['📰 This week', 'report'], ['🩺 Health check', 'health']],
 			[['🔓 Open ports', 'ports'], ['🔎 Find a device', 'find', { page: 0 }]],
 			[['💻 Wake a PC', 'wake_list', { page: 0 }], ['💡 Lights', 'lights']],
+			[['🏝 Holiday mode', 'holiday']],
 			[['⬆️ Firmware', 'firmware'], ...(f.big ? [['🔁 Restart…', 'restart']] : [])],
 			[BACK],
 		],
@@ -237,12 +238,16 @@ function waiting_list() {
 }
 
 function data() {
-	let h = require('doorman.history').get(null, 30), today = require('doorman.limits').today();
+	let H = require('doorman.history'), h = H.get(null, 30);
 	if (!h.available) return { text: h.small ? 'Not counted: this router is in small-router mode.' : 'Not counted: nlbwmon is missing. The Doorman app can install it.', rows: [[BACK]] };
 	let names = {}; for (let d in dev().all()) names[d.mac] = name(d);
-	let top = (l) => join('\n', map(slice(l ?? [], 0, 5), (x) => sprintf('  %s: %s', names[x.mac] ?? x.mac, bytes(x.down + x.up)))), sum = 0;
-	for (let x in h.days) sum += x.down + x.up;
-	return { text: sprintf('📈 Today: %s\n%s\n\nLast 30 days: %s\n%s', bytes(today.total), top(h.top_today), bytes(sum), top(h.top_month)), rows: [[['🔄 Again', 'data'], BACK]] };
+	let top = (l) => join('\n', map(slice(l ?? [], 0, 5), (x) => sprintf('  %s: %s', names[x.mac] ?? x.mac, bytes(x.down + x.up))));
+	let sum = (l) => { let n = 0; for (let x in l) n += x.down + x.up; return bytes(n); };
+	// The app's graph shows the last 24 hours, so both are here, with their names.
+	// Counted for less than 30 days: say since when.
+	let s = match(h.since ?? '', /^[0-9]+-([0-9]+)-([0-9]+)$/s), short = s && h.since > H.day_key(h.days[0].t);
+	return { text: sprintf('📈 Today since midnight: %s\n%s\n\nLast 24 hours: %s\n\n%s: %s\n%s', sum([h.days[length(h.days) - 1]]), top(h.top_today), sum(h.hours),
+		short ? sprintf('Since %d/%d', +s[2], +s[1]) : 'Last 30 days', sum(h.days), top(h.top_month)), rows: [[['🔄 Again', 'data'], BACK]] };
 }
 
 function outages() {
@@ -383,6 +388,31 @@ function guest_set(f, a, busy) {
 	for (let i = 0; i < 5 && !ok; i++) { ok = !bot().call(f, 'getMe', {}, 10).error; if (!ok) sleep(3000); }
 	if (ok && core.pending_id() == mine) core.confirm();
 	return guest(f, a, busy, ok ? null : '❌ The internet did not come back: the router undoes this in a minute.');
+}
+
+// The day it ends is picked in the app: here it is on or off, or for some days.
+function holiday(f, a, busy, said) {
+	let h = require('doorman.holiday').status(), n = length(h.stopped);
+	return {
+		text: sprintf('🏝 Holiday mode is %s%s\n\n%s%s%s', h.on ? 'on' : 'off', h.on && h.until ? ' until ' + clock(h.until) : '',
+			h.on ? (n ? sprintf('Blocked since then: %s', join(', ', map(slice(h.stopped, 0, 10), (d) => clean(d.name || d.mac, 30)))) : 'No new device came near.')
+				: 'Guest WiFi off, new devices blocked without asking, and a short report every morning.',
+			h.report ? '' : '\n\nAlerts are turned off in the Doorman app: turn them on, or the report can\'t come.', said ? '\n\n' + said : ''),
+		rows: [h.on ? [['Turn off', 'holiday_set', { on: false }]] : [['1 week', 'holiday_set', { on: true, days: 7 }], ['2 weeks', 'holiday_set', { on: true, days: 14 }], ['Until I turn it off', 'holiday_set', { on: true }]], [BACK]],
+	};
+}
+function holiday_set(f, a, busy) {
+	busy('🏝 One moment.');
+	let b = { on: a.on, until: a.days ? core.now() + a.days * 86400 : 0 };
+	let r = bot().act('holiday_set', b, () => require('doorman.holiday').set(b));
+	if (r?.error) return holiday(f, a, busy, failed(r));
+	// The guest WiFi changed with it: say that it still works (as in guest_set).
+	if (r?.confirm_within) {
+		let mine = core.pending_id(), ok = false;
+		for (let i = 0; i < 5 && !ok; i++) { ok = !bot().call(f, 'getMe', {}, 10).error; if (!ok) sleep(3000); }
+		if (ok && core.pending_id() == mine) core.confirm();
+	}
+	return holiday(f, a, busy);
 }
 
 function game(f, a, busy, said) {
@@ -586,7 +616,7 @@ function big_go(f, a) {
 const ACTIONS = {
 	home, more, people, report, daily_set, firmware, family, child, child_pause, adblock, adblock_set, sites, block_ask, site_set, lights, lights_set, lights_night,
 	status, devices, device: (f, a) => device(f, a), find, waiting: waiting_list, data, outages, ping, speed, speed_go, health, ports, ports_go, approve, block,
-	pause: (f, a) => set_pause(f, a, true), resume: (f, a) => set_pause(f, a, false), wake_list, wake, guest, guest_set, game, game_set,
+	pause: (f, a) => set_pause(f, a, true), resume: (f, a) => set_pause(f, a, false), wake_list, wake, guest, guest_set, holiday, holiday_set, game, game_set,
 	bonus, answer, quiet, quiet_set, restart, sure, big_go,
 };
 

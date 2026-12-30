@@ -115,7 +115,7 @@ function run(id) {
 	}
 	case 'wifi_off':   system('wifi down >/dev/null 2>&1'); break;
 	case 'wifi_on':    system('wifi up >/dev/null 2>&1'); break;
-	case 'guest_on':   require('doorman.wifi').guest_enable(true); break;
+	case 'guest_on':   if (!require('doorman.holiday').on()) require('doorman.wifi').guest_enable(true); break;
 	case 'guest_off':  require('doorman.wifi').guest_enable(false); break;
 	case 'bloat_test': require('doorman.bloat').test(false); break;
 	case 'speed_test': {

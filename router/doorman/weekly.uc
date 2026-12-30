@@ -57,7 +57,7 @@ function daily() {
 		if (d.state == 'pending') wait++;
 	}
 	try { bad = map(require('doorman.status').status({ role: 'owner', perms: [] }, false).problems ?? [], (x) => x.title); } catch (e) {}
-	return { time: now, counted: !!h.available, down: y?.down ?? 0, up: y?.up ?? 0, top: [], outages: { on: o.on, count: n, seconds: secs },
+	return { time: now, holiday: require('doorman.holiday').on(), counted: !!h.available, down: y?.down ?? 0, up: y?.up ?? 0, top: [], outages: { on: o.on, count: n, seconds: secs },
 		new_devices: fresh, avg_ping: p?.[1] ? p[0] / p[1] : null, waiting: wait, problems: bad };
 }
 
@@ -68,7 +68,7 @@ function text(d) {
 	if (length(d.top)) push(out, 'Most: ' + join(', ', map(slice(d.top, 0, 3), (t) => t.name + ' ' + p.size_text(t.bytes))));
 	if (d.outages?.on) push(out, d.outages.count ? sprintf(d.outages.count == 1 ? 'Internet down: once, %s' : 'Internet down: %d times, together %s', ...(d.outages.count == 1 ? [] : [d.outages.count]), p.length_text(d.outages.seconds)) : 'Internet: no outage');
 	if (d.avg_ping) push(out, sprintf('Average ping: %.0f ms', d.avg_ping));
-	if (length(d.new_devices)) push(out, 'New devices: ' + some(d.new_devices));
+	if (length(d.new_devices)) push(out, (d.holiday ? 'New devices, blocked: ' : 'New devices: ') + some(d.new_devices));
 	if (d.waiting) push(out, d.waiting == 1 ? '1 device waits for your answer' : d.waiting + ' devices wait for your answer');
 	if (length(d.problems)) push(out, 'To look at: ' + some(d.problems));
 	return length(out) ? join('\n', out) : 'Nothing to report.';
@@ -83,7 +83,7 @@ function tick() {
 	next = now + 60;
 	let l = localtime(now), wday = l.wday == 0 ? 7 : l.wday, day = require('doorman.history').day_key(now);
 	if (l.hour >= MORNING && l.hour < NOON) {
-		let f = require('doorman.push').conf(core.cursor()), was = f.on && 'daily' in f.events ? core.read_json(SENT, {}) : null;
+		let f = require('doorman.push').conf(core.cursor()), was = f.on && ('daily' in f.events || require('doorman.holiday').on()) ? core.read_json(SENT, {}) : null;
 		if (was && was.daily != day) {
 			core.ensure_dir('/etc/doorman');
 			core.write_json(SENT, { ...was, daily: day });

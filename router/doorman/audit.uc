@@ -64,6 +64,7 @@ const UNDOABLE = {
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_set', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'relay_add', 'relay_del', 'presence_set', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
+	'night_channel_set', 'holiday_set', 'odd_set', 'dhcp_watch_set', 'service_act',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
 	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'telegram_link', 'telegram_look', 'discord_link', 'discord_look', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
 	'wifikeys_set', 'wifikey_add', 'wifikey_del', 'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
@@ -216,6 +217,11 @@ function describe(a, b, q, res) {
 	case 'guest_rotate': return b.now ? 'gave guest WiFi a new password'
 		: b.every ? sprintf('set a new guest password every %s', b.every) : 'turned the automatic guest password off';
 	case 'timeline_set': return sprintf('turned the timeline of %s %s', b.id ? (core.cursor().get('doorman', b.id, 'name') ?? '') : device_name(mac), on_off(!!b.on));
+	case 'night_channel_set': return 'turned the quieter channel at night ' + on_off(!!b.on);
+	case 'holiday_set': return b.on ? 'turned holiday mode on' : 'turned holiday mode off';
+	case 'odd_set':     return 'on' in b ? 'turned the watch over odd uploads ' + on_off(!!b.on) : 'picked the devices to watch for odd uploads';
+	case 'dhcp_watch_set': return 'on' in b ? 'turned the watch for a second router ' + on_off(!!b.on) : sprintf(b.ok ? '%s may hand out addresses' : '%s may no longer hand out addresses', device_name(b.mac));
+	case 'service_act': return sprintf('%s %s', { start: 'started', stop: 'stopped', restart: 'restarted', enable: 'turned on at the start:', disable: 'turned off at the start:' }[b.action] ?? 'changed', b.id ?? '');
 	case 'sites_set':   return 'turned top sites ' + on_off(!!b.on);
 	case 'failover_set': return 'turned backup internet ' + on_off(!!b.set?.on);
 	case 'portal_set':  return 'turned the guest login page ' + on_off(!!b.set?.on);
