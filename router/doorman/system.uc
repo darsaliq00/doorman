@@ -408,7 +408,7 @@ function restore(b64) {
 	return { ok: true, rebooting: true };
 }
 
-const ALLOWED_PKGS = ['etherwake', 'mdio-tools', 'owut', 'curl', 'qrencode', 'nlbwmon', 'sqm-scripts', 'ttyd', 'adguardhome'];
+const ALLOWED_PKGS = ['etherwake', 'mdio-tools', 'owut', 'curl', 'openssl-util', 'qrencode', 'nlbwmon', 'sqm-scripts', 'ttyd', 'adguardhome'];
 
 function install(name) {
 	if (!(name in ALLOWED_PKGS)) return { error: 'package not allowed' };

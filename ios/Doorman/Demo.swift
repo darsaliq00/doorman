@@ -161,7 +161,7 @@ extension Demo {
             let events: [[String: Any]] = titles.map { ["id": $0.0, "title": $0.1, "on": $0.2] }
             func service(_ id: String, _ title: String, _ needs: [String], _ optional: [String]) -> [String: Any] { ["id": id, "title": title, "needs": needs, "optional": optional] }
             let services = [service("ntfy", "ntfy", ["url"], ["token"]), service("telegram", "Telegram", ["token", "chat"], []),
-                            service("discord", "Discord", ["url"], []), service("webhook", "Another service (webhook)", ["url"], ["token"])]
+                            service("discordbot", "Discord bot", ["token", "chat"], []), service("discord", "Discord", ["url"], []), service("webhook", "Another service (webhook)", ["url"], ["token"])]
             return ["on": true, "service": "ntfy", "has_url": true, "has_token": false, "has_chat": false, "where": "ntfy.sh", "events": events, "services": services,
                       "error": NSNull(), "waiting": 0, "last_ok": now - 3600]
         case "events":

@@ -132,6 +132,9 @@ The devices and numbers shown are examples.
   asks for more time, and you answer right there.
   The app connects a new bot for you: paste its token and tap Start. Restarting
   from Telegram has its own switch and asks twice.
+- **The same in Discord**: a bot of your own writes to you in a private chat, with
+  the same buttons and /menu. (Alerts into a channel, through a webhook, stay
+  possible too; those have no buttons.)
 - **Weekly report** every Sunday: data, top devices, outages, new devices, ping.
 - **Diagnostics** from the router: ping, traceroute, speed test.
 - **Ports and cables**: every port as a picture, with its speed, traffic, cable
@@ -227,14 +230,15 @@ server.
   standard `ucode`, `nftables` (fw4) and `uhttpd`. 22.03 may work.
 - To use the app away from home: Tailscale on the router (`doorman pair` sets it
   up). At home, or with your own VPN, **Direct connection** needs nothing extra.
-- No Tailscale? The [Telegram bot](#without-tailscale-the-telegram-bot) works from
-  anywhere without it.
+- No Tailscale? A [Telegram or Discord bot](#without-tailscale-a-telegram-or-discord-bot)
+  works from anywhere without it.
 - Android 8.0+ (64-bit) phone.
 - Routers with 64–128 MB RAM or very little free flash run in
   **small-router mode** (see below).
 
 Optional packages the app can install for you when needed: `owut` (firmware
-updates), `curl` (upload speed and bufferbloat upload test), `sqm-scripts`
+updates), `curl` (upload speed and bufferbloat upload test), `openssl-util` (buttons
+and menu of a Discord bot), `sqm-scripts`
 (bufferbloat fix), `etherwake` (Wake-on-LAN), `nlbwmon` (data used),
 `mdio-tools` (port lights on MediaTek switches), `qrencode` (pairing QR).
 
@@ -243,7 +247,7 @@ your router supports. The installer runs the same check first and stops if
 something needed is missing. Tested routers are listed in
 [docs/ROUTERS.md](docs/ROUTERS.md).
 
-## Without Tailscale: the Telegram bot
+## Without Tailscale: a Telegram or Discord bot
 
 Tailscale is only for using the app itself away from home. If you don't want it:
 
@@ -255,16 +259,25 @@ Tailscale is only for using the app itself away from home. If you don't want it:
 3. Send /menu to your bot. The buttons and the menu are on now; each has its own
    switch on the same page.
 
+**Discord instead?** Pick **Discord bot** in step 2. The app installs `openssl-util`
+on the router if it isn't there (1 to 6 MB). Then make an application on
+[Discord's developer page](https://discord.com/developers/applications), open **Bot**,
+tap **Reset Token**, copy the token and paste it in the app. Last, add the bot to a
+server that you are in; an empty one of your own is fine, and the bot asks for no
+rights there. It writes to you in a private chat, and only the Discord account that
+made the bot counts.
+
 From anywhere, the bot can then approve, block and pause devices, answer a child who
 asks for more time, block a website, pause ad blocking, switch guest WiFi, game mode
 and the lights, and show status, ping, speed, data and who is home. The router asks
-Telegram for your taps, so no port is opened at home.
+Telegram for your taps, or keeps a connection to Discord open, so no port is opened at
+home.
 
 - The bot doesn't change WiFi names and passwords, ports, DNS or firmware: that
   stays in the app.
-- Only the Telegram account you connected is listened to. Whoever has that account
+- Only the account you connected is listened to. Whoever has that account
   can use the buttons, so give it a passcode and two-step verification.
-- Alerts and answers, with the names of your devices, pass through Telegram.
+- Alerts and answers, with the names of your devices, pass through Telegram or Discord.
 
 ## 1. Install on the router
 
@@ -412,7 +425,7 @@ or the router undoes them.
 | Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`, `kind`), `offload_off`, `enforce`, `wake` |
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable`, `wifikeys` (`reveal=1`), `wifikeys_set` (`net`, `on`), `wifikey_add` (`net`, `name`, `hours`, `key`), `wifikey_del` (`id`), `wifi_profile`, `wifi_adopt` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
-| Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `telegram_link`, `telegram_look`, `weekly`, `ports`, `ports_scan` |
+| Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `telegram_link`, `telegram_look`, `discord_link`, `discord_look`, `weekly`, `ports`, `ports_scan` |
 | Ports | `jacks` (`fast=1` skips the search for the port to the main router), `jack_set` (`name`, `on`, `job`, `vlan`, `limit`), `jack_restart`, `jack_blink`, `switch_set` (`loop`, `igmp`, `mirror`, `trunks`, `uplink`) |
 | DNS | `dns`, `dns_set` (`provider`, `encrypted`) |
 | Dynamic DNS | `ddns`, `ddns_set` |

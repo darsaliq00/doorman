@@ -201,7 +201,7 @@ function has(who, p) {
 function needs(action, b) {
 	// Guest passes are for whoever looks after the guest WiFi.
 	if (b && ((action in ['wifikeys_set', 'wifikey_add'] && b.net == 'guest') || (action == 'wifikey_del' && require('doorman.wifikeys').net_of(b.id) == 'guest'))) return ['guest'];
-	// Buttons in Telegram decide about devices.
+	// Buttons in Telegram or Discord decide about devices.
 	// The menu can do a bit of everything, so only the owner hands it out.
 	if (action == 'push_set' && (b?.set?.menu || b?.set?.big)) return ['owner'];
 	if (action == 'push_set' && b?.set?.buttons) return ['system', 'devices'];

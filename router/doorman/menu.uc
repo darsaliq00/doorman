@@ -1,5 +1,6 @@
-// Doorman menu in Telegram: /menu shows buttons to look at the router and to
-// do the small things of the app. buttons.uc talks to Telegram and has checked
+// Doorman menu in Telegram and Discord: /menu shows buttons to look at the router and to
+// do the small things of the app. buttons.uc talks to them (for Discord through
+// discord.uc, in the same words) and has checked
 // who is tapping before anything here runs.
 //
 // A button carries only the number of its screen and its place on it
