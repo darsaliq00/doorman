@@ -281,6 +281,7 @@ class HomePage(a: MainActivity) : Page(a) {
         val d = e.optJSONObject("data") ?: JSONObject()
         return when (e.optString("kind")) {
             "new_device" -> "New device: ${d.optString("hostname").ifEmpty { d.optString("mac") }}"
+            "temp_over" -> "24 hours are over: ${d.optString("name").ifEmpty { d.optString("hostname").ifEmpty { d.optString("mac") } }} waits again"
             "device_approved" -> "Approved ${d.optString("mac")}"
             "device_blocked" -> "Blocked ${d.optString("mac")}"
             "wan_down" -> "Internet went down"

@@ -13,7 +13,12 @@ fail() { echo "@@fail $1"; exit 1; }
 
 if command -v apk >/dev/null 2>&1; then MGR=apk; EXT=apk; else MGR=opkg; EXT=ipk; fi
 have() { if [ $MGR = apk ]; then apk info -e "$1" >/dev/null 2>&1; else opkg list-installed "$1" 2>/dev/null | grep -q .; fi; }
-free_kb() { df -k /overlay 2>/dev/null | awk 'NR==2 {print $4}'; }
+# Some firmware runs from RAM (an initramfs; some switches do): the root is a
+# tmpfs, and at best /etc, /usr and a few other folders are kept.
+ram_root() { grep -q '^[^ ]* / tmpfs ' /proc/mounts; }
+kept() { for d in /etc /usr /lib; do grep -q "^[^ ]* $d overlay " /proc/mounts || return 1; done; }
+free_kb() { if ram_root && kept; then d=/usr; else d=/overlay; fi; df -k $d 2>/dev/null | awk 'NR==2 {print $4}'; }
+ts_room() { free=$(free_kb); [ -z "$free" ] || [ "$free" -ge 12000 ]; }   # Tailscale needs about 12 MB
 online() {
 	for h in downloads.openwrt.org github.com; do
 		nslookup "$h" >/dev/null 2>&1 && return 0
@@ -49,11 +54,17 @@ check)
 		info "doorman="
 	fi
 	if command -v tailscale >/dev/null 2>&1; then info "tailscale=1"; else info "tailscale=0"; fi
+	info "tailscale_fits=$(ts_room && echo 1 || echo 0)"
 	echo "@@done"
 	;;
 install)
 	f="$2"
 	[ -s "$f" ] || fail "The package didn't arrive on the router."
+	ram=
+	if [ $MGR = apk ] && ram_root; then
+		kept || fail "This firmware runs from memory and keeps nothing after a restart. Flash the full OpenWrt image first, then install Doorman."
+		ram=--force-non-repository   # apk thinks the package would be lost
+	fi
 	free=$(free_kb)
 	[ -n "$free" ] && [ "$free" -lt 1024 ] && fail "Not enough space on the router: ${free} KB free, needs about 1 MB."
 	# Everything Doorman needs is normally in the firmware, so it installs
@@ -68,7 +79,15 @@ install)
 	fi
 	step install
 	if [ $MGR = apk ]; then
-		apk add $net --allow-untrusted "$f" || fail "Installing Doorman failed (see details)."
+		# After a firmware upgrade such a router can still have the old package
+		# list (/etc/apk/world). apk then refuses, or removes what isn't on it.
+		if [ -n "$ram" ]; then
+			sim="$(apk add $net --simulate --allow-untrusted $ram "$f" 2>&1)" && ! echo "$sim" | grep -q Purging || {
+				echo "$sim"
+				fail "Not installed: the package list on this device (/etc/apk/world) doesn't match its firmware (see details)."
+			}
+		fi
+		apk add $net --allow-untrusted $ram "$f" || fail "Installing Doorman failed (see details)."
 	else
 		opkg install "$f" || fail "Installing Doorman failed (see details)."
 	fi
@@ -82,8 +101,7 @@ install)
 	;;
 tailscale)
 	have tailscale && { echo "@@done"; exit 0; }
-	free=$(free_kb)
-	[ -n "$free" ] && [ "$free" -lt 12000 ] && fail "Tailscale needs about 12 MB; the router has ${free} KB free. Doorman still works at home."
+	ts_room || fail "Tailscale needs about 12 MB; the router has ${free} KB free. Doorman still works at home."
 	refresh || fail "Couldn't download the package lists. Check the router's internet."
 	step install
 	if [ $MGR = apk ]; then apk add tailscale; else opkg install tailscale; fi || fail "Installing Tailscale failed (see details)."

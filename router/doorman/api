@@ -89,10 +89,11 @@ let routes = {
 	confirm:         ['POST', () => core.confirm()],
 
 	// Devices
-	list:            ['GET',  () => ({ enforce: core.settings().enforce, wifi_block: dev().wifi_block_on(), offloading: dev().offloading(), seq: core.seq(), devices: dev().list() })],
+	list:            ['GET',  () => ({ enforce: core.settings().enforce, wifi_block: dev().wifi_block_on(), offloading: dev().offloading(), seq: core.seq(), devices: dev().list(),
+		presence_after: require('doorman.presence').minutes(core.cursor()) })],
 	speed:           ['GET',  () => dev().speed()],
 	usage:           ['GET',  () => dev().usage()],
-	approve:         ['POST', () => dev().set_state(q.mac ?? body.mac, 'approved')],
+	approve:         ['POST', () => dev().set_state(q.mac ?? body.mac, 'approved', body.hours)],
 	block:           ['POST', () => dev().set_state(q.mac ?? body.mac, 'blocked')],
 	forget:          ['POST', () => dev().forget(q.mac ?? body.mac)],
 	device_move:     ['POST', () => dev().move(body.from, body.to)],
@@ -101,6 +102,7 @@ let routes = {
 	wifi_block:      ['POST', () => dev().set_wifi_block(!!body.on)],
 	rename:          ['POST', () => dev().set_fields(q.mac ?? body.mac, { name: q.name ?? body.name })],
 	device_set:      ['POST', () => dev().set_fields(body.mac, body)],
+	presence_set:    ['POST', () => require('doorman.presence').set_after(body.minutes)],
 	offload_off:     ['POST', () => require('doorman.slow').offload_off()],
 	enforce:         ['POST', () => dev().set_enforce((q.on ?? ('' + body.on)) in ['1', 'true'])],
 	wake:            ['POST', () => dev().wake(body.mac ?? q.mac)],
@@ -214,6 +216,10 @@ let routes = {
 	push:            ['GET',  () => require('doorman.push').status()],
 	push_set:        ['POST', () => require('doorman.push').set(body.set ?? {})],
 	push_test:       ['POST', () => require('doorman.push').test()],
+	// Linking a Telegram bot: { token } gives a link to open, then { check }
+	// until it says done, or { cancel }
+	telegram_link:   ['POST', () => body.check ? require('doorman.telegram').check() : body.cancel ? require('doorman.telegram').cancel() : require('doorman.telegram').begin(body)],
+	telegram_look:   ['POST', () => require('doorman.telegram').look()],
 	schedule_add:    ['POST', () => require('doorman.sched').add(body.action, body.time, body.days)],
 	schedule_del:    ['POST', () => require('doorman.sched').del(body.id)],
 	schedule_set:    ['POST', () => require('doorman.sched').set_enabled(body.id, !!body.enabled)],
@@ -277,6 +283,10 @@ let routes = {
 
 	// Terminal and ad blocking with AdGuard Home
 	terminal:        ['POST', () => require('doorman.terminal').start(getenv('SERVER_ADDR'), body.key)],
+	// Another device's Doorman through this router's Tailscale (relay.uc)
+	relays:          ['GET',  () => require('doorman.relay').list()],
+	relay_add:       ['POST', () => require('doorman.relay').add(body.ip, body.name)],
+	relay_del:       ['POST', () => require('doorman.relay').del(body.port)],
 	terminal_stop:   ['POST', () => require('doorman.terminal').stop()],
 	adguard:         ['GET',  () => require('doorman.adguard').summary()],
 	adguard_log:     ['GET',  () => require('doorman.adguard').querylog(+(q.n ?? 100))],

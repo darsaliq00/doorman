@@ -13,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
@@ -199,7 +200,10 @@ class RouterSetupActivity : AppCompatActivity() {
         val direct: Boolean
         val offline = info["online"] != "1"
         if (remote.isChecked && offline) step("No internet on the router: skipping Tailscale for now")
-        if (remote.isChecked && !offline) {
+        // Small devices (some switches) have no room for it: set up for home then.
+        val noRoom = info["tailscale"] != "1" && info["tailscale_fits"] == "0"
+        if (remote.isChecked && !offline && noRoom) step("Not enough space for Tailscale: setting up for use at home")
+        if (remote.isChecked && !offline && !noRoom) {
             if (info["tailscale"] != "1") {
                 step("Installing Tailscale")
                 script(ssh, "tailscale")
@@ -269,15 +273,39 @@ class RouterSetupActivity : AppCompatActivity() {
         if (before == null) prefs.quickSetupPending = true
         current?.let { it.text = "✓  " + it.text.removePrefix("•  ") }
         bar.visibility = View.GONE
-        status.text = "Done. Doorman is set up on $name." + if (offline)
+        status.text = "Done. Doorman is set up on $name." +
+            (if (remote.isChecked && noRoom) "\n\nThis device has no room for Tailscale (about 12 MB), so Doorman works on it only at home." else "") + if (offline)
             "\n\nThe router has no internet yet, so Doorman works at home for now. Data graphs are added by themselves once it is online." +
-                (if (remote.isChecked) " For use away from home, run this setup again then." else "") else ""
+                (if (remote.isChecked && !noRoom) " For use away from home, run this setup again then." else "") else ""
+        if (remote.isChecked && noRoom) offerRelay(id)
         GuardService.start(this)
         go.text = "Open Doorman"; go.isEnabled = true
         go.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
             finish()
         }
+    }
+
+    /** No room for Tailscale: the main router can pass the app's questions on to it. */
+    private fun offerRelay(id: String) {
+        val prefs = Prefs(this)
+        val r = prefs.router(id) ?: return
+        val main = Relay.choices(prefs, r).ifEmpty { return }
+        MaterialAlertDialogBuilder(this).setTitle("Use ${r.name} away from home too?")
+            .setMessage(main.singleOrNull()?.let { Relay.TEXT.format(r.name, it.name) } ?: "Another router can pass the app's questions on to it. Tap the title bar in the app, then \"Reach this one away from home too\".")
+            .setNegativeButton(if (main.size == 1) "Only at home" else "OK", null)
+            .apply {
+                if (main.size == 1) setPositiveButton("Turn on") { _, _ ->
+                    status.text = "Asking ${main[0].name}…"
+                    go.isEnabled = false
+                    lifecycleScope.launch {
+                        try { Relay.on(this@RouterSetupActivity, r, main[0]); status.text = "Done. ${r.name} works at home and away, through ${main[0].name}." }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { status.text = "Doorman is set up on ${r.name}, but only for use at home.\n\n${e.message}" }
+                        go.isEnabled = true
+                    }
+                }
+            }.show()
     }
 
     private suspend fun tsLogin(ssh: RouterSsh): JSONObject {

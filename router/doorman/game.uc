@@ -186,16 +186,28 @@ function status() {
 	migrate();
 	let s = sqm_info();
 	return {
-		on: is_on(), gamers: gamer_macs(), gamers_ips: gamer_ips(),
+		on: is_on(), off_at: is_on() ? off_at() : 0, gamers: gamer_macs(), gamers_ips: gamer_ips(),
 		sqm: s, needs_sqm: !s.installed ? 'install' : (!s.configured ? 'setup' : null),
 		download_priority: ctinfo_available(),
 	};
 }
 
-function set(on) {
+// When it turns itself off, or 0.
+function off_at(at) {
+	let c = core.cursor(), was = +(c.get('doorman', 'game', 'off_at') ?? 0);
+	if (at == null || at == was) return was;
+	c.set('doorman', 'game', 'game');
+	if (at) c.set('doorman', 'game', 'off_at', '' + at); else c.delete('doorman', 'game', 'off_at');
+	c.commit('doorman');
+	return at;
+}
+
+// hours: on for so long only (tick).
+function set(on, hours) {
 	let s = sqm_info();
 	if (on && !s.installed) return { error: 'game mode needs SQM: install sqm-scripts first', needs_sqm: 'install' };
 	if (on && !s.configured) return { error: 'game mode needs SQM set up with your line speed first', needs_sqm: 'setup' };
+	off_at(on && hours > 0 ? core.now() + hours * 3600 : 0);
 	if (!!on == is_on()) return status();
 	core.ensure_dir('/etc/doorman');
 	fs.writefile(STATE, on ? 'on' : 'off');
@@ -235,4 +247,7 @@ function ping() {
 		lost: 5 - length(t) };
 }
 
-return { status, set, set_gamers, ping, refresh };
+// Called by the watcher.
+function tick() { let at = off_at(); if (at && core.now() >= at) set(false); }
+
+return { status, set, set_gamers, ping, refresh, tick };

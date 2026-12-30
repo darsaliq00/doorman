@@ -41,7 +41,9 @@ function meminfo_kb(key) {
 }
 
 function free_flash_kb() {
-	for (let mnt in ['/overlay', '/']) {
+	// Firmware that runs from RAM: the root is a tmpfs, packages are kept in /usr.
+	let ram = match(fs.readfile('/proc/mounts') ?? '', /(^|\n)[^ ]+ \/ tmpfs /);
+	for (let mnt in ram ? ['/usr'] : ['/overlay', '/']) {
 		let line = sh('df -k ' + mnt + ' | tail -1');
 		let f = split(replace(line, /\s+/g, ' '), ' ');
 		if (length(f) >= 4 && match(f[3], /^[0-9]+$/s)) return +f[3];

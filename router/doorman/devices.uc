@@ -63,6 +63,7 @@ function all() {
 			day_limit: +(s.day_mb ?? 0) > 0 ? { mb: +s.day_mb, action: s.day_action ?? 'alert' } : null,
 			speed: require('doorman.slow').read(s), presence: s.presence == '1',
 			vpn: s.vpn ?? null, timeline: s.timeline == '1', profile: s.profile ?? null, bonus_until: +(s.bonus_until ?? 0),
+			allow_until: +(s.allow_until ?? 0), pause_until: s.paused == '1' ? +(s.pause_until ?? 0) : 0,
 			blocks: { apps: s.block_app ?? [], sites: s.block_site ?? [] }, was: as_list(s.was), kind: s.kind ?? null,
 		});
 	});
@@ -336,6 +337,9 @@ function scan() {
 	return found;
 }
 
+// Clients of this router's WiFi at the last scan: how long each was silent, in ms.
+function wifi_idle() { return own_wifi; }
+
 // --- A device that comes back with another MAC ---
 //
 // Phones make up a ("private") MAC for each WiFi network, and some change it
@@ -490,12 +494,16 @@ function add_bulk(text, state) {
 	return { ok: true, added: done, skipped };
 }
 
-function set_state(mac, state) {
+// hours: approved for so long only, then it waits again (expire).
+function set_state(mac, state, hours) {
 	mac = norm_mac(mac);
 	if (!mac || !(state in ['approved', 'blocked', 'pending'])) return { error: 'bad mac or state' };
 	let c = core.cursor();
 	if (!c.get('doorman', sid(mac))) return { error: 'unknown device' };
+	if (hours != null && (state != 'approved' || !match('' + hours, /^[0-9]{1,3}$/s) || +hours < 1)) return { error: 'give the hours, 1 to 999' };
 	c.set('doorman', sid(mac), 'state', state);
+	if (hours != null) c.set('doorman', sid(mac), 'allow_until', '' + (core.now() + hours * 3600));
+	else c.delete('doorman', sid(mac), 'allow_until');
 	if (state != 'pending') on_its_own(c, mac);
 	c.commit('doorman');
 	core.event('device_' + state, { mac });
@@ -521,7 +529,11 @@ function set_fields(mac, f) {
 		else c.delete('doorman', sid(mac), 'name');
 	}
 	if ('paused' in f) {
+		// minutes: paused for so long only (expire).
+		if (f.minutes != null && (!f.paused || !match('' + f.minutes, /^[0-9]{1,4}$/s) || +f.minutes < 1)) return { error: 'give the minutes, 1 to 9999' };
 		c.set('doorman', sid(mac), 'paused', f.paused ? '1' : '0');
+		if (f.minutes != null) c.set('doorman', sid(mac), 'pause_until', '' + (core.now() + f.minutes * 60));
+		else c.delete('doorman', sid(mac), 'pause_until');
 		c.delete('doorman', sid(mac), 'bonus_until');      // a pause counts from now on
 	}
 	// A family profile's id, or null for none; blocked sites: { apps, sites }.
@@ -602,6 +614,18 @@ function set_fields(mac, f) {
 	// opens new ones through the VPN (or without it), and not to a blocked site.
 	if ('vpn' in f || 'blocks' in f || 'profile' in f) cut([mac]);
 	return { ok: true };
+}
+
+// Called by the watcher: devices that were approved for a while wait again,
+// and those that were paused for a while go on.
+function expire() {
+	for (let d in all()) {
+		if (d.pause_until && core.now() >= d.pause_until) set_fields(d.mac, { paused: false });
+		if (!d.allow_until || d.state != 'approved' || core.now() < d.allow_until) continue;
+		if (set_state(d.mac, 'pending').error) continue;
+		cut([d.mac]);
+		core.event('temp_over', { mac: d.mac, name: d.name, hostname: d.hostname });
+	}
 }
 
 function forget(mac) {
@@ -784,5 +808,5 @@ function wake(mac) {
 return {
 	add, add_bulk, wifi_bans, set_wifi_block, wifi_block_on, rules_error,
 	norm_mac, cut, in_window, set_schedule, all, list, scan, seen, set_state, set_fields, forget, move, moved, set_enforce,
-	load_seen, offloading, apply_rules, remove_rules, refresh_pauses, speed, usage, wake,
+	load_seen, wifi_idle, offloading, apply_rules, expire, remove_rules, refresh_pauses, speed, usage, wake,
 };

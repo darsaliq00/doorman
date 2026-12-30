@@ -108,8 +108,11 @@ final class TerminalSession: ObservableObject {
     }
 
     private func run(_ api: Api) async throws {
-        guard let r = api.router, let host = URL(string: r.url)?.host else { throw AppError("No router set up yet") }
+        guard let r = api.router, let itsHost = URL(string: r.url)?.host else { throw AppError("No router set up yet") }
         if !r.direct { try await Tailnet.ensureUp() }
+        // Reached through another router: the terminal isn't, so straight to it, at home.
+        let near = try await Relay.near(r)
+        let host = near ?? itsHost, direct = r.direct || near != nil
         let key: String = try await Tailnet.run(on: TerminalSession.writer) {
             var e: NSError?
             let k = TsbridgeShellKey(&e)
@@ -118,10 +121,10 @@ final class TerminalSession: ObservableObject {
         }
         let t = try await api.post("terminal", ["key": key])
         try Task.checkCancellation()
-        if t["ssh"].bool { try await shell(t, host, r.direct); return }
+        if t["ssh"].bool { try await shell(t, host, direct); return }
         let port = t["port"].int, auth = t["auth"].string
         var req: URLRequest
-        if r.direct {
+        if direct {
             req = URLRequest(url: URL(string: "ws://\(host):\(port)/ws")!, timeoutInterval: 20)
             req.setValue(auth, forHTTPHeaderField: "Authorization")
         } else {
@@ -219,6 +222,14 @@ final class TerminalSession: ObservableObject {
         if overTailnet { TsbridgeStopProxy(); overTailnet = false }
     }
 
+    /// End this session and start with an empty screen.
+    func fresh(_ app: AppState) {
+        close()
+        // A full reset of the terminal, also of what was scrolled out of it.
+        view.feed(text: "\u{1b}c\u{1b}[H\u{1b}[2J\u{1b}[3J")
+        connect(app)
+    }
+
     func leave(_ api: Api) {
         close()
         _ = view.resignFirstResponder()
@@ -277,7 +288,8 @@ struct RouterTerminal: View {
                     Button { session.copy(); app.show("Copied everything in the terminal") } label: { Label("Copy all", systemImage: "doc.on.doc") }
                     Button { session.resizeText(1) } label: { Label("Bigger text", systemImage: "textformat.size.larger") }
                     Button { session.resizeText(-1) } label: { Label("Smaller text", systemImage: "textformat.size.smaller") }
-                    Button { session.connect(app) } label: { Label("Connect again", systemImage: "arrow.clockwise") }
+                    Button { session.fresh(app) } label: { Label("New session", systemImage: "plus.square") }
+                    Button { session.connect(app) } label: { Label("Reconnect", systemImage: "arrow.clockwise") }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }

@@ -134,8 +134,10 @@ class SetupActivity : AppCompatActivity() {
             }
             url.setText(u)   // show what the app really uses
             val previous = prefs.current
-            val id = if (adding) prefs.newRouterId() else (previous?.id ?: prefs.newRouterId())
-            prefs.saveRouter(Router(id, n, u, t, d, paused = !adding && previous?.paused == true))
+            // Added again (another address, say): the same router, not a second one.
+            val before = if (adding) prefs.routers.firstOrNull { it.token == t } else previous
+            val id = before?.id ?: prefs.newRouterId()
+            prefs.saveRouter(Router(id, n, u, t, d, paused = before?.paused == true))
 
             save.isEnabled = false
             status.text = if (d) "Contacting the router…" else "Joining your tailnet and contacting the router…"
@@ -148,7 +150,7 @@ class SetupActivity : AppCompatActivity() {
                     finish()
                 } catch (e: Exception) {
                     // Don't keep a router that doesn't answer; put back what was there.
-                    if (adding) prefs.removeRouter(id) else previous?.let { prefs.saveRouter(it) }
+                    if (before == null) prefs.removeRouter(id) else prefs.saveRouter(before)
                     previous?.let { prefs.currentId = it.id }
                     status.text = "Failed: ${e.message}"
                     save.isEnabled = true

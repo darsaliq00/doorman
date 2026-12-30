@@ -63,7 +63,7 @@ The devices and numbers shown are examples.
 - **Speed limit** per device, or one that a family profile's devices share:
   separate download and upload, always, for an hour or three, or at set times.
 - **Home or away alerts** for the devices you choose: when they join your
-  network, and about 10 minutes after they left. Off until you turn it on.
+  network, and 5 minutes after they left (or 3, 10 or 15). Off until you turn it on.
 - **Live speed** per device, with its last minute as a wave behind the number, and
   **data used**.
 - **Data per device**: graphs per hour and per day, and the top sites and apps if
@@ -112,6 +112,13 @@ The devices and numbers shown are examples.
   notices when your provider **resets the connection** every so many hours.
 - **Alerts sent by the router** to ntfy, Telegram, Discord or a webhook, also
   while your phone sleeps. Off until you set it up.
+- **Buttons in Telegram** under a new device: approve it, allow it for 24 hours or
+  block it without opening the app, with undo. Only your own account counts, and
+  no port is opened. Off until you turn it on.
+- **A menu in Telegram**: send /menu to your own bot to see who is online, ping,
+  test the speed, pause a device, switch the guest WiFi on for an hour and more.
+  The app connects a new bot for you: paste its token and tap Start. Restarting
+  from Telegram has its own switch and asks twice.
 - **Weekly report** every Sunday: data, top devices, outages, new devices, ping.
 - **Diagnostics** from the router: ping, traceroute, speed test.
 - **Ports and cables**: every port as a picture, with its speed, traffic, cable
@@ -256,9 +263,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.8.4-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.8.4-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.8.4-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.8.5-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.8.5-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.8.5-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -367,7 +374,7 @@ or the router undoes them.
 | Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`, `kind`), `offload_off`, `enforce`, `wake` |
 | WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable`, `wifikeys` (`reveal=1`), `wifikeys_set` (`net`, `on`), `wifikey_add` (`net`, `name`, `hours`, `key`), `wifikey_del` (`id`), `wifi_profile`, `wifi_adopt` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
-| Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `weekly`, `ports`, `ports_scan` |
+| Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `telegram_link`, `telegram_look`, `weekly`, `ports`, `ports_scan` |
 | Ports | `jacks` (`fast=1` skips the search for the port to the main router), `jack_set` (`name`, `on`, `job`, `vlan`, `limit`), `jack_restart`, `jack_blink`, `switch_set` (`loop`, `igmp`, `mirror`, `trunks`, `uplink`) |
 | DNS | `dns`, `dns_set` (`provider`, `encrypted`) |
 | Dynamic DNS | `ddns`, `ddns_set` |

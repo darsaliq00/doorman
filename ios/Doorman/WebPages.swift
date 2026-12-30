@@ -73,6 +73,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         loading = true
         do {
             guard !api.demo, let r = api.router, let host = URL(string: r.url)?.host else { throw AppError("There is no router behind the demo") }
+            if let near = try await Relay.near(r) { hosts.insert(near); try await direct(page, api, near); return }
             hosts.insert(host)
             if r.direct { try await direct(page, api, host) } else { try await tailnet(page, api, host) }
         } catch { problem = error.localizedDescription; loading = false }

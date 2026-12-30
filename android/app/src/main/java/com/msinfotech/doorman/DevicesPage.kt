@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import org.json.JSONObject
@@ -46,7 +47,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     /** What the list shows apart from speeds: when it changes, the list is drawn again. */
     private fun shape(s: Snapshot?) = s?.devices.orEmpty().map {
-        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil, it.sameAs)
+        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil, it.allowUntil, it.sameAs)
     }.toString() + s?.enforce
 
     override suspend fun tick(): Boolean {
@@ -243,6 +244,8 @@ class DevicesPage(a: MainActivity) : Page(a) {
         else -> Triple(R.color.approved, R.color.approved_bg, "Approved")
     }
 
+    private fun untilText(t: Long) = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(t * 1000))
+
     private fun bindDevice(v: View, d: Device) {
         val (fg, bg, label) = stateOf(d)
         val vendor = Vendors.of(a, d.mac)
@@ -251,6 +254,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<TextView>(R.id.mac).text = listOfNotNull(d.mac, vendor,
             if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB this month"
             else usage[d.mac]?.let { "${formatBytes(it.down + it.up)} used" },
+            if (d.allowUntil > 0) "until " + untilText(d.allowUntil) else null,
             d.speed?.takeIf { it.on }?.let { "Max " + SpeedLimit.text(it) }, d.profileName, d.vpnName?.let { "VPN: $it" },
             d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · ")
         v.findViewById<TextView>(R.id.state).apply {
@@ -303,6 +307,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             if (d.paused) add("", "Resume internet") { a.act("Internet resumed") { a.api.setPaused(d.mac, false) } }
             else add("", "Pause internet") { a.act("Internet paused") { a.api.setPaused(d.mac, true) } }
         }
+        if (devices && d.state == "approved" && d.allowUntil > 0) add("", "Keep approved") { a.act("Approved for good") { a.api.approve(d.mac) } }
         if (devices && d.state != "blocked") add("", "Block") { a.act("Blocked") { a.api.block(d.mac) } }
 
         if (d.state == "approved" && limits) {
@@ -327,7 +332,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         if (!devices) return@buildList
         add("Network", "Wake up", "Turns on a computer that is asleep (Wake-on-LAN)") { a.act("Wake signal sent") { a.api.wake(d.mac) } }
 
-        if (d.state == "approved" && d.presence != null) add("Device", "Home or away alerts", if (d.presence) "On" else "Off") { presence(d) }
+        if (d.state == "approved" && d.presence != null) add("Device", "Home or away alerts", if (d.presence) "On" + (snap?.presenceAfter?.let { ", away after $it min" } ?: "") else "Off") { presence(d) }
         add("Device", "Rename", d.label) { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } }
         val guess = DeviceTypes.of(a, d)
         if (d.canKind) add("Device", "Kind of device", listOf(guess.text, guess.why).filter { it.isNotEmpty() }.joinToString("\n")) { DeviceTypes.pick(a, d) }
@@ -342,9 +347,28 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     private fun presence(d: Device) {
         val on = d.presence == true
+        val after = snap?.presenceAfter
+        if (on && after != null) {
+            MaterialAlertDialogBuilder(a).setTitle("Home or away alerts")
+                .setTiles(arrayOf("Counts as away after $after minutes\nFor every device with these alerts", "Turn off for ${d.label}")) { _, i -> if (i == 0) pickAfter(after) else askPresence(d) }
+                .setNegativeButton("Close", null).show()
+        } else askPresence(d)
+    }
+
+    private fun pickAfter(now: Int) {
+        val all = listOf(3, 5, 10, 15)
+        MaterialAlertDialogBuilder(a).setTitle("Away after")
+            .setTiles(all.map { m -> "$m minutes" + (if (m == now) "  ✓" else "") + when (m) {
+                3 -> "\nFastest. A sleeping phone can be reported as gone by mistake"; 15 -> "\nFor phones that drop off the WiFi while they sleep"; else -> "" } }.toTypedArray()) { _, i ->
+                a.act("Saved") { a.api.post("presence_set", JSONObject().put("minutes", all[i])) }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun askPresence(d: Device) {
+        val on = d.presence == true
         a.confirm(if (on) "Turn off alerts for ${d.label}?" else "Tell you when ${d.label} comes home or leaves?",
             if (on) "You no longer get a notification when it joins or leaves your network."
-            else ("You get a notification when it joins your network, and about 10 minutes after it left. " +
+            else ("You get a notification when it joins your network, and about ${snap?.presenceAfter ?: 10} minutes after it left. " +
                 "The people who use it should know about this.\n\n" +
                 (if (MacFilter.isRandom(d.mac)) "It uses a private MAC address. If the phone changes it, Doorman sees a new device: this stops until you say it's the same one.\n\n" else "") +
                 (if (Prefs(a).run { alertsOn && current?.paused != true }) "" else "Background alerts are off for this router: turn them on in Router → Alerts, or you only see it on Home.")).trim(),

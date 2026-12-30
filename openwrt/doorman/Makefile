@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doorman
-PKG_VERSION:=4.8.4
+PKG_VERSION:=4.8.5
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Mohammad Saliq (github.com/darsaliq00)
@@ -80,6 +80,7 @@ define Package/doorman/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/uninstall.sh $(1)/usr/share/doorman/uninstall.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/web.sh $(1)/usr/share/doorman/web.sh
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/hints.sh $(1)/usr/share/doorman/hints.sh
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/bot.jpg $(1)/usr/share/doorman/bot.jpg
 	echo "$(PKG_VERSION)" > $(1)/usr/share/doorman/version
 	# Setup runs from uci-defaults: right away when the package is installed,
 	# or on the first boot of a firmware image that includes Doorman.

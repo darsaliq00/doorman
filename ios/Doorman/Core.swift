@@ -106,7 +106,14 @@ final class AppState: ObservableObject {
         if let i = routers.firstIndex(where: { $0.id == r.id }) { routers[i] = r } else { routers.append(r) }
         persist()
     }
+    /// A router that is added again (set up again, or another address): the same one, not a second one.
+    func known(_ token: String) -> Router? { routers.first { !token.isEmpty && $0.token == token } }
+
     func remove(_ id: String) {
+        if let r = routers.first(where: { $0.id == id }), Relay.port(r) != nil, let main = Relay.through(r, in: routers) {
+            // The main router needn't pass anything on to it any more.
+            Task { do { try await Relay.close(r, main) } catch { show("\(main.name) still passes questions on to \(r.name): \(error.localizedDescription)") } }
+        }
         routers.removeAll { $0.id == id }
         AutoBackup.forget(id)
         if currentId == id { currentId = routers.first?.id ?? "" }

@@ -204,6 +204,7 @@ class GuardService : Service() {
                 (if (failed.isEmpty()) "Router fixed a problem after the update" else "Problem after the update") to
                     (fixed.map { "Fixed: $it." } + failed.map { "Still wrong: $it. Send diagnostics from Router → Diagnostics." }).joinToString(" ")
             }
+            "temp_over" -> "${who(d)} waits again" to "Its time was over. It has no internet until you approve it."
             "reverted" -> "Settings change undone" to "The router undid a change because the app couldn't confirm it."
             "guest_off" -> "Guest WiFi turned off" to "Its timer ran out."
             "unexpected_reboot" -> if (d.optLong("off") > 0)

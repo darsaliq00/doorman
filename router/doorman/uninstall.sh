@@ -37,7 +37,9 @@ rm -rf /tmp/doorman
 rm -f /etc/hotplug.d/dhcp/90-doorman
 
 uci -q delete uhttpd.doorman; uci -q delete uhttpd.doorman_portal; uci -q delete uhttpd.doorman_ask; uci commit uhttpd
-uci -q delete firewall.doorman_api; uci -q delete firewall.doorman_term; uci -q delete firewall.doorman_agh; uci -q delete firewall.doorman_portal; uci commit firewall
+uci -q delete firewall.doorman_api; uci -q delete firewall.doorman_term; uci -q delete firewall.doorman_agh; uci -q delete firewall.doorman_portal
+for s in $(uci -q show firewall | sed -n 's/^firewall\.\(doorman_relay_[a-z0-9_]*\)=.*/\1/p'); do uci -q delete firewall.$s; done
+uci commit firewall
 sed -i '/doorman/d' /etc/sysupgrade.conf
 # Only on firmware that runs from RAM (see setup.sh).
 [ -f /etc/rc.local ] && sed -i '/doorman\/setup.sh --boot/d' /etc/rc.local

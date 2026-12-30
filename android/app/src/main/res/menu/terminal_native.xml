@@ -11,8 +11,12 @@
         android:title="Copy everything"
         app:showAsAction="never" />
     <item
+        android:id="@+id/menu_new"
+        android:title="New session"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_reload"
-        android:title="Start again"
+        android:title="Reconnect"
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_web"

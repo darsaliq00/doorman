@@ -80,7 +80,15 @@ fetch "$URL" "$FILE" "application/octet-stream" || die "download failed"
 
 say "Installing..."
 if [ "$MGR" = apk ]; then
-	apk add --allow-untrusted "$FILE"
+	# Firmware that runs from RAM but keeps /etc and /usr (some switches): apk
+	# has to be told that the package stays.
+	ram=
+	if grep -q '^[^ ]* / tmpfs ' /proc/mounts; then
+		grep -q ' /usr overlay ' /proc/mounts && grep -q ' /etc overlay ' /proc/mounts ||
+			die "this firmware runs from memory and keeps nothing after a restart; flash the full OpenWrt image first"
+		ram=--force-non-repository
+	fi
+	apk add --allow-untrusted $ram "$FILE"
 else
 	opkg update >/dev/null 2>&1 || true
 	opkg install "$FILE"

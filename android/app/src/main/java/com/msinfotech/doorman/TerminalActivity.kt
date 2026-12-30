@@ -75,6 +75,7 @@ class TerminalActivity : AppCompatActivity() {
                 when (it.itemId) {
                     R.id.menu_paste -> paste()
                     R.id.menu_copy -> copy(session.emulator?.screen?.transcriptText.orEmpty())
+                    R.id.menu_new -> newSession()
                     R.id.menu_reload -> connect()
                     R.id.menu_web -> useWeb()
                 }
@@ -135,6 +136,17 @@ class TerminalActivity : AppCompatActivity() {
 
     // --- Connection ---
 
+    /** End this session and start with an empty screen. */
+    private fun newSession() {
+        connecting?.cancel()
+        disconnect()
+        term.stopTextSelectionMode()
+        // A full reset of the terminal, also of what was scrolled out of it.
+        val reset = "\u001bc\u001b[H\u001b[2J\u001b[3J".toByteArray()
+        session.append(reset, reset.size)
+        connect()
+    }
+
     private fun connect() {
         connecting?.cancel()
         disconnect()
@@ -143,24 +155,27 @@ class TerminalActivity : AppCompatActivity() {
         connecting = lifecycleScope.launch {
             try {
                 val api = Api(this@TerminalActivity)
-                val host = URI(Prefs(this@TerminalActivity).routerUrl).host
+                // Reached through another router: the terminal isn't, so straight to it, at home.
+                val near = Relay.near(this@TerminalActivity, Prefs(this@TerminalActivity).current)
+                val host = near ?: URI(Prefs(this@TerminalActivity).routerUrl).host
+                val direct = api.direct || near != null
                 if (!api.direct) Tailnet.ensureUp(this@TerminalActivity)
                 // Through the app's own Tailscale only with a library that can pass SSH along.
-                val key = if (api.direct || Tailnet.canForward) withContext(Dispatchers.Default) { SshConnection.Key() } else null
+                val key = if (direct || Tailnet.canForward) withContext(Dispatchers.Default) { SshConnection.Key() } else null
                 val t = api.post("terminal", JSONObject().apply { key?.let { put("key", it.public) } })
                 val port = t.optInt("port")
                 val auth = t.optString("auth")
                 val token = auth.removePrefix("Basic ")
                 // Home WiFi without internet while mobile data is on: this must use the WiFi.
-                val sockets = Lan.networkFor(this@TerminalActivity, host)?.socketFactory.takeIf { api.direct } ?: SocketFactory.getDefault()
+                val sockets = Lan.networkFor(this@TerminalActivity, host)?.socketFactory.takeIf { direct } ?: SocketFactory.getDefault()
                 val c = if (key != null && t.optBoolean("ssh")) {
                     val known = t.optJSONArray("hostkeys")?.strings().orEmpty(); val user = t.optString("user", "root")
-                    if (api.direct) link { open, out, end -> SshConnection(sockets, host, port, user, key, known, open, out, end) }
+                    if (direct) link { open, out, end -> SshConnection(sockets, host, port, user, key, known, open, out, end) }
                     else {
                         val local = Tailnet.forward("$host:$port")
                         link { open, out, end -> SshConnection(sockets, "127.0.0.1", local, user, key, known, open, out, end) }
                     }
-                } else if (api.direct) {
+                } else if (direct) {
                     link(sockets, host, port, mapOf("Authorization" to auth), token)
                 } else {
                     // The app's own Tailscale has no sockets for Android; its local proxy does the same (tsbridge/proxy.go).

@@ -330,7 +330,7 @@ const REINSTALL_SCRIPT = '#!/bin/sh\n' +
 	'	done\n' +
 	'	[ -n "$url" ] || { echo "$name: no $MGR package in the latest release of $repo"; continue; }\n' +
 	'	fetch "$url" "$f" application/octet-stream || { echo "$name: download failed"; fail=1; continue; }\n' +
-	'	if [ $MGR = apk ]; then apk add --allow-untrusted "$f"; else opkg install "$f"; fi && echo "$name: installed again" || { echo "$name: install failed"; fail=1; }\n' +
+	'	if [ $MGR = apk ]; then ' + core.apk_file() + '"$f"; else opkg install "$f"; fi && echo "$name: installed again" || { echo "$name: install failed"; fail=1; }\n' +
 	'done < "$LIST"\n' +
 	'rm -rf "$T"\n' +
 	'if [ -n "$theme" ] && [ -d "/www$theme" ]; then uci set luci.main.mediaurlbase="$theme"; uci commit luci; fi\n' +
