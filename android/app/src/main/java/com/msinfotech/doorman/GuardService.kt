@@ -185,6 +185,12 @@ class GuardService : Service() {
             "port_drops" to "A port keeps losing its link",
             "port_loop" to "Loop on the switch",
             "dns_plain" to "Encrypted DNS stopped / works again",
+            "odd_upload" to "A camera or smart device uploads far more than usual",
+            "second_dhcp" to "A second router hands out addresses",
+            "port_closed" to "A port that was open for a while closed",
+            "download" to "A download to the USB drive is done or failed",
+            "visitor" to "A visitor with a card came",
+            "channel_moved" to "WiFi moved to a quieter channel at night",
             "schedule" to "Scheduled action ran",
             "selfcheck" to "Problem found after an update",
         )
@@ -219,6 +225,7 @@ class GuardService : Service() {
             "vpn_likely" -> "${d.optString("profile")} may be going around the rules" to (if (d.optString("why") == "dns") "${who(d)} uses Private DNS, so limits and blocked sites may not work on it."
                 else "${who(d)} seems to use a VPN, so limits and blocked sites may not work on it.")
             "came_home" -> "${who(d)} came home" to "Joined the network at ${OutagesPage.hm(d.optLong("at"))}."
+            "visitor" -> d.optString("name").ifEmpty { "A visitor" } + (if (d.optBoolean("back")) " is back" else " is here") to "They joined the guest WiFi with their visitor card."
             "left_home" -> "${who(d)} left" to "Last seen on the network at ${OutagesPage.hm(d.optLong("at"))}."
             "weekly_report" -> "Your network this week" to Weekly.text(d)
             "guest_password" -> "Guest WiFi has a new password" to "Open WiFi → Guest WiFi → Share with QR to show it to guests."
@@ -249,6 +256,14 @@ class GuardService : Service() {
             "port_loop" -> "Loop on ${port(d)}" to "A cable leads back to the switch. Unplug it, or the whole network gets slow."
             "dns_plain" -> "Encrypted DNS doesn't answer" to "The router asks ${d.optString("provider")} without encryption until it is back."
             "dns_encrypted" -> "Encrypted DNS works again" to "Lookups through ${d.optString("provider")} are encrypted again."
+            "odd_upload" -> "${who(d)} uploads far more than usual" to
+                "${formatBytes(d.optLong("used"))} today. Its biggest day in two weeks was ${formatBytes(d.optLong("usual"))}. If that isn't you, block it and change its password."
+            "second_dhcp" -> "A second router hands out addresses" to "${d.optString("name").ifEmpty { d.optString("ip") }} (${d.optString("mac")})" +
+                (if (d.isNull("port")) "" else " on ${d.optString("port")}") + ". Devices that join may get no internet. Unplug it, or see Router → Network guard."
+            "download" -> (if (d.optBoolean("ok")) "Download finished" else "Download failed") to d.optString("name") + if (d.optBoolean("ok")) " is on the USB drive, in Downloads." else ": ${d.optString("error")}."
+            "port_closed" -> "Port ${d.optString("port")} is closed again" to "${d.optString("name").ifEmpty { "The port forward" }} was open for a while and closed by itself."
+            "channel_moved" -> "WiFi moved to channel ${d.optInt("to")}" to "${if (d.optString("band") == "5g") "5 GHz" else "2.4 GHz"}: channel ${d.optInt("from")} had too many neighbours tonight."
+            "channel_back" -> "WiFi stayed on its channel" to "Channel ${d.optInt("to")} looked better, but the WiFi didn't come back there, so the router went back to ${d.optInt("from")}."
             "schedule" -> "Scheduled: ${d.optString("title")}" to "Done by the router's schedule."
             else -> null
         }
@@ -260,7 +275,7 @@ class GuardService : Service() {
         /** Kinds muted together with their "all clear" follow-up. */
         fun muteKey(kind: String) = when (kind) {
             "wan_up" -> "wan_down"; "failback" -> "failover"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"; "dns_encrypted" -> "dns_plain"
-            "app_used" -> "time_used"
+            "app_used" -> "time_used"; "channel_back" -> "channel_moved"
             "came_home", "left_home" -> "presence"; else -> kind
         }
 

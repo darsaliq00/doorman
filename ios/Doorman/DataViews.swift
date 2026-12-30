@@ -36,6 +36,9 @@ struct UsageSection: View {
                     .pickerStyle(.segmented)
                     .onChange(of: daily) { _ in picked = nil }
                 graph(points)
+                if !daily, let today = history["days"].array.last {
+                    Text("Today since midnight: \(formatBytes(today["down"].double + today["up"].double))").font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -245,7 +248,7 @@ struct DataView: View {
                 UsageSection(history: d.history, daily: $daily)
                 let top = d.history[daily ? "top_month" : "top_today"].array
                 if !top.isEmpty {
-                    Section(daily ? "Devices, last 30 days" : "Devices today") {
+                    Section(daily ? "Devices, last 30 days" : "Devices today, since midnight") {
                         ForEach(top, id: \.["mac"].string) { row($0, d.devices) }
                     }
                 }

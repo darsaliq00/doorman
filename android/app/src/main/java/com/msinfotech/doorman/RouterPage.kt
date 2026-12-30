@@ -132,7 +132,11 @@ class RouterPage(a: MainActivity) : Page(a) {
             row("Networks", on?.takeIf { !it.isNull("networks") }?.optInt("networks")?.let { n ->
                 if (n <= 1) "One, for everything" else "$n, kept apart"
             } ?: "Keep IoT, cameras, guests apart") { Networks.open(a) }
+            row("Cast between networks", CastPage.summary(on?.optJSONArray("cast"))) { a.openSub(CastPage(a)) }
+            row("Smart plugs and lights", "Tasmota, Shelly and WLED, without a cloud") { a.openSub(SmartPage(a)) }
             row("Interfaces", "Ports, bridges and VLANs") { Interfaces.open(a) }
+            row("Network guard", GuardPage.summary(on?.optJSONObject("watch"))) { a.devicesPage?.let { a.openSub(GuardPage(a, it)) } }
+            row("Holiday mode", HolidayPage.summary(on?.optJSONObject("holiday"))) { a.openSub(HolidayPage(a)) }
             part(ADBLOCK, adguard?.let { AdGuard.summary(it) } ?: "Block ads and trackers with AdGuard Home")
         }
 
@@ -146,6 +150,10 @@ class RouterPage(a: MainActivity) : Page(a) {
             if (a.can("logs")) part(LOG, "What the router notes, with a search")
             row("Schedules", on?.takeIf { !it.isNull("schedules") }?.optInt("schedules")?.let { n -> if (n == 0) "None on" else "$n on" }
                 ?: "Restart, guest WiFi, lag test") { Schedules.open(a) }
+            if (a.can("system") && !a.isSwitch) row("Downloads", "The router saves files on its USB drive") { a.openSub(LoadsPage(a)) }
+            if (a.can("system")) row("Programs", "What runs on the router: start, stop, restart") { a.openSub(ProgramsPage(a)) }
+            if (!a.isSwitch) row("House sheet", "To print: WiFi with QR, what to do without internet") { a.openSub(HouseSheetPage(a)) }
+            if (!a.isSwitch) row("Split the internet bill", "Who pays how much, by data use") { a.openSub(BillPage(a)) }
             if (!a.isSwitch) row("Weekly report", "Data, devices and outages") { Weekly.open(a) }
             row("Activity log", if (!a.rights.none) "Who changed what, with undo" else "Who changed what") { Manage.activity(a) }
         }
@@ -167,6 +175,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             part(ALERTS, if (!Prefs(a).alertsOn) "Only when you open the app" else if (Prefs(a).current?.paused == true) "Paused for this router" else "On, instant")
             row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On, to open Doorman"
                 AppLock.ACTIONS -> "On, before changes"; else -> "Off" }) { AppLock.settings(a) }
+            row("Quick buttons", "Pause the kids, guest WiFi, game mode: from anywhere") { a.openSub(QuickButtonsPage(a)) }
             row("App settings", "Router address, token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
             row("Routers", "Switch between routers, or add one") { Routers.pick(a) }
             row("Check for updates", "App and router, from GitHub") { Updater.checkNow(a) }
@@ -226,11 +235,15 @@ class RouterPage(a: MainActivity) : Page(a) {
             val fw = l.optJSONArray("forwards")?.objects().orEmpty()
             if (fw.isEmpty()) note("Open a port from the internet to a device at home (game servers, cameras…).")
             fw.forEach { f ->
-                switchRow("${f.optString("name")}", "${f.optString("proto")} ${f.optString("ext_port")} → ${f.optString("ip")}:${f.optString("port")}",
+                val until = f.optLong("until")
+                switchRow("${f.optString("name")}", "${f.optString("proto")} ${f.optString("ext_port")} → ${f.optString("ip")}:${f.optString("port")}" +
+                    if (until > 0) "\nCloses by itself at ${OutagesPage.time(until)}" else "",
                     f.optBoolean("enabled")) { on ->
-                    a.act("Saved") { a.api.post("forward_set", JSONObject().put("id", f.optString("id")).put("enabled", on)) }
+                    if (on && f.has("until")) { openFor(f); a.redraw() }
+                    else a.act("Saved") { a.api.post("forward_set", JSONObject().put("id", f.optString("id")).put("enabled", on)) }
                 }.isEnabled = a.can("internet")
             }
+            if (fw.any { it.optLong("until") > 0 } && a.can("internet")) buttons("Change how long…" to { pickForward(fw.filter { it.optBoolean("enabled") }, "Which one?") { openFor(it) } }, outlined = true)
             if (a.can("internet")) buttons("Add port forward" to { addForward() }, *(if (fw.isNotEmpty()) arrayOf<Pair<String, () -> Unit>>(
                 "Edit…" to { pickForward(fw, "Edit which?") { editForward(it) } }, "Remove…" to { removeForward(fw) }) else arrayOf()))
         }
@@ -706,15 +719,29 @@ class RouterPage(a: MainActivity) : Page(a) {
         a.act { result("Upgrade log", a.api.get("firmware_log").optString("log").ifEmpty { "No upgrade has run yet." }) }
     }
 
+    private fun hoursText(h: Int) = if (h == 1) "1 hour" else "$h hours"
+
+    private fun howLong(pick: (Int) -> Unit) {
+        val all = listOf(1, 4, 24, 0)
+        MaterialAlertDialogBuilder(a).setTitle("Open for how long?")
+            .setTiles(all.map { if (it == 0) "Always\nUntil you close it" else hoursText(it) + "\nCloses by itself, the rule stays in the list" }.toTypedArray()) { _, i -> pick(all[i]) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun openFor(f: JSONObject) = howLong { h ->
+        a.act(if (h > 0) "Open for ${hoursText(h)}" else "Open") { a.api.post("forward_set", JSONObject().put("id", f.optString("id")).put("hours", h)) }
+    }
+
     private fun addForward() {
         a.formDialog("Port forward", listOf(
             Triple("Name", "", TEXT), Triple("Port from the internet", "", NUMBER),
             Triple("To device address", "192.168.1.", IP), Triple("Device port (empty = same)", "", NUMBER),
             Triple("Protocol (tcp, udp or both)", "both", TEXT))) { (name, ext, ip, port, proto) ->
             val p = when (proto.lowercase()) { "tcp" -> "tcp"; "udp" -> "udp"; else -> "tcp udp" }
-            a.act("Port forward added") {
-                a.api.post("forward_add", JSONObject().put("name", name).put("ext_port", ext).put("ip", ip).put("port", port).put("proto", p))
+            fun add(hours: Int) = a.act(if (hours > 0) "Open for ${hoursText(hours)}" else "Port forward added") {
+                a.api.post("forward_add", JSONObject().put("name", name).put("ext_port", ext).put("ip", ip).put("port", port).put("proto", p).put("hours", hours))
             }
+            if (lan?.optJSONArray("forwards") != null && lan?.optBoolean("open_for") == true) howLong { add(it) } else add(0)
         }
     }
 

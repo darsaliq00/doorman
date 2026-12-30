@@ -85,6 +85,27 @@ function ts_zone(c) {
 
 function shq(s) { return "'" + replace('' + s, /'/g, "'\\''") + "'"; }
 
+// Ask several addresses at once, without waiting for one that hangs:
+// { key: url } -> { key: the first 64 KB of the answer }. No answer, no key.
+function fetch_all(urls, seconds) {
+	let out = {}, all = keys(urls), dir = trim(sh('mktemp -d /tmp/dmget.XXXXXX'));
+	if (!length(all) || !match(dir, /^\/tmp\/dmget\.[A-Za-z0-9]+$/s)) { if (match(dir, /^\/tmp\/dmget\./s)) fs.rmdir(dir); return out; }
+	for (let i = 0; i < length(all); i += 24) {
+		let cmd = 'cd ' + dir + ' || exit; ulimit -f 128; P=;';
+		for (let k = i; k < min(i + 24, length(all)); k++)
+			cmd += sprintf(' uclient-fetch -q -T %d -O %d %s >/dev/null 2>&1 </dev/null & P="$P $!";', seconds, k, shq(urls[all[k]]));
+		// The timeout above starts again with every byte: this one doesn't.
+		sh(cmd + sprintf(' ( sleep %d; kill $P ) >/dev/null 2>&1 </dev/null & W=$!; wait $P; kill $W', seconds + 2));
+	}
+	for (let k = 0; k < length(all); k++) {
+		let txt = fs.readfile(dir + '/' + k);
+		if (txt != null && length(txt)) out[all[k]] = txt;
+		fs.unlink(dir + '/' + k);
+	}
+	fs.rmdir(dir);
+	return out;
+}
+
 function settings() {
 	let c = cursor();
 	return {
@@ -223,7 +244,8 @@ function confirm() {
 	return { ok: true };
 }
 
-function revert() {
+// quiet: it was this router's own try, so nobody has to hear about it.
+function revert(quiet) {
 	if (!fs.stat(RB + '/pending')) return false;
 	let files = {};
 	for (let c in split(trim(fs.readfile(RB + '/configs') ?? ''), ' '))
@@ -231,7 +253,7 @@ function revert() {
 	let services = split(trim(fs.readfile(RB + '/services') ?? ''), '\n');
 	system('rm -rf ' + RB);
 	put_back(files, services);
-	event('reverted', {});
+	event(quiet ? 'taken_back' : 'reverted', {});
 	return true;
 }
 
@@ -268,6 +290,6 @@ function pkg_install(name) {
 }
 
 return {
-	RUN, PING_TARGETS, cursor, ensure_dir, now, mono, sh, shq, ts_zone, parse_json, read_json, write_json, settings, small, seq, bump, event,
+	RUN, PING_TARGETS, cursor, ensure_dir, now, mono, sh, shq, fetch_all, ts_zone, parse_json, read_json, write_json, settings, small, seq, bump, event,
 	events, apply, apply_files, confirm, revert, pending_change, pending_id, pkg_installed, pkg_install, disk, apk_file,
 };

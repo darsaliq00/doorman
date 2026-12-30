@@ -3,7 +3,9 @@
 // Everyone joins the same WiFi name, each with a password of their own. So one
 // person's can be taken away without a new password for all the others. A guest
 // pass is the same on the guest WiFi, and stops working after some hours: its
-// QR code joins the WiFi by itself, with nothing to type.
+// QR code joins the WiFi by itself, with nothing to type. The app calls it a
+// visitor card: its hours can also start when the visitor joins for the first
+// time, and the owner sees when they came and left (visits.json).
 //
 // hostapd reads such passwords from a file (wpa_psk_file) and takes a changed
 // file over while the WiFi keeps running. That works for WPA2 only: with WPA3
@@ -20,6 +22,11 @@ let core = require('doorman.core');
 const DIR = '/var/run';
 const PREFIX = DIR + '/doorman-psk-';          // + the network's section name
 const WHO = core.RUN + '/wifikeys.json';       // mac -> id of the password it joined with ('' = the usual one)
+const VISITS = '/etc/doorman/visits.json';     // id of a pass -> { name, made, came, seen, ended, devices }
+const KEEP_VISITS = 30 * 86400;                // after it ended
+const UNUSED = 30 * 86400;                     // a card nobody used by then ends
+const LOOK_EVERY = 20;
+const BACK_AFTER = 1800;                       // gone this long and here again: tell once more
 const NETS = ['home', 'guest'];
 const MAX = 40;
 const MAX_HOURS = 24 * 30;
@@ -49,12 +56,13 @@ function ifaces(c, net) {
 function keys_of(c, net) {
 	let out = [];
 	c.foreach('doorman', 'wifikey', (s) => {
-		if (!net || s.net == net) push(out, { id: s['.name'], net: s.net ?? 'home', name: s.name ?? '', key: s.key ?? '', until: +(s.until ?? 0), made: +(s.made ?? 0) });
+		if (!net || s.net == net) push(out, { id: s['.name'], net: s.net ?? 'home', name: s.name ?? '', key: s.key ?? '', until: +(s.until ?? 0), made: +(s.made ?? 0), hours: +(s.hours ?? 0) });
 	});
 	return out;
 }
 
-function over(k) { return k.until > 0 && core.now() >= k.until; }
+// hours: the clock hasn't started yet, it does when the visitor joins.
+function over(k) { return k.until > 0 ? core.now() >= k.until : k.hours > 0 && core.now() - k.made > UNUSED; }
 
 // hostapd's file: which password, for which device (all zeros: any).
 function file_text(list) {
@@ -153,6 +161,90 @@ function kick(c, net, ids) {
 	return n;
 }
 
+// --- Visitors: when they came and left ---
+
+function visits() { return core.read_json(VISITS, {}); }
+
+function save_visits(v) {
+	for (let id, x in v) if (x.ended && core.now() - x.ended > KEEP_VISITS) delete v[id];
+	core.ensure_dir('/etc/doorman');
+	core.write_json(VISITS, v);
+	fs.chmod(VISITS, 0600);
+}
+
+// Passes that stop: the visit is over too.
+function end_visits(list) {
+	let v = visits(), n = 0;
+	for (let k in list) if (v[k.id] && !v[k.id].ended) { v[k.id].ended = core.now(); n++; }
+	if (n) save_visits(v);
+}
+
+// Which passes have a device on the WiFi right now: { id: [mac, ...] }
+function here(c, who) {
+	let out = {};
+	for (let ifn in live(c, 'guest')) {
+		let r = core.parse_json(core.sh(sprintf('ubus call hostapd.%s get_clients', ifn)), {});
+		for (let mac in keys(r?.clients ?? {})) if (length(who[mac] ?? '')) push(out[who[mac]] ??= [], mac);
+	}
+	return out;
+}
+
+// seen_at: when each visitor was last on the WiFi. In RAM, and written down
+// when they came, went, or the pass ended: not every few seconds.
+let seen_at = {}, looked = 0;
+function look(c) {
+	let now = core.now();
+	if (now - looked < LOOK_EVERY && now >= looked) return;
+	looked = now;
+	let list = keys_of(c, 'guest');
+	if (!length(list)) return;
+	let who = joined(), on = here(c, who), v = visits(), changed = false, started = false, names = null;
+	for (let k in list) {
+		let x = v[k.id], macs = on[k.id];
+		if (macs) {
+			// After a restart: still here is not the same as here again.
+			let last = seen_at[k.id] ?? (x?.here ? now : x?.seen) ?? 0;
+			seen_at[k.id] = now;
+			if (!x) x = v[k.id] = { name: k.name, made: k.made, came: now, seen: now, here: true, devices: [] };
+			if (!names) { names = {}; for (let d in require('doorman.devices').all()) names[d.mac] = d.name || d.hostname; }
+			for (let m in macs) {
+				let n = names[m] || 'A device';
+				if (length(x.devices) < 6 && !(n in x.devices)) { push(x.devices, n); changed = true; }
+			}
+			// The hours of a card that waited start now.
+			if (!k.until && k.hours) {
+				k.until = now + k.hours * 3600;
+				c.set('doorman', k.id, 'until', '' + k.until);
+				c.delete('doorman', k.id, 'hours');
+				started = true;
+			}
+			if (!x.here || last == 0) { x.here = true; x.seen = now; changed = true; }
+			if (last == 0 || now - last > BACK_AFTER) {
+				changed = true;
+				core.event('visitor', { id: k.id, name: k.name, back: last > 0, until: k.until });
+			}
+		} else if (x?.here && now - (seen_at[k.id] ?? x.seen) >= 300) {
+			// Phones drop off while they sleep: gone after 5 minutes.
+			x.here = false; x.seen = seen_at[k.id] ?? x.seen; changed = true;
+		}
+	}
+	if (started) c.commit('doorman');
+	if (changed) { save_visits(v); core.bump(); }
+}
+
+// Cards that ended, newest first; and forgetting them.
+function past() {
+	let v = visits();
+	return sort(map(filter(keys(v), (id) => v[id].ended), (id) => ({ id, name: v[id].name, came: v[id].came, left: min(v[id].seen, v[id].ended), devices: v[id].devices ?? [] })),
+		(a, b) => b.came - a.came);
+}
+function forget_past() {
+	let v = visits();
+	for (let id in keys(v)) if (v[id].ended) delete v[id];
+	save_visits(v);
+	return { ok: true };
+}
+
 // --- Asked by the app ---
 
 function check(c, net) {
@@ -168,7 +260,7 @@ function set(net, on) {
 	let e = check(core.cursor(), net);
 	if (e) return { error: e };
 	let r = core.apply(['wireless', 'doorman'], RELOAD, (c) => {
-		if (!on) for (let k in keys_of(c, net)) c.delete('doorman', k.id);
+		if (!on) { end_visits(keys_of(c, net)); for (let k in keys_of(c, net)) c.delete('doorman', k.id); }
 		c.set('doorman', 'wifikeys', 'wifikeys');
 		c.set('doorman', 'wifikeys', net, on ? '1' : '0');
 		fit(c);
@@ -179,7 +271,8 @@ function set(net, on) {
 
 function rand_id() { return 'k_' + trim(core.sh("head -c 4 /dev/urandom | hexdump -v -e '1/1 \"%02x\"'")); }
 
-// f: { net, name, hours, key }. Hours only for guests; key is made up when empty.
+// f: { net, name, hours, key, from_first }. Hours only for guests, from now or
+// from when they first join; key is made up when empty.
 function add(f) {
 	let c = core.cursor(), net = f?.net, e = check(c, net);
 	if (e) return { error: e };
@@ -194,16 +287,17 @@ function add(f) {
 	if (length(key) < 8 || length(key) > 63 || !match(key, /^[ -~]+$/s) || key != trim(key)) return { error: 'password must be 8-63 letters, digits and signs' };
 	for (let k in all) if (k.key == key) return { error: 'someone has this password already' };
 	for (let i in list) if (i.key == key) return { error: 'that is the WiFi\'s own password: pick another one' };
-	let id = rand_id();
+	let id = rand_id(), later = net == 'guest' && !!f.from_first, until = net == 'guest' && !later ? core.now() + hours * 3600 : 0;
 	let put = (c) => {
 		c.set('doorman', id, 'wifikey');
 		c.set('doorman', id, 'net', net);
 		c.set('doorman', id, 'name', name);
 		c.set('doorman', id, 'key', key);
 		c.set('doorman', id, 'made', '' + core.now());
-		if (net == 'guest') c.set('doorman', id, 'until', '' + (core.now() + hours * 3600));
+		if (later) c.set('doorman', id, 'hours', '' + hours);
+		else if (until) c.set('doorman', id, 'until', '' + until);
 	};
-	let out = { id, net, name, key, ssid: filter(list, (i) => i.fits)[0].ssid, until: net == 'guest' ? core.now() + hours * 3600 : 0 };
+	let out = { id, net, name, key, ssid: filter(list, (i) => i.fits)[0].ssid, until, hours: later ? hours : 0 };
 	// The first one switches the network to WPA2: WiFi starts again.
 	if (!is_on(c, net)) {
 		let r = core.apply(['wireless', 'doorman'], RELOAD, (c) => {
@@ -224,6 +318,7 @@ function add(f) {
 }
 
 function drop(c, list) {
+	end_visits(list);
 	let nets = {};
 	for (let k in list) { c.delete('doorman', k.id); nets[k.net] ??= []; push(nets[k.net], k.id); }
 	c.commit('doorman');
@@ -245,8 +340,9 @@ function del(id) {
 function net_of(id) { return filter(keys_of(core.cursor()), (x) => x.id == id)[0]?.net; }
 
 // show: { home, guest }, whether this person may see those passwords.
-function status(show) {
-	let c = core.cursor(), out = {}, who = null, names = {};
+// visitors: whether they may see who came and when.
+function status(show, visitors) {
+	let c = core.cursor(), out = {}, who = null, names = {}, v = visitors ? visits() : {};
 	for (let net in NETS) {
 		let on = is_on(c, net), all = ifaces(c, net), good = filter(all, (i) => i.fits), list = [];
 		if (on && !who) {
@@ -256,12 +352,15 @@ function status(show) {
 		for (let k in keys_of(c, net)) {
 			if (over(k)) continue;
 			let macs = filter(keys(who ?? {}), (m) => who[m] == k.id);
-			push(list, { id: k.id, name: k.name, until: k.until, made: k.made, key: show?.[net] ? k.key : null,
+			push(list, { id: k.id, name: k.name, until: k.until, made: k.made, hours: k.until ? 0 : k.hours,
+				came: v[k.id]?.came ?? 0, here: !!v[k.id]?.here, seen: v[k.id]?.here ? core.now() : (v[k.id]?.seen ?? 0), key: show?.[net] ? k.key : null,
 				devices: map(macs, (m) => ({ mac: m, name: names[m] ?? m })) });
 		}
 		out[net] = { on, why: check(c, net) ?? '', ssid: good[0]?.ssid ?? all[0]?.ssid ?? '', enabled: length(filter(good, (i) => i.enabled)) > 0,
 			wpa3: length(filter(good, (i) => !!match(i.encryption, /^sae/))) > 0, list };
 	}
+	out.guest.from_first = true;               // this router can start the hours later
+	if (visitors) out.guest.past = past();
 	return out;
 }
 
@@ -274,10 +373,11 @@ function tick() {
 	if (length(old)) drop(c, old);
 	else if (write_files(c)) take_over();
 	if (is_on(c, 'guest')) {
+		look(c);
 		let portal = require('doorman.portal');
 		if (portal.conf(c).on) {
 			let who = joined(), until = {}, in_now = portal.allowed();
-			for (let k in keys_of(c, 'guest')) until[k.id] = k.until;
+			for (let k in keys_of(c, 'guest')) until[k.id] = k.until || (k.hours ? core.now() + 3600 : 0);
 			for (let mac, id in who) {
 				let left = (until[id] ?? 0) - core.now();
 				if (left > 0 && in_now[mac] == null) portal.let_in(mac, int((left + 3599) / 3600));
@@ -286,4 +386,4 @@ function tick() {
 	}
 }
 
-return { take_over, kick, status, set, add, del, net_of, tick, fit, ifaces, keys_of, file_text, parse_log, write_files, is_on };
+return { take_over, kick, status, set, add, del, forget_past, net_of, tick, look, fit, ifaces, keys_of, file_text, parse_log, write_files, is_on };

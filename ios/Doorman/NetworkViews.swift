@@ -21,13 +21,13 @@ struct NetworksView: View {
                 Section(footer: Text("Keep smart-home gadgets, cameras or guests on a network of their own, and choose what each one may reach.")) {
                     ForEach(nets.indices, id: \.self) { i in
                         if app.can("internet") {
-                            TapRow(name(nets[i]), text(nets[i])) { menu(nets[i], nets) }
+                            TapRow(name(nets[i]), text(nets[i], r)) { menu(nets[i], nets, r) }
                         } else {
-                            Text(name(nets[i])).subtitle(text(nets[i]))
+                            Text(name(nets[i])).subtitle(text(nets[i], r))
                         }
                     }
                 }
-                if app.can("internet") { TapRow("Add network") { ui.open { NetworkForm(ports: ports(vlans)) { add($0) } } } }
+                if app.can("internet") { TapRow("Add network") { ui.open { NetworkForm(ports: ports(vlans), vpns: r["vpns"].array) { add($0) } } } }
             }
         }
         .page("Networks", ui)
@@ -36,7 +36,7 @@ struct NetworksView: View {
     private func ports(_ v: J) -> [String] { v["bridges"].array.first { $0["name"].string == "br-lan" }?["ports"].strings ?? [] }
     private func name(_ n: J) -> String { n["main"].bool ? "Main network (\(n["name"].string))" : n["name"].string }
 
-    private func text(_ n: J) -> String {
+    private func text(_ n: J, _ r: J) -> String {
         var names: [String] = []
         for s in n["ssids"].array where s["enabled"].bool && !names.contains(s["ssid"].string) { names.append(s["ssid"].string) }
         var first: [String] = []
@@ -46,14 +46,48 @@ struct NetworksView: View {
         let a = n["access"], reach = a["reach"].strings
         let second = [(a["internet"].bool ? "✓" : "✗") + " internet", (a["router"].bool ? "✓" : "✗") + " router",
                       reach.isEmpty ? "reaches no other network" : "reaches " + reach.joined(separator: ", ")]
-        return first.joined(separator: " · ") + "\n" + second.joined(separator: " · ")
+        var t = first.joined(separator: " · ") + "\n" + second.joined(separator: " · ")
+        if let v = vpn(n, r) { t += "\nEverything goes through the VPN " + v["name"].string + (v["on"].bool ? "" : ", which is off") }
+        return t
     }
 
-    private func menu(_ n: J, _ nets: [J]) {
+    private func vpn(_ n: J, _ r: J) -> J? {
+        guard let id = n["vpn"].text else { return nil }
+        return r["vpns"].array.first { $0["id"].string == id }
+    }
+
+    /// The normal internet, or one of the VPNs, for everything on a network.
+    private func through(_ n: J, _ r: J) {
+        let who = n["name"].string, all = r["vpns"].array
+        if all.isEmpty { ui.info("Add a VPN first", "You need the WireGuard config of a VPN provider. Add it in Router, VPN, then come back here."); return }
+        ui.choose("Internet for \(who)", [Option("Normal internet")] + all.map { Option("VPN: " + $0["name"].string, $0["on"].bool ? nil : "Off right now") }) { i in
+            let v: J? = i == 0 ? nil : all[i - 1]
+            if v == nil && n["vpn"].text == nil { return }
+            let id: Any = v.map { $0["id"].string as Any } ?? NSNull()
+            let go: () -> Void = {
+                app.act(v.map { "\(who) goes through " + $0["name"].string } ?? "\(who) uses the normal internet") {
+                    try await app.api.change("network_vpn", ["name": who, "vpn": id])
+                }
+            }
+            if v == nil {
+                ui.ask("Use the normal internet?", "Sites and your provider see the devices on \(who) again.", "Use it", go)
+            } else if n["vpn_by_hand"].bool {
+                ui.ask("Let Doorman do this?", "\(who) already goes through a VPN, with rules somebody made by hand. Doorman takes them out and makes its own, so nothing runs twice.", "Yes", go)
+            } else { go() }
+        }
+    }
+
+    private func menu(_ n: J, _ nets: [J], _ r: J) {
         let who = n["name"].string
         if n["main"].bool { access(n, nets); return }
-        ui.choose(who, [Option("What it can reach"), Option("Remove this network")]) { i in
+        var list = [Option("What it can reach"), Option("Remove this network")]
+        if r["vpns"].exists {
+            let now = vpn(n, r).map { "VPN: " + $0["name"].string + (n["vpn_by_hand"].bool ? ", set up by hand" : "") }
+            list.append(Option("Internet through", now ?? "Normal internet"))
+        }
+        ui.choose(who, list) { i in
             if i == 0 { access(n, nets); return }
+            if i == 2 { through(n, r); return }
             ui.ask("Remove \(who)?", "Its WiFi network, addresses and rules go away; wired ports on it go back to the main network. " + undoShort, "Remove", danger: true) {
                 app.act("\(who) removed") { try await app.api.change("network_delete", ["name": who]) }
             }
@@ -80,7 +114,9 @@ struct NetworksView: View {
 
 struct NetworkForm: View {
     let ports: [String]
+    let vpns: [J]
     let save: ([String: Any]) -> Void
+    @State private var vpn = ""
     @State private var name = ""
     @State private var preset = "internet"
     @State private var ssid = ""
@@ -97,6 +133,14 @@ struct NetworkForm: View {
                     Text("Internet and the main network").subtitle("Both ways: a trusted network").tag("trusted")
                 }.pickerStyle(.inline).labelsHidden()
             }
+            if !vpns.isEmpty && preset == "internet" {
+                Section(footer: Text("With a VPN, everything on this network goes through it.")) {
+                    Picker("Internet through", selection: $vpn) {
+                        Text("Normal internet").tag("")
+                        ForEach(vpns.indices, id: \.self) { i in Text(vpns[i]["name"].string).tag(vpns[i]["id"].string) }
+                    }
+                }
+            }
             Section(header: Text("WiFi for it (optional)"), footer: Text("Its own name and password, on all radios.")) {
                 FieldRow(field: Field("WiFi name (empty = no WiFi)"), text: $ssid)
                 if !ssid.trimmed.isEmpty { FieldRow(field: Field("WiFi password (8 to 63 characters)", "", .secret), text: $key) }
@@ -112,6 +156,7 @@ struct NetworkForm: View {
         .formBar("Add network", ok: !name.trimmed.isEmpty && (ssid.trimmed.isEmpty || (8...63).contains(key.utf8.count)), button: "Add") {
             var set: [String: Any] = ["name": name.trimmed.lowercased(), "preset": preset]
             if !ssid.trimmed.isEmpty { set["ssid"] = ssid.trimmed; set["key"] = key }
+            if !vpn.isEmpty && preset == "internet" { set["vpn"] = vpn }
             let sel = ports.filter { picked.contains($0) }
             if !sel.isEmpty { set["ports"] = sel.map { p -> [String: Any] in ["port": p, "tagged": false] } }
             save(set)
@@ -515,7 +560,10 @@ struct ForwardsView: View {
                     ForEach(list.indices, id: \.self) { i in row(list[i]) }
                 }
                 if app.can("internet") { TapRow("Add port forward") { ui.open { ForwardForm(old: J(nil)) { set in
-                    app.act("Port forward added") { try await app.api.post("forward_add", set) }
+                    if !r["open_for"].bool { app.act("Port forward added") { try await app.api.post("forward_add", set) }; return }
+                    howLong { h in
+                        app.act(h > 0 ? "Open for \(plural(h, "hour"))" : "Port forward added") { try await app.api.post("forward_add", set.merging(["hours": h]) { a, _ in a }) }
+                    }
                 } } } }
             }
         }
@@ -524,7 +572,18 @@ struct ForwardsView: View {
 
     private func text(_ f: J) -> String {
         let inside = f["port"].text.map { ":" + $0 } ?? ""
-        return "\(f["proto"].string.uppercased().replacingOccurrences(of: " ", with: "+")) \(f["ext_port"].string) to \(f["ip"].string)\(inside)"
+        return "\(f["proto"].string.uppercased().replacingOccurrences(of: " ", with: "+")) \(f["ext_port"].string) to \(f["ip"].string)\(inside)" +
+            (f["until"].int > 0 ? "\nCloses by itself at \(Clock.stamp(f["until"].int))" : "")
+    }
+
+    private func howLong(_ pick: @escaping (Int) -> Void) {
+        let all = [1, 4, 24, 0]
+        ui.choose("Open for how long?", all.map { $0 == 0 ? Option("Always", "Until you close it") : Option(plural($0, "hour"), "Closes by itself, the rule stays in the list") }) { pick(all[$0]) }
+    }
+
+    private func openFor(_ f: J) {
+        let id = f["id"].string
+        howLong { h in app.act(h > 0 ? "Open for \(plural(h, "hour"))" : "Open") { try await app.api.post("forward_set", ["id": id, "hours": h]) } }
     }
 
     @ViewBuilder private func row(_ f: J) -> some View {
@@ -534,6 +593,7 @@ struct ForwardsView: View {
                 Button { menu(f) } label: { Text(f["name"].text ?? "Port forward").foregroundStyle(Color.primary).subtitle(text(f)) }.buttonStyle(.borderless)
                 Spacer()
                 Toggle("", isOn: Binding(get: { f["enabled"].bool }, set: { on in
+                    if on && f["until"].exists { openFor(f); return }
                     app.act(on ? "Port forward on" : "Port forward off") { try await app.api.post("forward_set", ["id": id, "enabled": on]) }
                 })).labelsHidden()
             }
@@ -542,7 +602,8 @@ struct ForwardsView: View {
 
     private func menu(_ f: J) {
         let id = f["id"].string
-        ui.choose(f["name"].text ?? "Port forward", [Option("Edit"), Option("Delete")]) { i in
+        ui.choose(f["name"].text ?? "Port forward", [Option("Edit"), Option("Delete")] + (f["until"].exists && f["enabled"].bool ? [Option("Open for how long", f["until"].int > 0 ? "Until " + Clock.stamp(f["until"].int) : "Always")] : [])) { i in
+            if i == 2 { openFor(f); return }
             if i == 0 {
                 ui.open {
                     ForwardForm(old: f) { set in

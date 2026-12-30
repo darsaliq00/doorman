@@ -3,11 +3,18 @@ import WebKit
 import Tsbridge
 
 /// Pages the router serves itself, shown in the app: its own settings (LuCI)
-/// and AdGuard Home, already logged in.
+/// and AdGuard Home, already logged in. And the page of a device at home.
 struct RouterWebView: View {
-    enum Page {
+    enum Page: Equatable {
         case luci, adguard
-        var title: String { self == .luci ? "Router settings" : "AdGuard Home" }
+        case device(DevicePage)
+        var title: String {
+            switch self {
+            case .luci: return "Router settings"
+            case .adguard: return "AdGuard Home"
+            case .device(let d): return d.name
+            }
+        }
     }
     let page: Page
     @EnvironmentObject var app: AppState
@@ -36,7 +43,7 @@ struct RouterWebView: View {
         }
         .toolbar(.hidden, for: .tabBar)
         .onAppear { if !web.opened { Task { await web.open(page, app.api) } } }
-        .onDisappear { web.close() }
+        .onDisappear { web.close(app.api) }
     }
 }
 
@@ -54,6 +61,10 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     private(set) var opened = false
     private var hosts: Set<String> = ["127.0.0.1"]
     private var overTailnet = false
+    private var device: DevicePage?
+    private var trusted = false
+    /// The port the router opened for a device's page.
+    private var passed = 0
     let view: WKWebView
 
     override init() {
@@ -73,10 +84,33 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         loading = true
         do {
             guard !api.demo, let r = api.router, let host = URL(string: r.url)?.host else { throw AppError("There is no router behind the demo") }
+            if case .device(let d) = page { try await open(d, api, r, host); return }
             if let near = try await Relay.near(r) { hosts.insert(near); try await direct(page, api, near); return }
             hosts.insert(host)
             if r.direct { try await direct(page, api, host) } else { try await tailnet(page, api, host) }
         } catch { problem = error.localizedDescription; loading = false }
+    }
+
+    /// The page of a device: straight when this phone is at home too, else passed on by the router.
+    private func open(_ d: DevicePage, _ api: Api, _ r: Router, _ host: String) async throws {
+        device = d
+        var straight = r.direct
+        if !straight { straight = try await Relay.near(r) != nil }
+        // The router's own code has to come back over the WiFi: another home can have the same addresses.
+        if !straight, let at = try? await api.need("walk") { straight = (try? await Walk.heard(at)) != nil }
+        if straight {
+            guard let u = d.url else { throw AppError("That address doesn't work") }
+            hosts.insert(d.ip)
+            view.load(URLRequest(url: u))
+            return
+        }
+        if d.https { throw AppError("This page is encrypted with the device's own certificate. The app opens such pages only at home, on your WiFi. If the device has another page without encryption, that one works from away too.") }
+        try await Tailnet.ensureUp()
+        overTailnet = true
+        passed = try await api.post("page_open", ["mac": d.mac, "port": d.port])["port"].int
+        let way = try await TailnetProxy.start("\(host):\(passed)")
+        guard let u = URL(string: "http://127.0.0.1:\(way.port)/__dg_auth?k=\(way.secret)") else { return }
+        view.load(URLRequest(url: u))
     }
 
     private func tailnet(_ page: RouterWebView.Page, _ api: Api, _ host: String) async throws {
@@ -125,8 +159,9 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         return String(set[at.upperBound...].prefix { $0 != ";" })
     }
 
-    func close() {
+    func close(_ api: Api) {
         opened = false
+        if passed > 0 { let port = passed; passed = 0; Task { try? await api.post("page_close", ["port": port], quiet: true) } }
         view.stopLoading()
         if overTailnet { TsbridgeStopProxy(); overTailnet = false }
     }
@@ -151,6 +186,40 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         if c != NSURLErrorCancelled && c != 102 { problem = e.localizedDescription }
     }
 
+    /// Devices at home make their own certificates, and many ask for a name and password this way.
+    func webView(_ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        let space = challenge.protectionSpace
+        guard let d = device, hosts.contains(space.host) else { return (.performDefaultHandling, nil) }
+        switch space.authenticationMethod {
+        case NSURLAuthenticationMethodServerTrust:
+            guard let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
+            if !trusted { trusted = await say("\(d.name) made its own certificate, so nobody can confirm that this page is really from it. That's normal for devices at home. Open it anyway?", cancel: true) }
+            return trusted ? (.useCredential, URLCredential(trust: trust)) : (.cancelAuthenticationChallenge, nil)
+        case NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest:
+            guard let l = await login(d.name) else { return (.cancelAuthenticationChallenge, nil) }
+            return (.useCredential, URLCredential(user: l.name, password: l.password, persistence: .forSession))
+        default: return (.performDefaultHandling, nil)
+        }
+    }
+
+    private func login(_ name: String) async -> (name: String, password: String)? {
+        guard let top = front() else { return nil }
+        return await withCheckedContinuation { done in
+            let a = UIAlertController(title: "Sign in to \(name)", message: nil, preferredStyle: .alert)
+            a.addTextField { $0.placeholder = "Name"; $0.autocapitalizationType = .none; $0.autocorrectionType = .no }
+            a.addTextField { $0.placeholder = "Password"; $0.isSecureTextEntry = true }
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done.resume(returning: nil) })
+            a.addAction(UIAlertAction(title: "Sign in", style: .default) { _ in done.resume(returning: (a.textFields?[0].text ?? "", a.textFields?[1].text ?? "")) })
+            top.present(a, animated: true)
+        }
+    }
+
+    private func front() -> UIViewController? {
+        var top = view.window?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        return top
+    }
+
     /// A link that wants a window of its own opens in this one.
     func webView(_ webView: WKWebView, createWebViewWith c: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let u = action.request.url {
@@ -166,9 +235,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         await say(message, cancel: true)
     }
     private func say(_ text: String, cancel: Bool) async -> Bool {
-        var top = view.window?.rootViewController
-        while let next = top?.presentedViewController { top = next }
-        guard let top else { return false }
+        guard let top = front() else { return false }
         return await withCheckedContinuation { done in
             let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
             if cancel { a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done.resume(returning: false) }) }

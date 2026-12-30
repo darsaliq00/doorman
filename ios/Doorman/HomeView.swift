@@ -144,6 +144,7 @@ struct HomeView: View {
         if !list.isEmpty {
             Section("Waiting for approval") {
                 ForEach(list) { dev in
+                    VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(dev.label).subtitle(dev.mac)
                         Spacer()
@@ -151,6 +152,8 @@ struct HomeView: View {
                             Button("Block") { app.act("Blocked") { try await app.api.post("block", ["mac": dev.mac]) } }.buttonStyle(.bordered).tint(.red)
                             Button("Approve") { app.act("Approved") { try await app.api.post("approve", ["mac": dev.mac]) } }.buttonStyle(.borderedProminent)
                         }
+                    }
+                    if app.can("devices") && dev.canOnly { Button("Internet only: try it first") { app.tryOnly(dev, ui) }.buttonStyle(.borderless).font(.footnote) }
                     }
                 }
             }

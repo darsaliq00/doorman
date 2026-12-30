@@ -11,11 +11,13 @@ class WifiPage(a: MainActivity) : Page(a) {
     private var data: JSONObject? = null
 
     private var steer: JSONObject? = null
+    private var night: JSONObject? = null
 
     override suspend fun load() {
         if (a.isSwitch) return
         data = a.api.get("wifi")
         steer = try { a.api.get("wifi_steer") } catch (e: Exception) { null }   // routers before 2.9.8
+        night = try { a.api.get("night_channel").takeIf { it.has("on") } } catch (e: Exception) { null }   // before 4.10.0
         catchUp()
     }
 
@@ -94,6 +96,18 @@ class WifiPage(a: MainActivity) : Page(a) {
         root.card {
             row("WiFi doctor", "Signal of every device, and the quietest channel", icon = R.drawable.ic_wifi) { WifiDoctor.open(a) }
             if (change) row("Best channel", "Listens to the WiFi around you and offers a quieter channel") { WifiDoctor.scan(a) }
+            night?.let { n ->
+                val last = n.optJSONArray("moves")?.objects()?.firstOrNull()
+                val sub = "At ${n.optInt("hour")} o'clock, only when another one is clearly better" + (last?.let { l ->
+                    "\nLast: " + (if (l.optBoolean("ok")) "${band(l.optString("band"))} moved from ${l.optInt("from")} to ${l.optInt("to")}, ${OutagesPage.time(l.optLong("time"))}"
+                        else "tried channel ${l.optInt("to")} and went back, ${OutagesPage.time(l.optLong("time"))}") } ?: "")
+                if (change) switchRow("Best channel by itself at night", sub, n.optBoolean("on")) { v ->
+                    a.act(if (v) "On. The WiFi is gone for a few seconds when it moves" else "Off") { a.api.post("night_channel_set", JSONObject().put("on", v)) }
+                } else row("Best channel by itself at night", if (n.optBoolean("on")) "On" else "Off")
+            }
+            row("WiFi walk test", "Measure every room with this phone and find the weak spots") { a.openSub(WalkPage(a)) }
+            row("WiFi radar", "Your devices, the way to the router, and the networks around you") { a.openSub(RadarPage(a)) }
+            if (a.can("owner")) row("Room radar", "Which room a phone is in, and who a stranger on your WiFi is") { a.openSub(RoomRadarPage(a)) }
             row("Mesh WiFi", "More WiFi range with a second router, no cable needed") {
                 a.startActivity(android.content.Intent(a, MeshActivity::class.java))
             }
@@ -158,9 +172,11 @@ class WifiPage(a: MainActivity) : Page(a) {
                 if (g.has("rotate") && change) row("New guest password", GuestPassword.text(g)) {
                     GuestPassword.open(a) { gn.firstOrNull()?.optString("id")?.let { shareQr(it) } }
                 }
-                if (data?.has("stamp") == true || change) row(WifiKeysPage.PASSES, "A QR code that stops working after some hours") { a.openSub(WifiKeysPage(a, true)) }
+                if (data?.has("stamp") == true || change) row(WifiKeysPage.PASSES, "A QR code for one visitor, that ends by itself") { a.openSub(WifiKeysPage(a, true)) }
                 row("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { Portal.open(a) }
                 if (change) gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
+                if (change && NfcTag.has(a)) gn.firstOrNull()?.optString("id")?.let { gid ->
+                    row("NFC sticker", "Guests hold their Android phone against it and are online") { sticker(gid, g.optString("rotate").let { it.isNotEmpty() && it != "off" && it != "null" }) } }
             }
         }
     }
@@ -285,6 +301,11 @@ class WifiPage(a: MainActivity) : Page(a) {
             WifiQr.show(a, n.optString("ssid"), "Scan with a phone camera to join.\nPassword: ${n.optString("key")}",
                 WifiQr.text(n.optString("ssid"), n.optString("key"), n.optString("encryption"), n.optBoolean("hidden")))
         }
+    }
+
+    private fun sticker(id: String, changes: Boolean) = a.act {
+        val n = a.api.get("wifi", "reveal=1").optJSONObject("guest")?.optJSONArray("networks")?.objects().orEmpty().firstOrNull { it.optString("id") == id } ?: return@act
+        a.runOnUiThread { NfcTag.write(a, n.optString("ssid"), n.optString("key"), n.optString("encryption"), changes) }
     }
 
     private fun pickChannel(id: String, band: String) {

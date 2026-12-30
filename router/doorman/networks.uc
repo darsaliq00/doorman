@@ -59,7 +59,7 @@ function list() {
 		if (!z || z.name == wz || z.name == 'dmvpn') return;
 		push(nets, { name: n, zone: z.name, z });
 	});
-	let names = map(nets, (x) => x.zone);
+	let names = map(nets, (x) => x.zone), vpn = require('doorman.vpn'), through = vpn.net_vpns(c), vpns = vpn.names(c);
 	for (let x in nets) {
 		let ssids = [];
 		c.foreach('wireless', 'wifi-iface', (w) => {
@@ -74,6 +74,8 @@ function list() {
 			ssids,
 			main: x.name == 'lan',
 			made_here: c.get('doorman', 'net_' + x.name) == 'network',
+			// The VPN profile all of it uses, or null for the normal internet.
+			vpn: through[x.name]?.id ?? null, vpn_by_hand: !!through[x.name]?.by_hand,
 			access: {
 				internet: length(filter(fw, (f) => f.src == x.zone && f.dest == wz)) > 0,
 				router: (x.z.input ?? 'REJECT') == 'ACCEPT',
@@ -81,7 +83,7 @@ function list() {
 			},
 		});
 	}
-	return { networks: out };
+	return { networks: out, vpns: map(sort(keys(vpns)), (id) => ({ id, name: vpns[id], on: c.get('network', id, 'disabled') != '1' })) };
 }
 
 // Allow DHCP and DNS from a zone whose access to the router is off.
@@ -231,8 +233,39 @@ function create(c, f) {
 	return null;
 }
 
+// f.vpn: a VPN profile for all of it.
 function add(f, addr) {
-	return core.apply(['network', 'dhcp', 'firewall', 'wireless', 'doorman'], RELOAD, (c) => create(c, f ?? {}));
+	f ??= {};
+	return core.apply(['network', 'dhcp', 'firewall', 'wireless', 'doorman'], f.vpn ? [...RELOAD, '/usr/bin/doorman apply'] : RELOAD, (c) => {
+		if (f.vpn && f.preset != null && f.preset != 'internet') return { error: 'a network that uses a VPN reaches the internet and nothing else' };
+		let e = create(c, f);
+		return e ?? (f.vpn ? require('doorman.vpn').put_net(c, lc(trim('' + f.name)), f.vpn) : null);
+	});
+}
+
+// "192.168.20.1", "255.255.255.0" -> "192.168.20.0/24"; null when it's no address.
+function subnet(ip, mask) {
+	let a = iptoarr(ip), m = iptoarr(mask), bits = 0;
+	if (length(a) != 4 || length(m) != 4) return null;
+	for (let i = 0; i < 4; i++) { a[i] &= m[i]; for (let b = 128; b; b >>= 1) if (m[i] & b) bits++; }
+	return join('.', a) + '/' + bits;
+}
+
+// Send a whole network through a VPN profile, or (id null) not any more.
+function set_vpn(name, id) {
+	let now = core.cursor(), net = filter(list().networks, (n) => n.name == name)[0], ip = '' + (net?.address ?? '');
+	if (!net) return { error: 'no such network' };
+	if (net.main) return { error: 'the main network stays on the normal internet; pick single devices for the VPN instead' };
+	if (id && !net.access.internet) return { error: 'this network may not reach the internet: allow that first' };
+	let mask = now.get('network', name, 'netmask') ?? '255.255.255.0';
+	// Connections that are open would go on past the VPN.
+	let all = subnet(ip, mask), cut = all ? ['conntrack -D -s ' + all] : [];
+	return core.apply(['network', 'dhcp', 'firewall', 'doorman'],
+		['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply', ...cut], (c) => {
+			let e = require('doorman.vpn').put_net(c, name, id || null);
+			if (e) return e;
+			if (id) set_forward(c, net.zone, 'dmvpn', true);
+		});
 }
 
 // Remove a network made here (or any but lan / the app's own network).
@@ -243,7 +276,11 @@ function del(name, addr) {
 		let dev = c.get('network', name, 'device') ?? '';
 		let z = zone_of(c, name);
 		let zone = z?.name;
+		require('doorman.vpn').clear_net(c, name);
 		c.delete('network', name);
+		// Casting to it (cast.uc) ends with it.
+		let cast = filter(as_list(c.get('doorman', 'cast', 'network')), (n) => n != name);
+		if (length(cast)) c.set('doorman', 'cast', 'network', cast); else if (c.get('doorman', 'cast')) c.delete('doorman', 'cast', 'network');
 		if (c.get('dhcp', name) == 'dhcp') c.delete('dhcp', name);
 		c.foreach('dhcp', 'dhcp', (s) => { if (s.interface == name) c.delete('dhcp', s['.name']); });
 		if (zone) {
@@ -281,4 +318,4 @@ function del(name, addr) {
 	});
 }
 
-return { list, set_access, create, add, del };
+return { list, set_access, set_vpn, create, add, del };

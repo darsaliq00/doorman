@@ -34,9 +34,12 @@ const UNDOABLE = {
 	fixed_add: [['dhcp'], ['/etc/init.d/dnsmasq reload']],
 	fixed_del: [['dhcp'], ['/etc/init.d/dnsmasq reload']],
 	offload_off: [['firewall'], ['/etc/init.d/firewall reload']],
-	forward_add: [['firewall'], ['/etc/init.d/firewall reload']],
-	forward_set: [['firewall'], ['/etc/init.d/firewall reload']],
-	forward_del: [['firewall'], ['/etc/init.d/firewall reload']],
+	// With how long it stays open (openport.uc).
+	forward_add: [['firewall', 'doorman'], ['/etc/init.d/firewall reload']],
+	forward_set: [['firewall', 'doorman'], ['/etc/init.d/firewall reload']],
+	forward_del: [['firewall', 'doorman'], ['/etc/init.d/firewall reload']],
+	only_wifi: WIFI,
+	cast_set: [['firewall', 'doorman'], ['/etc/init.d/firewall reload']],
 	sqm_set: [['sqm'], ['/etc/init.d/sqm restart']],
 	iface_edit: [['network', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload']],
 	iface_add: [['network', 'firewall'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload']],
@@ -56,14 +59,17 @@ const UNDOABLE = {
 	vpn_add: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
 	vpn_set: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
 	vpn_delete: [['network', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
+	network_vpn: [['network', 'dhcp', 'firewall', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', '/usr/bin/doorman apply']],
 	network_add: [['network', 'dhcp', 'firewall', 'wireless', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']],
 	network_delete: [['network', 'dhcp', 'firewall', 'wireless', 'doorman'], ['/etc/init.d/network reload', '/etc/init.d/dnsmasq reload', '/etc/init.d/firewall reload', 'wifi reload']],
 };
 
 // Changes worth recording that can't be undone.
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
-	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_set', 'user_del', 'speedtest', 'bloat_test',
+	'room_teach', 'room_forget', 'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_set', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'relay_add', 'relay_del', 'presence_set', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
+	'page_open', 'smart_find', 'smart_turn', 'smart_timer', 'smart_rule_add', 'smart_rule_del', 'smart_forget', 'load_add', 'load_stop', 'load_del',
+	'visits_clear', 'bill_set', 'night_channel_set', 'holiday_set', 'odd_set', 'dhcp_watch_set', 'service_act',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
 	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'telegram_link', 'telegram_look', 'discord_link', 'discord_look', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
 	'wifikeys_set', 'wifikey_add', 'wifikey_del', 'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
@@ -101,7 +107,7 @@ function on_off(v) { return v ? 'on' : 'off'; }
 function describe(a, b, q, res) {
 	let mac = b.mac ?? q.mac;
 	switch (a) {
-	case 'approve':     return 'approved ' + device_name(mac) + (b.hours ? sprintf(' for %d hours', b.hours) : '');
+	case 'approve':     return 'approved ' + device_name(mac) + (b.hours ? sprintf(' for %d hours', b.hours) : '') + (b.only ? ', internet only' : '');
 	case 'unapprove':   return 'put back to waiting: ' + device_name(mac);
 	case 'block':       return 'blocked ' + device_name(mac);
 	case 'forget':      return 'forgot ' + device_name(mac);
@@ -119,6 +125,7 @@ function describe(a, b, q, res) {
 		if ('profile' in b) return sprintf('changed the family profile of %s', device_name(mac));
 		if ('speed' in b) return (!b.speed ? 'removed the speed limit of ' : b.speed.on === false ? 'turned off the speed limit of ' : 'set a speed limit for ') + device_name(mac);
 		if ('kind' in b) return sprintf('changed what kind of device %s is', device_name(mac));
+		if ('only' in b) return sprintf(b.only ? 'set %s to internet only' : 'let %s reach the other devices', device_name(mac));
 		if ('presence' in b) return sprintf('turned home or away alerts %s for %s', on_off(!!b.presence), device_name(mac));
 		if ('vpn' in b) return sprintf(b.vpn ? 'sent %s through a VPN' : 'took %s off the VPN', device_name(mac));
 		return 'changed ' + device_name(mac);
@@ -135,16 +142,18 @@ function describe(a, b, q, res) {
 	case 'radio_set':   return 'changed radio ' + (b.id ?? '') + ((b.channel != null) ? ' channel ' + b.channel : '') + (b.htmode ? ' width ' + b.htmode : '');
 	case 'wifi_restart':return 'restarted WiFi';
 	case 'wifi_adopt':  return sprintf('took over the WiFi of %s', length('' + (b.from ?? '')) ? b.from : 'the main router');
-	case 'wifikeys_set': return sprintf('turned %s %s', b.net == 'guest' ? 'guest passes' : 'WiFi passwords per person', on_off(!!b.on));
-	case 'wifikey_add': return b.net == 'guest' ? sprintf('made a guest pass for %d h%s', +(b.hours ?? 0), length(b.name ?? '') ? ' (' + b.name + ')' : '') : sprintf('gave %s their own WiFi password', b.name ?? '');
-	case 'wifikey_del': return res?.net == 'guest' ? 'removed a guest pass' : sprintf('took away the WiFi password of %s', res?.name ?? '');
+	case 'wifikeys_set': return sprintf('turned %s %s', b.net == 'guest' ? 'visitor cards' : 'WiFi passwords per person', on_off(!!b.on));
+	case 'wifikey_add': return b.net == 'guest' ? sprintf('made a visitor card for %d h%s', +(b.hours ?? 0), length(b.name ?? '') ? ' (' + b.name + ')' : '') : sprintf('gave %s their own WiFi password', b.name ?? '');
+	case 'visits_clear': return 'cleared the list of earlier visitors';
+	case 'bill_set':    return 'changed how the internet bill is shared';
+	case 'wifikey_del': return res?.net == 'guest' ? 'removed a visitor card' : sprintf('took away the WiFi password of %s', res?.name ?? '');
 	case 'guest_setup': return 'set up guest WiFi';
 	case 'guest_enable':return 'turned guest WiFi ' + on_off(!!b.on);
 	case 'lan_set':     return 'changed home network settings';
 	case 'fixed_add':   return sprintf('gave %s a fixed address %s', b.name ?? b.mac ?? 'a device', b.ip ?? '');
 	case 'fixed_del':   return 'removed a fixed address';
-	case 'forward_add': return sprintf('added port forward %s to %s:%s', b.ext_port ?? '', b.ip ?? '', b.port || b.ext_port || '');
-	case 'forward_set': return ('enabled' in b) ? 'turned a port forward ' + on_off(!!b.enabled)
+	case 'forward_add': return sprintf('added port forward %s to %s:%s', b.ext_port ?? '', b.ip ?? '', b.port || b.ext_port || '') + (b.hours ? sprintf(' for %d h', +b.hours) : '');
+	case 'forward_set': return b.hours ? sprintf('opened a port forward for %d h', +b.hours) : 'hours' in b ? 'opened a port forward' : ('enabled' in b) ? 'turned a port forward ' + on_off(!!b.enabled)
 		: sprintf('changed port forward %s to %s:%s', b.ext_port ?? '', b.ip ?? '', b.port || b.ext_port || '');
 	case 'forward_del': return 'removed a port forward';
 	case 'sqm_set':
@@ -159,6 +168,8 @@ function describe(a, b, q, res) {
 	case 'backup':      return 'saved a settings backup';
 	case 'restore':     return 'restored a settings backup';
 	case 'install':     return 'installed ' + (b.package ?? 'a package');
+	case 'room_teach':  return sprintf('taught the room radar "%s"', b.name ?? '');
+	case 'room_forget': return sprintf('removed "%s" from the room radar', b.name ?? '');
 	case 'wake':        return 'woke ' + device_name(mac);
 	case 'user_add':    return sprintf('invited %s (%s)', res?.name ?? b.name ?? '', res?.role ?? b.role ?? '');
 	case 'user_set':    return sprintf('changed what %s may do (%s)', res?.name ?? '', res?.role ?? '');
@@ -216,6 +227,11 @@ function describe(a, b, q, res) {
 	case 'guest_rotate': return b.now ? 'gave guest WiFi a new password'
 		: b.every ? sprintf('set a new guest password every %s', b.every) : 'turned the automatic guest password off';
 	case 'timeline_set': return sprintf('turned the timeline of %s %s', b.id ? (core.cursor().get('doorman', b.id, 'name') ?? '') : device_name(mac), on_off(!!b.on));
+	case 'night_channel_set': return 'turned the quieter channel at night ' + on_off(!!b.on);
+	case 'holiday_set': return b.on ? 'turned holiday mode on' : 'turned holiday mode off';
+	case 'odd_set':     return 'on' in b ? 'turned the watch over odd uploads ' + on_off(!!b.on) : 'picked the devices to watch for odd uploads';
+	case 'dhcp_watch_set': return 'on' in b ? 'turned the watch for a second router ' + on_off(!!b.on) : sprintf(b.ok ? '%s may hand out addresses' : '%s may no longer hand out addresses', device_name(b.mac));
+	case 'service_act': return sprintf('%s %s', { start: 'started', stop: 'stopped', restart: 'restarted', enable: 'turned on at the start:', disable: 'turned off at the start:' }[b.action] ?? 'changed', b.id ?? '');
 	case 'sites_set':   return 'turned top sites ' + on_off(!!b.on);
 	case 'failover_set': return 'turned backup internet ' + on_off(!!b.set?.on);
 	case 'portal_set':  return 'turned the guest login page ' + on_off(!!b.set?.on);
@@ -226,6 +242,9 @@ function describe(a, b, q, res) {
 	case 'vpn_delete':  return 'removed a VPN';
 	case 'uplink_set':  return b.on ? sprintf('connected the router to WiFi network %s for internet', b.set?.ssid ?? '') : 'turned off internet over WiFi';
 	case 'network_access': return sprintf('changed what network %s can reach', b.name ?? '');
+	case 'network_vpn': return sprintf(b.vpn ? 'sent all of network %s through a VPN' : 'took network %s off the VPN', b.name ?? '');
+	case 'only_wifi': return 'had the WiFi send everything through the firewall';
+	case 'cast_set': return length(b.networks ?? []) ? 'turned casting on for ' + join(', ', b.networks) : 'turned casting between networks off';
 	case 'network_add': return sprintf('added network %s', b.set?.name ?? '');
 	case 'network_delete': return sprintf('removed network %s', b.name ?? '');
 	case 'dhcp_server': return 'turned the DHCP server ' + (b.on ? 'on' : 'off');
@@ -245,6 +264,16 @@ function describe(a, b, q, res) {
 	case 'pkg_remove':  return 'removed package ' + (b.name ?? '');
 	case 'pkg_update':  return 'updated package ' + (b.name ?? '');
 	case 'pkg_refresh': return 'refreshed the package list';
+	case 'page_open':   return sprintf('opened the page of %s (port %s) from away', res?.name ?? device_name(mac), b.port ?? '');
+	case 'smart_find':  return 'looked for smart plugs and lights';
+	case 'smart_turn':  return sprintf('turned %s %s', res?.name ?? device_name(mac), on_off(b.on)) + (b.on && b.level ? sprintf(' at %d%%', +b.level) : '');
+	case 'smart_timer': return +(b.minutes ?? 0) ? sprintf('set %s to turn %s in %d minutes', device_name(mac), on_off(b.on), +b.minutes) : 'ended the timer of ' + device_name(mac);
+	case 'smart_rule_add': return sprintf('set %s to turn %s at %s', device_name(mac), on_off(b.on), b.time ?? '');
+	case 'smart_rule_del': return 'removed a set time of a plug or light';
+	case 'smart_forget': return 'took a plug or light off the list: ' + device_name(mac);
+	case 'load_add':    return sprintf('started the download "%s" to the USB drive', res?.name ?? '');
+	case 'load_stop':   return sprintf('stopped the download "%s"', res?.name ?? '');
+	case 'load_del':    return sprintf('took the download "%s" off the list', res?.name ?? '');
 	case 'usb_share':   return sprintf('turned file sharing %s for %s', b.on ? 'on' : 'off', b.path ?? '');
 	case 'usb_tv':      return sprintf('turned media for TVs %s for %s', b.on ? 'on' : 'off', b.path ?? '');
 	case 'pkg_upload':  return sprintf('installed Doorman from the file %s', b.name ?? '');

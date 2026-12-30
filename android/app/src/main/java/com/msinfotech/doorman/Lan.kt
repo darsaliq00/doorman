@@ -29,6 +29,17 @@ object Lan {
         }
     } catch (e: Exception) { null }
 
+    /** The WiFi this phone is on, if [host] is on it. Never mobile data or a VPN: for measuring the WiFi itself. */
+    @Suppress("DEPRECATION")
+    fun wifiFor(c: Context, host: String): Network? = try {
+        val ip = InetAddress.getByName(host)
+        cm(c).allNetworks.firstOrNull { n ->
+            val cap = cm(c).getNetworkCapabilities(n)
+            cap != null && cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                cm(c).getLinkProperties(n)?.routes.orEmpty().any { !it.isDefaultRoute && it.matches(ip) }
+        }
+    } catch (e: Exception) { null }
+
     /**
      * The network to use for [host], or null for the phone's normal choice.
      * Only for addresses on the WiFi the phone is on, while mobile data (or

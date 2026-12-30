@@ -66,7 +66,9 @@ const DFS = [52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 1
 function scan() {
 	let res = [];
 	let done = {};
-	for (let ifname, ap in aps()) {
+	let all = aps(), mine = {};
+	for (let ifname, ap in all) if (length(ap.ssid)) mine[ap.ssid] = true;
+	for (let ifname, ap in all) {
 		if (done[ap.radio] || !ap.channel) continue;
 		done[ap.radio] = true;
 		let r = ubus_json('iwinfo', 'scan', { device: ifname }) ?? {};
@@ -96,13 +98,16 @@ function scan() {
 		sort(list, (a, b) => a.score != b.score ? a.score - b.score : a.networks - b.networks);
 		let current = filter(list, (x) => x.channel == ap.channel)[0];
 		let best = list[0];
+		// The networks themselves, strongest first, for the app's radar.
+		let heard = map(filter(nets, (n) => n.channel && n.signal), (n) => ({ ssid: n.ssid ?? '', signal: n.signal, channel: n.channel, own: !!mine[n.ssid ?? ''] }));
+		sort(heard, (a, b) => b.signal - a.signal);
 		push(res, {
 			radio: ap.radio, band: ap.band, ssid: ap.ssid, current: ap.channel, width: ap.width,
-			neighbours: length(nets), channels: list, best: best?.channel,
+			neighbours: length(nets), nets: slice(heard, 0, 60), channels: list, best: best?.channel,
 			better: !!(best && current && best.channel != ap.channel && best.score < current.score * 0.6),
 		});
 	}
 	return { radios: res };
 }
 
-return { clients, scan };
+return { clients, scan, aps };

@@ -14,6 +14,13 @@ enum Vpn {
     }
     static func color(_ p: J) -> Color { !p["on"].bool ? .gray : p["connected"].bool ? .green : .orange }
     static func devices(_ n: Int) -> String { n == 0 ? "no devices" : plural(n, "device") }
+    /// "2 devices and all of iot"
+    static func users(_ p: J) -> String {
+        let n = p["networks"].strings
+        if n.isEmpty { return devices(p["devices"].int) }
+        let all = "all of " + n.joined(separator: " and ")
+        return p["devices"].int == 0 ? all : devices(p["devices"].int) + " and " + all
+    }
 }
 
 struct VpnView: View {
@@ -38,7 +45,7 @@ struct VpnView: View {
                     }
                 } else {
                     Section(footer: Text(list.isEmpty ? "Add the WireGuard config from your VPN provider, then pick which devices use it."
-                        : "Pick which devices use a VPN on the VPN's page, or on a device's own page.")) {
+                        : "Pick which devices use a VPN on the VPN's page, or on a device's own page. For a whole WiFi: Networks, Internet through.")) {
                         if list.isEmpty { Text("No VPN yet").foregroundStyle(.secondary) }
                         ForEach(list.indices, id: \.self) { i in
                             NavigationLink { VpnProfileView(id: list[i]["id"].string) } label: {
@@ -63,7 +70,7 @@ struct VpnView: View {
     }
 
     private func text(_ p: J) -> String {
-        [Vpn.state(p), p["server"].string, Vpn.devices(p["devices"].int), p["on"].bool ? "↓ \(formatBytes(p["down"].double)) ↑ \(formatBytes(p["up"].double))" : ""]
+        [Vpn.state(p), p["server"].string, Vpn.users(p), p["on"].bool ? "↓ \(formatBytes(p["down"].double)) ↑ \(formatBytes(p["up"].double))" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -137,6 +144,11 @@ struct VpnProfileView: View {
                     }
                     if !p["full"].bool { Note("This VPN only carries some addresses (its AllowedIPs). Everything else uses the normal internet.") }
                 }
+                if !p["networks"].strings.isEmpty {
+                    Section(header: Text("Networks on this VPN"), footer: Text("Everything on them goes through it. Change that in Router, Networks.")) {
+                        ForEach(p["networks"].strings, id: \.self) { Text($0) }
+                    }
+                }
                 Section("Devices on this VPN") {
                     if mine.isEmpty { Text("None").foregroundStyle(.secondary) }
                     ForEach(mine) { d in DotRow(d.online ? .green : .gray, d.label, d.ip.isEmpty ? d.mac : d.ip) }
@@ -151,11 +163,16 @@ struct VpnProfileView: View {
     }
 
     @ViewBuilder private func settings(_ p: J) -> some View {
-        let n = p["devices"].int, name = p["name"].string
+        let n = p["devices"].int, name = p["name"].string, nets = p["networks"].strings
         Section {
             SwitchRow("On", on: p["on"].bool) { on in
-                if !on && n > 0 {
-                    ui.ask("Turn \(name) off?", "\(Vpn.devices(n).capitalizedFirst) on this VPN will use the normal internet until you turn it on again.", "Turn off", danger: true) { set("VPN off", ["on": false]) }
+                if !on && (n > 0 || !nets.isEmpty) {
+                    var what: [String] = []
+                    if n > 0 { what.append("\(Vpn.devices(n).capitalizedFirst) on this VPN will use the normal internet until you turn it on again.") }
+                    if !nets.isEmpty {
+                        what.append("The network \(nets.joined(separator: " and ")) " + (p["kill_switch"].bool ? "will have no internet until then, because the kill switch is on." : "will use the normal internet too."))
+                    }
+                    ui.ask("Turn \(name) off?", what.joined(separator: "\n\n"), "Turn off", danger: true) { set("VPN off", ["on": false]) }
                 } else { set(on ? "VPN on" : "VPN off", ["on": on]) }
             }
             if p["full"].bool {
@@ -167,6 +184,10 @@ struct VpnProfileView: View {
             }
             TapRow("Rename") { ui.form("Rename VPN", [Field("Name", name, needed: true)]) { v in set("Renamed", ["name": v[0]]) } }
             TapRow("Remove", danger: true) {
+                if let first = nets.first {
+                    ui.info("A network uses this VPN", "Everything on \(nets.joined(separator: " and ")) goes through it. Pick something else for that first: Router, Networks, \(first), Internet through.")
+                    return
+                }
                 ui.ask("Remove \(name)?", "Its config is deleted from the router" + (n > 0 ? ", and \(Vpn.devices(n)) will use the normal internet." : "."), "Remove", danger: true) {
                     app.act("VPN removed") { try await app.api.change("vpn_delete", ["id": id]) }
                     dismiss()

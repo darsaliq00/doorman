@@ -100,4 +100,30 @@ function get(mac, ndays) {
 	return out;
 }
 
-return { tick, get, day_key };
+// For some devices, down and up per day: { mac: [[down, up], …] }, oldest first,
+// today last.
+function days_of(macs, n) {
+	let h = load(), now = core.now(), moved = require('doorman.devices').moved(), out = {};
+	for (let m in macs) out[m] = [];
+	let l = localtime(now), noon = now - (l.hour - 12) * 3600;
+	for (let i = n - 1; i >= 0; i--) {
+		for (let m in macs) push(out[m], [0, 0]);
+		for (let m, v in h.days[day_key(noon - i * 86400)] ?? {}) {
+			let to = out[moved[m] ?? m];
+			if (to) { to[-1][0] += v[0]; to[-1][1] += v[1]; }
+		}
+	}
+	return out;
+}
+
+// What every device used on some days ("2026-12-01" to "2026-12-31"), in bytes.
+function between(from, to) {
+	if (core.small()) return { available: false, small: true };
+	if (!fs.stat('/usr/sbin/nlbw')) return { available: false };
+	let h = load(), moved = require('doorman.devices').moved(), used = {};
+	for (let day, b in h.days) if (day >= from && day <= to)
+		for (let m, v in b) { let who = moved[m] ?? m; used[who] = (used[who] ?? 0) + v[0] + v[1]; }
+	return { available: true, used, since: sort(keys(h.days))[0] ?? null };
+}
+
+return { tick, get, day_key, days_of, between };

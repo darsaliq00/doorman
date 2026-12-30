@@ -51,6 +51,8 @@ data class Device(
     val bonusUntil: Long = 0,
     /** Approved until then only, or 0 for good. */
     val allowUntil: Long = 0,
+    /** Internet only, kept away from the other devices; null when the router's Doorman is older than 4.11.0. */
+    val only: Boolean? = null,
     /** Its own blocked sites; null when the router's Doorman is older than 4.1.0. */
     val blocks: JSONObject? = null,
     /** Its speed limit, or null for none. */
@@ -81,7 +83,9 @@ data class Snapshot(val enforce: Boolean, val seq: Long, val devices: List<Devic
     /** The router offloads connections, which then skip the speed limits. */
     val offloading: Boolean = false,
     /** Minutes until a device counts as gone; null when the router's Doorman is older than 4.8.5. */
-    val presenceAfter: Int? = null) {
+    val presenceAfter: Int? = null,
+    /** False: devices on the same WiFi still reach those with internet only (OnlyNet). */
+    val onlyReady: Boolean = true) {
     /** Devices held back until someone approves them. With protection off nothing is held back. */
     val waiting: List<Device> get() = if (enforce) devices.filter { it.state == "pending" } else emptyList()
 }
@@ -286,6 +290,7 @@ class Api(private val context: Context, private val routerId: String? = null) {
                 profileName = if (d.isNull("profile_name")) null else d.optString("profile_name"),
                 bonusUntil = d.optLong("bonus_until"),
                 allowUntil = d.optLong("allow_until"),
+                only = if (d.has("only")) d.optBoolean("only") else null,
                 blocks = d.optJSONObject("blocks"),
                 speed = SpeedCap.of(d.optJSONObject("speed")),
                 canLimitSpeed = d.has("speed"),
@@ -300,7 +305,7 @@ class Api(private val context: Context, private val routerId: String? = null) {
             )
         }
         return Snapshot(o.optBoolean("enforce"), o.optLong("seq"), devices, o.optBoolean("offloading"),
-            if (o.has("presence_after")) o.optInt("presence_after") else null)
+            if (o.has("presence_after")) o.optInt("presence_after") else null, o.optBoolean("only_ready", true))
     }
 
     suspend fun speed(): Map<String, Rate> {

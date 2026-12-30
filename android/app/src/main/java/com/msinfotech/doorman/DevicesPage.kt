@@ -47,7 +47,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
     /** What the list shows apart from speeds: when it changes, the list is drawn again. */
     private fun shape(s: Snapshot?) = s?.devices.orEmpty().map {
-        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil, it.allowUntil, it.sameAs)
+        listOf(it.mac, it.label, it.state, it.online, it.pausedNow, it.ip, it.vpnName, it.profileName, it.bonusUntil, it.allowUntil, it.sameAs, it.only)
     }.toString() + s?.enforce
 
     override suspend fun tick(): Boolean {
@@ -255,6 +255,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
             if (d.limitMb > 0) "${formatBytes(limitUsed[d.mac] ?: 0)} of ${DataLimit.trimGb(d.limitMb)} GB this month"
             else usage[d.mac]?.let { "${formatBytes(it.down + it.up)} used" },
             if (d.allowUntil > 0) "until " + untilText(d.allowUntil) else null,
+            if (d.only == true && d.state == "approved") "Internet only" else null,
             d.speed?.takeIf { it.on }?.let { "Max " + SpeedLimit.text(it) }, d.profileName, d.vpnName?.let { "VPN: $it" },
             d.schedule?.let { "off ${it.from}–${it.to}" }).joinToString(" · ")
         v.findViewById<TextView>(R.id.state).apply {
@@ -284,6 +285,10 @@ class DevicesPage(a: MainActivity) : Page(a) {
         v.findViewById<View>(R.id.actions).visibility = if (waits && a.can("devices")) View.VISIBLE else View.GONE
         v.findViewById<MaterialButton>(R.id.approve).setOnClickListener { a.act("Approved") { a.api.approve(d.mac) } }
         v.findViewById<MaterialButton>(R.id.block).setOnClickListener { a.act("Blocked") { a.api.block(d.mac) } }
+        v.findViewById<MaterialButton>(R.id.only).apply {
+            visibility = if (waits && d.only != null && a.can("devices")) View.VISIBLE else View.GONE
+            setOnClickListener { a.confirm("Try ${d.label} with internet only?", OnlyNet.NOTE, "Internet only") { OnlyNet.approve(a, d) } }
+        }
         val old = before(d)
         v.findViewById<MaterialButton>(R.id.same).apply {
             visibility = if (old != null) View.VISIBLE else View.GONE
@@ -303,6 +308,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
         fun add(group: String, title: String, now: String? = null, run: () -> Unit) { add(Action(group, title, now, run)) }
         val devices = a.can("devices"); val limits = a.can("limits"); val internet = a.can("internet")
         if (devices && d.state != "approved") add("", "Approve") { a.act("Approved") { a.api.approve(d.mac) } }
+        if (devices && d.state == "pending" && d.only != null) add("", "Internet only") { a.confirm("Try ${d.label} with internet only?", OnlyNet.NOTE, "Internet only") { OnlyNet.approve(a, d) } }
         if (limits && d.state == "approved") {
             if (d.paused) add("", "Resume internet") { a.act("Internet resumed") { a.api.setPaused(d.mac, false) } }
             else add("", "Pause internet") { a.act("Internet paused") { a.api.setPaused(d.mac, true) } }
@@ -330,10 +336,17 @@ class DevicesPage(a: MainActivity) : Page(a) {
             }
         }
         if (!devices) return@buildList
+        if (d.state == "approved" && d.only != null) add("Network", "Internet only",
+            if (!d.only) "Off: it reaches your other devices" else if (snap?.onlyReady == false) "On, but not on the same WiFi yet: tap to fix" else "On: kept away from your other devices") {
+            if (!d.only) OnlyNet.ask(a, d) else if (snap?.onlyReady == false) OnlyNet.wifi(a) else OnlyNet.lift(a, d)
+        }
+        if (d.only == true && snap?.onlyReady == false) add("Network", "Allow everything", "Ends internet only") { OnlyNet.lift(a, d) }
         add("Network", "Wake up", "Turns on a computer that is asleep (Wake-on-LAN)") { a.act("Wake signal sent") { a.api.wake(d.mac) } }
 
         if (d.state == "approved" && d.presence != null) add("Device", "Home or away alerts", if (d.presence) "On" + (snap?.presenceAfter?.let { ", away after $it min" } ?: "") else "Off") { presence(d) }
         add("Device", "Rename", d.label) { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } }
+        if (d.online && d.ip.isNotEmpty() && internet) add("Network", "Open its page", "The settings page of a printer, camera or storage box, also from away") { DeviceWeb.find(a, d) }
+        if (d.online && a.can("owner")) add("Network", "Find it", "Warmer or colder, while you walk with this phone") { a.openSub(FindPage(a, d.mac, d.label)) }
         val guess = DeviceTypes.of(a, d)
         if (d.canKind) add("Device", "Kind of device", listOf(guess.text, guess.why).filter { it.isNotEmpty() }.joinToString("\n")) { DeviceTypes.pick(a, d) }
         listOf("maker", "model").mapNotNull { k -> d.said?.optString(k)?.takeIf { it.isNotEmpty() } }.distinct().joinToString(" ").takeIf { it.isNotEmpty() }?.let { m ->

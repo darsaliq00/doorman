@@ -13,11 +13,12 @@ struct WifiView: View {
     }
 
     private var wifi: some View {
-        Loader(load: { api -> (J, J) in
+        Loader(load: { api -> (J, J, J) in
             async let d = api.get("wifi")
             async let s = api.get("wifi_steer")
-            return (try await d, (try? await s) ?? J(nil))
-        }) { d, steer in
+            async let n = api.get("night_channel")   // before 4.10.0: nothing
+            return (try await d, (try? await s) ?? J(nil), (try? await n) ?? J(nil))
+        }) { d, steer, night in
             let g = d["guest"]
             List {
                 Section("Your WiFi") {
@@ -41,6 +42,8 @@ struct WifiView: View {
                 Section("Tools") {
                     LinkRow("WiFi doctor", "Signal of every device", icon: "stethoscope") { WifiDoctorView() }
                     if app.can("wifi") { LinkRow("Best channel", "Listens to the WiFi around you and offers a quieter channel", icon: "chart.bar") { ChannelView() } }
+                    NightRow(n: night)
+                    LinkRow("WiFi walk test", "Measure every room with this phone and find the weak spots", icon: "figure.walk") { WalkView() }
                     LinkRow("Mesh WiFi", "More WiFi range with a second router", icon: "point.3.connected.trianglepath.dotted") { MeshView() }
                     if app.can("restart", "wifi") {
                         TapRow("Restart WiFi", "Fixes most WiFi hiccups; devices reconnect in seconds") {
@@ -214,7 +217,7 @@ struct GuestView: View {
                             if g["rotate"].exists { TapRow("New guest password", rotateText(g)) { rotate(first["id"].string) } }
                         }
                     }
-                    LinkRow("Guest passes", "A QR code that stops working after some hours") { WifiKeysView(guest: true) }
+                    LinkRow("Visitor cards", "A QR code for one visitor, that ends by itself") { WifiKeysView(guest: true) }
                     LinkRow("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { PortalView() }
                 }
             }

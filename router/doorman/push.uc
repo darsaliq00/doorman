@@ -41,6 +41,10 @@ const EVENTS = [
 	{ id: 'flash', title: 'Router storage almost full', kinds: ['flash_low'], on: true },
 	{ id: 'selfcheck', title: 'Problem after an update', kinds: ['selfcheck', 'reverted'], on: true },
 	{ id: 'ports', title: 'Bad cable or port', kinds: ['port_slow', 'port_errors', 'port_drops', 'port_loop'], on: true },
+	{ id: 'odd', title: 'A camera or smart device uploads far more than usual', kinds: ['odd_upload'], on: true, note: 'Pick the devices in the app: Router, Network guard' },
+	{ id: 'second_dhcp', title: 'A second router hands out addresses', kinds: ['second_dhcp'], on: true },
+	{ id: 'port_closed', title: 'A port that was open for a while closed', kinds: ['port_closed'], on: false },
+	{ id: 'download', title: 'A download to the USB drive is done or failed', kinds: ['download'], on: false },
 	{ id: 'dns', title: 'Encrypted DNS stopped or works again', kinds: ['dns_plain', 'dns_encrypted'], on: false },
 	{ id: 'failover', title: 'Switched to backup internet', kinds: ['failover', 'failback'], on: true },
 	{ id: 'loss', title: 'ISP dropping packets', kinds: ['isp_loss', 'isp_ok'], on: false },
@@ -50,6 +54,8 @@ const EVENTS = [
 	{ id: 'limits', title: 'Device reached its data limit', kinds: ['data_limit', 'data_day_limit'], on: false },
 	{ id: 'presence', title: 'A device came home or left', kinds: ['came_home', 'left_home'], on: false,
 		note: 'Pick the devices under Devices. "Left" comes a few minutes after a device is gone, because phones also drop off while they sleep. How long is up to you, there' },
+	{ id: 'visitor', title: 'A visitor with a card came', kinds: ['visitor'], on: false, note: 'When they join the guest WiFi' },
+	{ id: 'channel', title: 'WiFi moved to a quieter channel at night', kinds: ['channel_moved', 'channel_back'], on: false },
 	{ id: 'schedule', title: 'Scheduled action ran', kinds: ['schedule'], on: false },
 	{ id: 'daily', title: 'Short summary every morning', kinds: ['daily_summary'], on: false, note: 'About yesterday, at 7 o\'clock' },
 	{ id: 'weekly', title: 'Weekly report', kinds: ['weekly_report'], on: false, note: 'On Sunday evening' },
@@ -62,6 +68,7 @@ function under(kind, d) {
 	case 'wan_up': case 'isp_loss': case 'failover': case 'failback': return [[['📶 Ping', 'ping'], ['⚡ Outages', 'outages']]];
 	case 'firmware_available': return [[['⬆️ Show details', 'firmware']]];
 	case 'time_request': return d.mac ? [[[sprintf('✅ Yes, %d min', d.minutes ?? 0), 'answer', { mac: d.mac, ok: true }], ['❌ No', 'answer', { mac: d.mac, ok: false }]]] : null;
+	case 'odd_upload': return d.mac ? [[['🚫 Block it', 'block', { mac: d.mac }], ['📱 Show the device', 'device', { mac: d.mac }]]] : null;
 	case 'came_home': case 'left_home': return [[['👥 Who is home', 'people']]];
 	case 'data_limit': case 'data_day_limit': return d.mac ? [[['📱 Show the device', 'device', { mac: d.mac }]]] : null;
 	case 'temp_high': case 'flash_low': case 'selfcheck': case 'unexpected_reboot': case 'daily_summary': return [[['📊 Status', 'status'], ['🏠 Menu', 'home']]];
@@ -118,6 +125,13 @@ function describe(kind, d) {
 	case 'port_errors': return [sprintf('Cable errors on %s', d.name ?? d.port), sprintf('%d damaged packets in the last hour. Try another cable.', d.errors ?? 0)];
 	case 'port_drops': return [sprintf('%s keeps losing its link', d.name ?? d.port), sprintf('%d times in %d min. Often a loose plug or a bad cable.', d.times ?? 0, d.minutes ?? 60)];
 	case 'port_loop': return [sprintf('Loop on %s', d.name ?? d.port), 'A cable leads back to the switch. Unplug it, or the whole network gets slow.', true];
+	case 'odd_upload': return [who(d) + ' uploads far more than usual', sprintf('%s today. Its biggest day in two weeks was %s. If that isn\'t you, block it and change its password.', size_text(d.used), size_text(d.usual)), true];
+	case 'download': return d.ok ? ['Download finished', sprintf('%s is on the USB drive, in Downloads.', d.name), false] : ['Download failed', sprintf('%s: %s.', d.name, d.error ?? 'unknown error'), false];
+	case 'port_closed': return ['Port closed again', sprintf('%s (port %s) was open for a while and is closed now.', d.name || 'Port forward', d.port), false];
+	case 'second_dhcp': return ['A second router hands out addresses', sprintf('%s (%s)%s answers devices that join. They may get no internet. Unplug it, or put its cable in the LAN port and turn off its DHCP server.',
+		d.name || d.ip || 'A device', d.mac ?? '', d.port ? ' on ' + d.port : ''), true];
+	case 'channel_moved': return [sprintf('WiFi moved to channel %d', d.to ?? 0), sprintf('%s: channel %d had too many neighbours tonight.', d.band == '5g' ? '5 GHz' : '2.4 GHz', d.from ?? 0)];
+	case 'channel_back': return ['WiFi stayed on its channel', sprintf('%s: channel %d looked better, but the WiFi did not come back there, so the router went back to %d.', d.band == '5g' ? '5 GHz' : '2.4 GHz', d.to ?? 0, d.from ?? 0)];
 	case 'dns_plain': return ['Encrypted DNS does not answer', sprintf('The router asks %s without encryption until it is back.', d.provider ?? '')];
 	case 'dns_encrypted': return ['Encrypted DNS works again', sprintf('Lookups through %s are encrypted again.', d.provider ?? '')];
 	case 'isp_loss': return ['Your ISP is dropping packets', sprintf('%d of 60 pings lost in the last minute.', max(d.isp_lost ?? 0, d.net_lost ?? 0))];
@@ -128,9 +142,10 @@ function describe(kind, d) {
 	case 'data_limit': return [who(d) + ' reached its data limit', sprintf('%s of %s this month.%s', size_text(d.used), size_text(d.cap), d.paused ? ' Its internet is paused.' : '')];
 	case 'data_day_limit': return [who(d) + ' reached its daily data limit', sprintf('%s of %s today.%s', size_text(d.used), size_text(d.cap), d.paused ? ' Its internet is paused.' : '')];
 	case 'time_request': return [who(d) + ' asks for more time', sprintf('%d minutes more internet. Answer in the Doorman app.', d.minutes ?? 0)];
+	case 'visitor': return [(d.name || 'A visitor') + (d.back ? ' is back' : ' is here'), 'They joined the guest WiFi with their visitor card.'];
 	case 'came_home': return [who(d) + ' came home', 'It joined the network.'];
 	case 'left_home': return [who(d) + ' left', (d.at ?? 0) > 1e9 ? sprintf('Last heard at %02d:%02d.', localtime(d.at).hour, localtime(d.at).min) : 'It is no longer on the network.'];
-	case 'daily_summary': return ['Good morning', require('doorman.weekly').text(d)];
+	case 'daily_summary': return [d.holiday ? 'Holiday mode: all quiet at home?' : 'Good morning', require('doorman.weekly').text(d)];
 	case 'weekly_report': return ['Your network this week', require('doorman.weekly').text(d)];
 	case 'schedule': return ['Scheduled: ' + (d.title ?? ''), 'Done by the router\'s schedule.'];
 	}
@@ -281,7 +296,7 @@ function tick() {
 	if (seq < st.seq) st.seq = 0;
 	if (seq > st.seq) {
 		let kinds = {};
-		for (let g in EVENTS) if (g.id in f.events) for (let k in g.kinds) kinds[k] = true;
+		for (let g in EVENTS) if (g.id in f.events || (g.id == 'daily' && require('doorman.holiday').on())) for (let k in g.kinds) kinds[k] = true;
 		for (let e in core.events(st.seq)) if (kinds[e.kind]) enqueue(st, e, e.data ?? {}, now, f);
 		st.seq = seq;
 	}
@@ -412,6 +427,14 @@ function set(f) {
 	return { ok: true };
 }
 
+// Something that sends these alerts was just turned on: they should come too.
+function want(id) {
+	let c = core.cursor(), f = conf(c);
+	if (c.get('doorman', 'push', 'chosen') != '1' || id in f.events) return;
+	c.set('doorman', 'push', 'event', [...f.events, id]);
+	c.commit('doorman');
+}
+
 // No sound until then; 0: with sound again.
 function quiet(until) {
 	let c = core.cursor();
@@ -435,4 +458,4 @@ function test() {
 	return { ok: true };
 }
 
-return { tick, status, set, quiet, test, length_text, size_text, describe, request, conf, command, outcome };
+return { tick, status, set, want, quiet, test, length_text, size_text, describe, request, conf, command, outcome };

@@ -41,7 +41,7 @@ object AppLock {
     private const val GRACE_MS = 60_000L
 
     /** Requests that change nothing on the router. */
-    private val SAFE = setOf("confirm", "revert", "uplink_scan", "wifi_scan", "diagnostics", "terminal_stop", "speedtest", "bloat_test", "mesh_link_close", "jack_blink")
+    private val SAFE = setOf("confirm", "revert", "uplink_scan", "wifi_scan", "diagnostics", "terminal_stop", "page_close", "smart_find", "speedtest", "bloat_test", "mesh_link_close", "jack_blink")
 
     @Volatile private var unlockedAt = 0L
     @Volatile var backgroundAt = 0L

@@ -10,6 +10,11 @@
 //   firewall  one zone "dmvpn" for all profiles, reachable from every network
 //             that has internet
 //   doorman   its name, DNS server and kill switch
+// A whole network (its WiFi too) can use a profile as well: "netvpn" sections in
+// doorman say which, and rules for everything that comes in from that network
+// say where it goes. They are in the network settings, not in the firewall, so
+// they hold even while Doorman isn't running.
+//
 // devices.uc marks the packets of the devices that use a profile and sends
 // their DNS through the VPN. The mark uses bits 24-27: Tailscale and pbr use
 // 16-23, mwan3 8-13.
@@ -27,6 +32,8 @@ const CONFIGS = ['network', 'firewall', 'doorman'];
 const DEFAULT_DNS = '1.1.1.1';
 const MAX_CONF = 16384;
 
+// A list option as it is: an entry may have commas or spaces of its own.
+function as_opts(v) { return v == null ? [] : type(v) == 'array' ? v : [v]; }
 function as_list(v) { return v == null ? [] : type(v) == 'array' ? v : split(trim('' + v), /[ ,]+/); }
 function iface(n) { return 'dmvpn' + n; }
 function num(id) { let m = match('' + (id ?? ''), /^dmvpn([1-9])$/s); return m ? +m[1] : null; }
@@ -163,6 +170,75 @@ function write_rules(c, id, kill, full) {
 	}
 }
 
+// --- A whole network through a profile ---
+
+const HAND = ['vs_home', 'vs_vpn', 'vs_stop', 'vs_stop6'];
+
+// Which networks use a profile: { network: { id, by_hand } }. by_hand: rules
+// somebody made over SSH, before Doorman could do this.
+function net_vpns(c) {
+	let out = {};
+	if (c.get('network', 'vs_vpn') == 'rule') {
+		let net = c.get('network', 'vs_vpn', 'in'), m = match('' + (c.get('network', 'vs_vpn', 'lookup') ?? ''), /^110([1-9])$/s);
+		if (net && m && c.get('network', net) == 'interface') out[net] = { id: iface(m[1]), by_hand: true };
+	}
+	c.foreach('doorman', 'netvpn', (s) => {
+		if (s.network && num(s.vpn) && c.get('network', s.network) == 'interface') out[s.network] = { id: s.vpn, by_hand: false };
+	});
+	return out;
+}
+
+function nets_of(c, id) { let all = net_vpns(c); return sort(filter(keys(all), (n) => all[n].id == id)); }
+
+function delete_net_rules(c, net) {
+	for (let x in ['home4', 'vpn4', 'stop4', 'home6', 'vpn6', 'stop6']) c.delete('network', 'dmnet_' + net + '_' + x);
+}
+
+// After the rules for single devices (1010 to 1092), so a device with a VPN of
+// its own keeps that one.
+function write_net_rules(c, net, id, kill, full) {
+	delete_net_rules(c, net);
+	let add = (name, kind, p, opts) => {
+		let s = 'dmnet_' + net + '_' + name;
+		c.set('network', s, kind);
+		c.set('network', s, 'in', net);
+		c.set('network', s, 'priority', '' + p);
+		for (let k, v in opts) c.set('network', s, k, v);
+	};
+	for (let v in ['4', '6']) {
+		let kind = v == '4' ? 'rule' : 'rule6';
+		add('home' + v, kind, 1100, { lookup: 'main', suppress_prefixlength: '0' });
+		add('vpn' + v, kind, 1101, { lookup: '' + (1100 + num(id)) });
+		if (full && (v == '6' || kill)) add('stop' + v, kind, 1102, { action: 'unreachable' });
+	}
+}
+
+// Take a network's rules out, the hand-made ones too, with the DNS servers
+// that were handed out for them.
+function clear_net(c, net) {
+	delete_net_rules(c, net);
+	c.delete('doorman', 'nv_' + net);
+	let hand = filter(HAND, (s) => c.get('network', s, 'in') == net);
+	if (!length(hand)) return;
+	for (let s in hand) c.delete('network', s);
+	let opts = as_opts(c.get('dhcp', net, 'dhcp_option')), rest = filter(opts, (o) => !match(o, /^(6|option:dns-server),/));
+	if (length(rest) == length(opts)) return;
+	if (length(rest)) c.set('dhcp', net, 'dhcp_option', rest); else c.delete('dhcp', net, 'dhcp_option');
+}
+
+// Inside somebody's core.apply(), with network, dhcp and doorman. id: a
+// profile, or null for the normal internet. Returns an error or null.
+function put_net(c, net, id) {
+	if (id && !exists(c, id)) return { error: 'no such VPN profile' };
+	clear_net(c, net);
+	if (!id) return null;
+	c.set('doorman', 'nv_' + net, 'netvpn');
+	c.set('doorman', 'nv_' + net, 'network', net);
+	c.set('doorman', 'nv_' + net, 'vpn', id);
+	write_net_rules(c, net, id, c.get('doorman', id, 'kill') == '1', c.get('doorman', id, 'full') == '1');
+	return null;
+}
+
 function zone_section(c) {
 	let z = null;
 	c.foreach('firewall', 'zone', (s) => { if (s.name == ZONE) z = s; });
@@ -233,6 +309,19 @@ function active(c) {
 	return out;
 }
 
+// Networks whose DNS goes to a profile's server: [{ dev, dns }]. Also while the
+// profile is off and its kill switch on: names must not go to the ISP then.
+function net_dns(c) {
+	let out = [];
+	for (let net, v in net_vpns(c)) {
+		let dev = c.get('network', net, 'device') ?? '', dns = c.get('doorman', v.id, 'dns');
+		if (!exists(c, v.id) || !is_ip4(dns) || !match(dev, /^[A-Za-z0-9_.-]{1,15}$/s)) continue;
+		if (c.get('network', v.id, 'disabled') == '1' && c.get('doorman', v.id, 'kill') != '1') continue;
+		push(out, { dev, dns });
+	}
+	return out;
+}
+
 function names(c) {
 	let out = {};
 	c.foreach('doorman', 'vpn', (s) => { if (exists(c, s['.name'])) out[s['.name']] = s.name ?? s['.name']; });
@@ -272,7 +361,7 @@ function status() {
 			connected: l.handshake > 0 && t - l.handshake < 180,
 			last_handshake: l.handshake, down: l.down, up: l.up,
 			dns: s.dns ?? '', full: s.full == '1', kill_switch: s.kill == '1',
-			devices: users[id] ?? 0,
+			devices: users[id] ?? 0, networks: nets_of(c, id),
 		});
 	});
 	return { installed: ok, packages: ['wireguard-tools'], mode: require('doorman.mode').status().mode, profiles: out };
@@ -347,15 +436,19 @@ function set(id, f) {
 				return { error: 'this VPN only carries some addresses, so the other ones need the normal internet' };
 			c.set('doorman', id, 'kill', f.kill_switch ? '1' : '0');
 			write_rules(c, id, !!f.kill_switch, full);
+			for (let net, v in net_vpns(c)) if (v.id == id && !v.by_hand) write_net_rules(c, net, id, !!f.kill_switch, full);
 		}
 		sync_firewall(c);
 	});
 }
 
-// Remove a profile; its devices go back to the normal internet.
+// Remove a profile; its devices go back to the normal internet. Not while a
+// whole network uses it: that would go out past the VPN without a word.
 function del(id) {
 	return core.apply(CONFIGS, services(), (c) => {
 		if (num(id) == null || c.get('doorman', id) != 'vpn') return { error: 'no such VPN profile' };
+		let nets = nets_of(c, id);
+		if (length(nets)) return { error: sprintf('the network %s uses this VPN: pick something else for it first, in Networks', join(', ', nets)) };
 		let devs = [];
 		c.foreach('doorman', 'device', (d) => { if (d.vpn == id) push(devs, d['.name']); });
 		for (let d in devs) c.delete('doorman', d, 'vpn');
@@ -370,10 +463,11 @@ function purge() {
 	let c = core.cursor(), ids = [];
 	c.foreach('doorman', 'vpn', (s) => { if (num(s['.name'])) push(ids, s['.name']); });
 	if (!length(ids)) return;
+	for (let net, v in net_vpns(c)) if (!v.by_hand) clear_net(c, net);
 	for (let id in ids) { delete_network(c, id); c.delete('doorman', id); }
 	sync_firewall(c);
 	for (let x in CONFIGS) c.commit(x);
 	system('/etc/init.d/network reload >/dev/null 2>&1');
 }
 
-return { ZONE, MASK, parse, exists, active, names, status, add, set, del, purge };
+return { ZONE, MASK, parse, exists, active, names, net_vpns, net_dns, put_net, clear_net, status, add, set, del, purge };
