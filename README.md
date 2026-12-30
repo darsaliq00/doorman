@@ -103,6 +103,12 @@ The devices and numbers shown are examples.
 - **Copy WiFi to access points**: change the name or password once, and the other
   routers in the app follow. A router whose WiFi doesn't come back undoes it.
 - **Login page for guests**: your text and a Connect button, with an optional code.
+- **WiFi walk test**: walk through the house with the phone and measure the signal
+  and speed in every room. Doorman names the weak rooms and where an access point
+  helps. The results stay on the phone.
+- **Best channel by itself**: at 4 o'clock at night, only when another channel is
+  clearly better, and back again if the WiFi doesn't return there. Off until you
+  turn it on.
 - **New guest password** every week or month, and a scan for the **best channel**.
 - Channel and channel width per radio, restart WiFi.
 
@@ -135,6 +141,13 @@ The devices and numbers shown are examples.
 - **The same in Discord**: a bot of your own writes to you in a private chat, with
   the same buttons and /menu. (Alerts into a channel, through a webhook, stay
   possible too; those have no buttons.)
+- **Holiday mode**: guest WiFi off, new devices blocked without asking, and a short
+  report every morning until the day you pick.
+- **Network guard**: an alert when a camera or smart device you picked uploads far
+  more than it ever does, and when a second router hands out addresses in your
+  network, with its name and port.
+- **Programs**: what runs on the router, with start, stop and restart. What the
+  router needs can only be restarted.
 - **Weekly report** every Sunday: data, top devices, outages, new devices, ping.
 - **Diagnostics** from the router: ping, traceroute, speed test.
 - **Ports and cables**: every port as a picture, with its speed, traffic, cable
@@ -314,9 +327,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.9.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.9.0-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.9.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.10.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.10.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.10.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -428,6 +441,7 @@ or the router undoes them.
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `telegram_link`, `telegram_look`, `discord_link`, `discord_look`, `weekly`, `ports`, `ports_scan` |
 | Ports | `jacks` (`fast=1` skips the search for the port to the main router), `jack_set` (`name`, `on`, `job`, `vlan`, `limit`), `jack_restart`, `jack_blink`, `switch_set` (`loop`, `igmp`, `mirror`, `trunks`, `uplink`) |
 | DNS | `dns`, `dns_set` (`provider`, `encrypted`) |
+| Holiday, guard, programs | `holiday`, `holiday_set` (`on`, `until`), `watch`, `odd_set` (`on`, `macs`), `dhcp_watch_set` (`on`, or `mac` and `ok`), `dhcp_look`, `night_channel`, `night_channel_set` (`on`), `services`, `service_act` (`id`, `action`), `walk` (a code for `walk_look` and `walk_data`) |
 | Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `terminal` (`key`: a public SSH key for one session), `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |
