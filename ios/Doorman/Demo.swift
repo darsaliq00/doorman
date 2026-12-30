@@ -7,6 +7,8 @@ enum Demo {
     /// A phone that changed its MAC, and its entry from before.
     static let newPhone = "da:a1:19:65:ff:06"
     static let oldPhone = "7a:0c:4e:18:d2:91"
+    static let rooms = [WalkRoom(name: "Living room", signal: -48, band: "5 GHz", mbps: 612), WalkRoom(name: "Kitchen", signal: -63, band: "5 GHz", mbps: 288, before: "-71 dBm · 74 Mbps · 5 GHz"),
+                        WalkRoom(name: "Bedroom", signal: -78, band: "2.4 GHz", mbps: 11)]
 
     static func answer(_ action: String, _ body: [String: Any]?) -> J {
         let now = Int(Date().timeIntervalSince1970)
@@ -168,6 +170,21 @@ extension Demo {
             func e(_ ago: Int, _ kind: String, _ data: [String: Any]) -> [String: Any] { ["time": now - ago, "kind": kind, "data": data] }
             return ["seq": 41, "events": [e(9000, "speedtest", ["down_bps": 287_000_000]), e(5400, "isp_loss", ["isp_lost": 5, "net_lost": 5]),
                                           e(600, "new_device", ["name": "", "hostname": "Galaxy-A54", "mac": new])]]
+        case "holiday":
+            return ["on": true, "since": now - 190_000, "until": now + 500_000, "report": true, "guest": false, "stopped": [["mac": "7a:10:55:01:02:03", "name": "Galaxy-A54", "time": now - 40_000] as [String: Any]]]
+        case "watch":
+            let camera: [String: Any] = ["days": 14, "usual": 210_000_000, "today": 1_900_000_000, "odd": true], tv: [String: Any] = ["days": 14, "usual": 90_000_000, "today": 31_000_000, "odd": false]
+            return ["odd": ["can": true, "small": false, "on": true, "need": 3, "macs": ["b8:27:eb:54:ee:05", "a4:83:e7:21:bb:02"], "devices": ["b8:27:eb:54:ee:05": camera, "a4:83:e7:21:bb:02": tv]] as [String: Any],
+                    "dhcp": ["can": true, "why": NSNull(), "on": true, "time": now - 400, "error": NSNull(),
+                             "found": [["mac": "c0:06:c3:11:22:33", "ip": "192.168.0.1", "name": "TP-Link", "port": "LAN 2", "ok": false] as [String: Any]]] as [String: Any]]
+        case "services":
+            func one(_ id: String, _ title: String, _ text: String, _ needed: Bool, _ runs: Bool) -> [String: Any] {
+                ["id": id, "title": title, "text": text, "running": runs, "start": runs, "needed": needed, "warn": NSNull()]
+            }
+            return ["services": [one("adguardhome", "AdGuard Home", "Blocks ads", false, true), one("tailscale", "Tailscale", "Reaching the router from away", false, true),
+                                 one("minidlna", "miniDLNA", "Films for the TV", false, false), one("dnsmasq", "dnsmasq", "Names and addresses", true, true), one("network", "Network", "Internet, ports and WiFi", true, true)]]
+        case "night_channel": return ["on": true, "hour": 4, "looked": now - 30_000, "moves": [["time": now - 30_000, "band": "2g", "from": 1, "to": 11, "ok": true] as [String: Any]], "stay": [String]()]
+        case "walk": return ["ip": "192.168.1.1", "code": "demo", "port": 8099]
         case "game": return ["on": true, "gamers": [laptop], "download_priority": true, "needs_sqm": ""]
         case "game_ping": return ["ping_ms": 19.4, "jitter_ms": 1.2, "lost": 0]
         case "router_status":
@@ -336,6 +353,10 @@ struct DemoPage: View {
         case "map": NetMapPage()
         case "people": WifiKeysView(guest: false)
         case "passes": WifiKeysView(guest: true)
+        case "holiday": HolidayView()
+        case "guard": GuardView()
+        case "programs": ProgramsView()
+        case "walk": WalkView()
         case "copy": WifiCopyView()
         case "jacks": PortsView()
         case "dns": DnsView()

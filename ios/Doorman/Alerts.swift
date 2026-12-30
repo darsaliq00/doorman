@@ -42,6 +42,9 @@ final class Alerts: ObservableObject {
         ("port_drops", "A port keeps losing its link"),
         ("port_loop", "Loop on the switch"),
         ("dns_plain", "Encrypted DNS stopped / works again"),
+        ("odd_upload", "A camera or smart device uploads far more than usual"),
+        ("second_dhcp", "A second router hands out addresses"),
+        ("channel_moved", "WiFi moved to a quieter channel at night"),
         ("schedule", "Scheduled action ran"),
         ("selfcheck", "Problem found after an update"),
     ]
@@ -162,6 +165,10 @@ final class Alerts: ObservableObject {
         case "port_loop": return ("Loop on " + port(d), "A cable leads back to the switch. Unplug it, or the whole network gets slow.")
         case "dns_plain": return ("Encrypted DNS doesn't answer", "The router asks \(d["provider"].string) without encryption until it is back.")
         case "dns_encrypted": return ("Encrypted DNS works again", "Lookups through \(d["provider"].string) are encrypted again.")
+        case "odd_upload": return (who(d) + " uploads far more than usual", "\(formatBytes(d["used"].double)) today. Its biggest day in two weeks was \(formatBytes(d["usual"].double)). If that isn't you, block it and change its password.")
+        case "second_dhcp": return ("A second router hands out addresses", "\(d["name"].text ?? d["ip"].string) (\(d["mac"].string))" + (d["port"].text.map { " on " + $0 } ?? "") + ". Devices that join may get no internet. Unplug it, or see Router, Network guard.")
+        case "channel_moved": return ("WiFi moved to channel \(d["to"].int)", "\(bandName(d["band"].string)): channel \(d["from"].int) had too many neighbours tonight.")
+        case "channel_back": return ("WiFi stayed on its channel", "Channel \(d["to"].int) looked better, but the WiFi didn't come back there, so the router went back to \(d["from"].int).")
         case "schedule": return ("Scheduled: " + d["title"].string, "Done by the router's schedule.")
         default: return nil
         }
@@ -180,6 +187,10 @@ final class Alerts: ObservableObject {
         case "protection": return d["on"].bool ? "Protection turned on" : "Protection turned off"
         case "speedtest": return "Speed test: \(formatBits(d["down_bps"].double)) down"
         case "daily_summary": return "Morning summary sent"
+        case "taken_back": return "The router took back a change it tried"
+        case "holiday": return d["on"].bool ? "Holiday mode turned on" : d["by_itself"].bool ? "Holiday mode is over" : "Holiday mode turned off"
+        case "holiday_blocked": return "Holiday mode blocked " + (d["hostname"].text ?? d["mac"].string)
+        case "service": return "Program \(d["name"].string): \(d["action"].string)"
         case "lights": return d["on"].bool ? "Lights on" : "Lights off"
         case "wake": return "Woke " + who(d)
         case "bufferbloat": return "Lag test: grade " + d["grade"].string
