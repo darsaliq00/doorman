@@ -111,7 +111,7 @@ struct DeviceDetail: View {
                     Text("Extra time until \(Clock.time(d.bonusUntil)), then the pause returns.").font(.footnote).foregroundStyle(.orange)
                 }
                 if d.allowUntil > 0 && d.state == "approved" {
-                    Text("Approved until \(DeviceView.until(d.allowUntil)), then it waits again.").font(.footnote).foregroundStyle(.orange)
+                    Text("Approved until \(DeviceDetail.until(d.allowUntil)), then it waits again.").font(.footnote).foregroundStyle(.orange)
                 }
             }.padding(.vertical, 4)
             buttons(d)
