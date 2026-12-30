@@ -133,6 +133,8 @@ class RouterPage(a: MainActivity) : Page(a) {
                 if (n <= 1) "One, for everything" else "$n, kept apart"
             } ?: "Keep IoT, cameras, guests apart") { Networks.open(a) }
             row("Interfaces", "Ports, bridges and VLANs") { Interfaces.open(a) }
+            row("Network guard", GuardPage.summary(on?.optJSONObject("watch"))) { a.devicesPage?.let { a.openSub(GuardPage(a, it)) } }
+            row("Holiday mode", HolidayPage.summary(on?.optJSONObject("holiday"))) { a.openSub(HolidayPage(a)) }
             part(ADBLOCK, adguard?.let { AdGuard.summary(it) } ?: "Block ads and trackers with AdGuard Home")
         }
 
@@ -146,6 +148,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             if (a.can("logs")) part(LOG, "What the router notes, with a search")
             row("Schedules", on?.takeIf { !it.isNull("schedules") }?.optInt("schedules")?.let { n -> if (n == 0) "None on" else "$n on" }
                 ?: "Restart, guest WiFi, lag test") { Schedules.open(a) }
+            if (a.can("system")) row("Programs", "What runs on the router: start, stop, restart") { a.openSub(ProgramsPage(a)) }
             if (!a.isSwitch) row("Weekly report", "Data, devices and outages") { Weekly.open(a) }
             row("Activity log", if (!a.rights.none) "Who changed what, with undo" else "Who changed what") { Manage.activity(a) }
         }

@@ -159,6 +159,10 @@ class Prefs(context: Context) {
         get() = p.getStringSet("muted_kinds", emptySet()) ?: emptySet()
         set(v) = p.edit().putStringSet("muted_kinds", v).apply()
 
+    /** The rooms of the walk test, per router, as JSON. */
+    fun walk(routerId: String): String = p.getString("walk_$routerId", "[]") ?: "[]"
+    fun setWalk(routerId: String, v: String) = p.edit().putString("walk_$routerId", v).apply()
+
     /** Pending devices already alerted about, per router, so each alerts once. */
     fun notified(routerId: String): Set<String> = p.getStringSet("notified_$routerId", emptySet()) ?: emptySet()
     fun setNotified(routerId: String, v: Set<String>) = p.edit().putStringSet("notified_$routerId", v).apply()

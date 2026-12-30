@@ -80,6 +80,12 @@ enum class RowIcon(val drawable: Int, val color: Int, vararg val titles: String)
     FILE(R.drawable.ic_m_description, R.color.i_blue, "Pick the .conf"),
     QR(R.drawable.ic_m_qr_code_scanner, R.color.i_violet, "Scan its QR"),
     PASTE(R.drawable.ic_m_content_paste, R.color.i_teal, "Paste the config"),
+    HOLIDAY(R.drawable.ic_m_today, R.color.i_orange, "Holiday mode"),
+    GUARD(R.drawable.ic_shield, R.color.i_red, "Network guard"),
+    PROGRAMS(R.drawable.ic_m_code, R.color.i_blue, "Programs"),
+    WALK(R.drawable.ic_m_route, R.color.i_green, "WiFi walk test"),
+    WATCHED(R.drawable.ic_dev_camera, R.color.i_violet, "Watch cameras"),
+    SECOND(R.drawable.ic_router, R.color.i_orange, "Look for a second router"),
     LICENSE(R.drawable.ic_m_code, R.color.i_violet, "License:", "Open-source licenses");
 
     companion object {

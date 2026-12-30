@@ -185,6 +185,9 @@ class GuardService : Service() {
             "port_drops" to "A port keeps losing its link",
             "port_loop" to "Loop on the switch",
             "dns_plain" to "Encrypted DNS stopped / works again",
+            "odd_upload" to "A camera or smart device uploads far more than usual",
+            "second_dhcp" to "A second router hands out addresses",
+            "channel_moved" to "WiFi moved to a quieter channel at night",
             "schedule" to "Scheduled action ran",
             "selfcheck" to "Problem found after an update",
         )
@@ -249,6 +252,12 @@ class GuardService : Service() {
             "port_loop" -> "Loop on ${port(d)}" to "A cable leads back to the switch. Unplug it, or the whole network gets slow."
             "dns_plain" -> "Encrypted DNS doesn't answer" to "The router asks ${d.optString("provider")} without encryption until it is back."
             "dns_encrypted" -> "Encrypted DNS works again" to "Lookups through ${d.optString("provider")} are encrypted again."
+            "odd_upload" -> "${who(d)} uploads far more than usual" to
+                "${formatBytes(d.optLong("used"))} today. Its biggest day in two weeks was ${formatBytes(d.optLong("usual"))}. If that isn't you, block it and change its password."
+            "second_dhcp" -> "A second router hands out addresses" to "${d.optString("name").ifEmpty { d.optString("ip") }} (${d.optString("mac")})" +
+                (if (d.isNull("port")) "" else " on ${d.optString("port")}") + ". Devices that join may get no internet. Unplug it, or see Router → Network guard."
+            "channel_moved" -> "WiFi moved to channel ${d.optInt("to")}" to "${if (d.optString("band") == "5g") "5 GHz" else "2.4 GHz"}: channel ${d.optInt("from")} had too many neighbours tonight."
+            "channel_back" -> "WiFi stayed on its channel" to "Channel ${d.optInt("to")} looked better, but the WiFi didn't come back there, so the router went back to ${d.optInt("from")}."
             "schedule" -> "Scheduled: ${d.optString("title")}" to "Done by the router's schedule."
             else -> null
         }
@@ -260,7 +269,7 @@ class GuardService : Service() {
         /** Kinds muted together with their "all clear" follow-up. */
         fun muteKey(kind: String) = when (kind) {
             "wan_up" -> "wan_down"; "failback" -> "failover"; "isp_ok" -> "isp_loss"; "temp_ok" -> "temp_high"; "dns_encrypted" -> "dns_plain"
-            "app_used" -> "time_used"
+            "app_used" -> "time_used"; "channel_back" -> "channel_moved"
             "came_home", "left_home" -> "presence"; else -> kind
         }
 

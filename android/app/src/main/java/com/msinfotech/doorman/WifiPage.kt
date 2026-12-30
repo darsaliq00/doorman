@@ -11,11 +11,13 @@ class WifiPage(a: MainActivity) : Page(a) {
     private var data: JSONObject? = null
 
     private var steer: JSONObject? = null
+    private var night: JSONObject? = null
 
     override suspend fun load() {
         if (a.isSwitch) return
         data = a.api.get("wifi")
         steer = try { a.api.get("wifi_steer") } catch (e: Exception) { null }   // routers before 2.9.8
+        night = try { a.api.get("night_channel").takeIf { it.has("on") } } catch (e: Exception) { null }   // before 4.10.0
         catchUp()
     }
 
@@ -94,6 +96,16 @@ class WifiPage(a: MainActivity) : Page(a) {
         root.card {
             row("WiFi doctor", "Signal of every device, and the quietest channel", icon = R.drawable.ic_wifi) { WifiDoctor.open(a) }
             if (change) row("Best channel", "Listens to the WiFi around you and offers a quieter channel") { WifiDoctor.scan(a) }
+            night?.let { n ->
+                val last = n.optJSONArray("moves")?.objects()?.firstOrNull()
+                val sub = "At ${n.optInt("hour")} o'clock, only when another one is clearly better" + (last?.let { l ->
+                    "\nLast: " + (if (l.optBoolean("ok")) "${band(l.optString("band"))} moved from ${l.optInt("from")} to ${l.optInt("to")}, ${OutagesPage.time(l.optLong("time"))}"
+                        else "tried channel ${l.optInt("to")} and went back, ${OutagesPage.time(l.optLong("time"))}") } ?: "")
+                if (change) switchRow("Best channel by itself at night", sub, n.optBoolean("on")) { v ->
+                    a.act(if (v) "On. The WiFi is gone for a few seconds when it moves" else "Off") { a.api.post("night_channel_set", JSONObject().put("on", v)) }
+                } else row("Best channel by itself at night", if (n.optBoolean("on")) "On" else "Off")
+            }
+            row("WiFi walk test", "Measure every room with this phone and find the weak spots") { a.openSub(WalkPage(a)) }
             row("Mesh WiFi", "More WiFi range with a second router, no cable needed") {
                 a.startActivity(android.content.Intent(a, MeshActivity::class.java))
             }

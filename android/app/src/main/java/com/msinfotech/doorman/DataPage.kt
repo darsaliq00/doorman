@@ -110,7 +110,8 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
                 else -> {
                     toggle("24 hours", "30 days", daily) { daily = it; a.redraw() }
                     UsageGraph.add(this, h.optJSONArray(if (daily) "days" else "hours")?.objects().orEmpty(), !daily)
-                    note("Touch a bar for its numbers. " + if (daily && !h.isNull("since")) "Counted since ${h.optString("since")}." else "Updated every 5 minutes.")
+                    note("Touch a bar for its numbers. " + if (daily && !h.isNull("since")) "Counted since ${h.optString("since")}."
+                        else (h.optJSONArray("days")?.objects()?.lastOrNull()?.let { "Today since midnight: ${formatBytes(it.optLong("down") + it.optLong("up"))}. " } ?: "") + "Updated every 5 minutes.")
                 }
             }
         }
@@ -188,7 +189,7 @@ class DataPage(a: MainActivity, private val mac: String?, private val devices: D
     private fun devicesList(root: LinearLayout) {
         val list = data?.optJSONArray(if (daily) "top_month" else "top_today")?.objects().orEmpty()
         if (list.isEmpty()) return
-        root.sectionTitle(if (daily) "Devices, last 30 days" else "Devices today")
+        root.sectionTitle(if (daily) "Devices, last 30 days" else "Devices today, since midnight")
         root.card {
             list.forEach { o ->
                 val m = o.optString("mac")
