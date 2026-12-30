@@ -118,6 +118,18 @@ function summary() {
 	};
 }
 
+// Today in numbers (or the last 24 hours, when AdGuard Home counts by the hour).
+function day() {
+	let r = { installed: installed(), running: running(), connected: !!creds() };
+	if (!r.installed || !r.running || !r.connected) return r;
+	let st = call('GET', 'status');
+	if (st.error) return { ...r, error: st.error };
+	let s = call('GET', 'stats'), hours = (s.time_units ?? 'hours') == 'hours';
+	let sum = (l) => { let n = 0; for (let x in slice(l ?? [], hours ? -24 : -1)) n += x; return n; };
+	return { ...r, protection: !!st.protection_enabled, paused_ms: st.protection_disabled_duration ?? 0,
+		today: !hours, counted: !s.error, queries: sum(s.dns_queries), blocked: sum(s.blocked_filtering) };
+}
+
 function login(user, pass) {
 	if (!installed()) return { error: 'AdGuard Home is not installed' };
 	let cr = { user: trim('' + (user ?? '')), pass: '' + (pass ?? '') };
@@ -247,6 +259,20 @@ function querylog(n) {
 	})) };
 }
 
+// Whole sites that a user rule blocks or allows: { blocked, allowed }.
+function rules_of() {
+	let flt = call('GET', 'filtering/status'), out = { blocked: [], allowed: [] };
+	if (flt.error) return { ...out, error: flt.error };
+	for (let r in flt.user_rules ?? []) {
+		let m = match(r, /^(@@)?\|\|([a-z0-9._-]+)\^$/s);
+		if (m) push(m[1] ? out.allowed : out.blocked, m[2]);
+	}
+	return out;
+}
+
+// Can it block a site for everyone?
+function ready() { return installed() && running() && !!creds() && wired(); }
+
 // Block or allow one domain with a user rule (or remove Doorman's rule).
 function rule(domain, action) {
 	domain = lc(trim('' + (domain ?? '')));
@@ -281,4 +307,4 @@ function web() {
 	return { ok: true, port: p, auth: 'Basic ' + b64enc(cr.user + ':' + cr.pass) };
 }
 
-return { running, wired, call, lookup_works, summary, login, setup, wire, unwire, set_protection, set_filter, refresh, querylog, rule, web, installed };
+return { running, wired, ready, day, rules_of, call, lookup_works, summary, login, setup, wire, unwire, set_protection, set_filter, refresh, querylog, rule, web, installed };

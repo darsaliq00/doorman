@@ -51,10 +51,12 @@ function tick() {
 		let was = o.home;
 		let home = now - last < HERE ? true
 			: now - last >= left_after && core.mono() - o.since >= left_after ? false : was;
-		st[s.mac] = { home, since: o.since };
+		// at: when that began, if it was seen to begin.
+		st[s.mac] = { home, since: o.since, ...(o.at ? { at: o.at } : {}) };
 		if (home === was) continue;
 		changed = true;
 		if (was == null) continue;
+		st[s.mac].at = home ? now : last;
 		core.event(home ? 'came_home' : 'left_home', { mac: s.mac, name: s.name || s.hostname || s.mac, at: home ? now : last });
 	}
 	if (length(ask)) system('{ ' + ask + '} >/dev/null 2>&1');
@@ -63,4 +65,4 @@ function tick() {
 	core.write_json(STATE, st);
 }
 
-return { tick, minutes, set_after, CHOICES };
+return { tick, state: () => core.read_json(STATE, {}), minutes, set_after, CHOICES };

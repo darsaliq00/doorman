@@ -31,7 +31,7 @@ function profiles(c) {
 	c.foreach('doorman', 'profile', (s) => {
 		let time = screen.read(s);
 		out[s['.name']] = {
-			id: s['.name'], name: s.name ?? '', paused: s.paused == '1',
+			id: s['.name'], name: s.name ?? '', paused: s.paused == '1', pause_until: s.paused == '1' ? +(s.pause_until ?? 0) : 0,
 			schedule: s.sched_from ? { from: s.sched_from, to: s.sched_to, days: s.sched_days ?? '1234567' } : null,
 			bonus_until: +(s.bonus_until ?? 0), speed: require('doorman.slow').read(s),
 			blocks: { apps: as_list(s.block_app), sites: as_list(s.block_site) },
@@ -99,7 +99,7 @@ function save_homework(c, id, h) {
 	return null;
 }
 
-// f: any of { name, paused, schedule, macs, blocks, speed, time, watch, safe, adult, homework }.
+// f: any of { name, paused (with minutes: for so long only), schedule, macs, blocks, speed, time, watch, safe, adult, homework }.
 function set(id, f) {
 	let c = core.cursor();
 	f ??= {};
@@ -111,7 +111,9 @@ function set(id, f) {
 	}
 	if ('macs' in f) set_members(c, id, f.macs);
 	if ('paused' in f) {
+		if (f.minutes != null && (!f.paused || !match('' + f.minutes, /^[0-9]{1,4}$/s) || +f.minutes < 1)) return { error: 'give the minutes, 1 to 9999' };
 		c.set('doorman', id, 'paused', f.paused ? '1' : '0');
+		if (f.minutes != null) c.set('doorman', id, 'pause_until', '' + (core.now() + f.minutes * 60)); else c.delete('doorman', id, 'pause_until');
 		// A pause counts from now on, whatever bonus time was left.
 		c.delete('doorman', id, 'bonus_until');
 		if (f.paused) c.foreach('doorman', 'device', (s) => { if (s.profile == id && s.bonus_until) c.delete('doorman', s['.name'], 'bonus_until'); });
@@ -143,6 +145,11 @@ function set(id, f) {
 	}
 	if (!r.error && ('blocks' in f || 'macs' in f || 'safe' in f || 'adult' in f || 'time' in f || 'homework' in f)) dev.cut(map(filter(dev.all(), (d) => d.profile == id), (d) => d.mac));
 	return r;
+}
+
+// Called by the watcher every loop: profiles that were paused for a while go on.
+function expire() {
+	for (let id, p in profiles(core.cursor())) if (p.pause_until && core.now() >= p.pause_until) set(id, { paused: false });
 }
 
 function del(id) {
@@ -265,4 +272,4 @@ function list() {
 	return { profiles: out, ask: ask_on(c), requests: waiting, apps: require('doorman.block').apps() };
 }
 
-return { profiles, exists, add, set, del, bonus, list, ask_on, set_ask, ask_rules, asker, ask, asks, answer };
+return { profiles, exists, add, set, del, expire, bonus, list, ask_on, set_ask, ask_rules, asker, ask, asks, answer };

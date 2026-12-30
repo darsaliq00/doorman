@@ -160,7 +160,7 @@ function checks() {
 
 	// --- Remote access (the app connects over Tailscale) -----------------------
 	if (!has('/usr/sbin/tailscale', '/usr/bin/tailscale'))
-		add('tailscale', 'fail', 'Tailscale not installed', 'The app reaches the router over Tailscale, from anywhere.',
+		add('tailscale', 'info', 'Tailscale not installed', 'Only needed for the app away from home. At home the app works without it, and so does the Telegram bot, from anywhere.',
 			inst('tailscale') + ' && tailscale up');
 	else {
 		let ip = sh('tailscale ip -4 | head -1');

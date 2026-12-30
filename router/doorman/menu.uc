@@ -76,7 +76,11 @@ function prune() {
 	for (let i = 0; i < length(left) - MAX; i++) fs.unlink(path(left[i].n));
 }
 
-// Writes a screen down. s: { text, rows: [ [ [label, action, argument], … ], … ], sure }.
+// 7 in the morning, today or tomorrow.
+function seven() { let t = localtime(core.now()); return timelocal({ ...t, hour: 7, min: 0, sec: 0, mday: t.mday + (t.hour >= 7 ? 1 : 0), isdst: -1 }); }
+
+// Writes a screen down. s: { text, rows: [ [ [label, action, argument], … ], … ], sure,
+// keep: seconds, alert: these buttons are under an alert (push.uc) }.
 function keys_for(f, s) {
 	let n = bot().nonce(), items = [], rows = [];
 	for (let r in s.rows ?? []) {
@@ -87,7 +91,7 @@ function keys_for(f, s) {
 		core.ensure_dir(DIR);
 		fs.chmod(DIR, 0700);
 		prune();
-		core.write_json(path(n), { chat: f.chat, made: core.mono(), until: core.mono() + (s.sure ? SURE : KEEP), items });
+		core.write_json(path(n), { chat: f.chat, made: core.mono(), until: core.mono() + (s.sure ? SURE : s.keep ?? KEEP), items, ...(s.alert ? { alert: true } : {}) });
 	}
 	return { inline_keyboard: rows };
 }
@@ -105,26 +109,41 @@ function show(f, message, s) {
 
 const BACK = ['‹ Menu', 'home'];
 
+let failed = (r) => r?.error ? '❌ ' + clean(r.error, 200) : null;
+
 // --- Looking ---
 
 function waiting() { return filter(dev().all(), (d) => d.state == 'pending'); }
 
 function home(f) {
 	let wan = require('doorman.system').wan_status(), list = dev().list(), wait = length(filter(list, (d) => d.state == 'pending'));
-	let quiet = f.quiet > core.now();
+	let quiet = f.quiet > core.now(), asks = length(require('doorman.family').list().requests);
 	return {
 		text: sprintf('🏠 %s\n%s · %d online%s%s', clean(require('doorman.users').router_name(), 40), wan.up ? 'Internet works' : 'No internet',
 			length(filter(list, (d) => d.online)), wait ? sprintf(' · %d waiting', wait) : '', quiet ? '\n🔕 Alerts without sound until ' + clock(f.quiet) : ''),
 		rows: [
 			wait ? [[sprintf('🆕 Waiting devices (%d)', wait), 'waiting']] : [],
+			asks ? [[sprintf('🙋 More time (%d)', asks), 'family']] : [],
 			[['📊 Status', 'status'], ['📱 Devices', 'devices', { page: 0 }]],
 			[['📶 Ping', 'ping'], ['🚀 Speed test', 'speed']],
-			[['📈 Data used', 'data'], ['⚡ Outages', 'outages']],
-			[['🩺 Health check', 'health'], ['🔓 Open ports', 'ports']],
+			[['👥 Who is home', 'people'], ['👪 Family', 'family']],
 			[['🛜 Guest WiFi', 'guest'], ['🎮 Game mode', 'game']],
-			[['⏱ Extra time', 'extra'], ['🔎 Find a device', 'find', { page: 0 }]],
-			[['💻 Wake a PC', 'wake_list', { page: 0 }], ['🔕 Quiet alerts', 'quiet']],
-			f.big ? [['🔁 Restart…', 'restart']] : [],
+			[...(require('doorman.adguard').installed() ? [['🛡 Ad blocking', 'adblock']] : []), ['🚫 Block a website', 'sites']],
+			[['🔕 Quiet alerts', 'quiet'], ['More ›', 'more']],
+		],
+	};
+}
+
+function more(f) {
+	return {
+		text: '🧰 More',
+		rows: [
+			[['📈 Data used', 'data'], ['⚡ Outages', 'outages']],
+			[['📰 This week', 'report'], ['🩺 Health check', 'health']],
+			[['🔓 Open ports', 'ports'], ['🔎 Find a device', 'find', { page: 0 }]],
+			[['💻 Wake a PC', 'wake_list', { page: 0 }], ['💡 Lights', 'lights']],
+			[['⬆️ Firmware', 'firmware'], ...(f.big ? [['🔁 Restart…', 'restart']] : [])],
+			[BACK],
 		],
 	};
 }
@@ -237,6 +256,44 @@ function outages() {
 	};
 }
 
+// Who came home and who left, for the devices this was turned on for.
+function people() {
+	let st = require('doorman.presence').state(), l = filter(dev().list(), (d) => d.presence);
+	if (!length(l)) return { text: '👥 Nobody is watched yet.\n\nIn the Doorman app: Devices, tap somebody\'s phone, Home or away alerts.', rows: [[BACK]] };
+	let line = (d) => {
+		let s = st[d.mac], at = s?.at > 0 ? ' since ' + clock(s.at) : '';
+		return s?.home === true ? '🏠 ' + name(d) + ': home' + at : s?.home === false ? '🚶 ' + name(d) + ': away' + at : '❔ ' + name(d) + ': not known yet';
+	};
+	return { text: '👥 Who is home\n\n' + join('\n', map(slice(sort(l, (a, b) => (st[b.mac]?.home ? 1 : 0) - (st[a.mac]?.home ? 1 : 0)), 0, 40), line)), rows: [[['🔄 Again', 'people'], BACK]] };
+}
+
+function report() {
+	let w = require('doorman.weekly'), on = 'daily' in require('doorman.push').conf(core.cursor()).events;
+	return { text: '📰 Last 7 days\n\n' + w.text(w.report()), rows: [[[on ? '☀️ No morning summary' : '☀️ Summary every morning', 'daily_set', { on: !on }]], [['🔄 Again', 'report'], BACK]] };
+}
+function daily_set(f, a) {
+	let p = require('doorman.push'), have = filter(p.conf(core.cursor()).events, (e) => e != 'daily'), b = { events: a.on ? [...have, 'daily'] : have };
+	let r = bot().act('push_set', { set: b }, () => p.set(b));
+	return { text: failed(r) ?? (!a.on ? '☀️ No more morning summary.' : '☀️ You get a short summary every morning at 7.' + (f.on ? '' : '\n\nAlerts are turned off in the Doorman app: turn them on, or it can\'t come.')), rows: [[['‹ This week', 'report'], BACK]] };
+}
+
+// Only looks: the upgrade itself needs somebody who sees whether it comes back.
+function firmware(f, a, busy) {
+	busy('⬆️ Looking for new firmware. This can take a minute.');
+	let r = require('doorman.system').firmware_check(), t;
+	if (!r.available) t = 'This needs the package owut. The Doorman app can install it: Router, Firmware.';
+	else if (r.up_to_date) t = sprintf('✅ OpenWrt %s is the newest for this router.', r.current);
+	else if (!length(r.latest)) t = '❌ The update server did not answer. Try again later.';
+	else {
+		t = sprintf('OpenWrt %s is out. This router has %s.', r.latest, r.current);
+		if (r.blocked) t += '\n\n🟡 It can\'t be installed yet: ' + r.blocked;
+		let gone = filter(r.outside, (x) => !x.reinstall);
+		if (length(gone)) t += '\n\nNot in the new firmware, install again yourself: ' + join(', ', map(gone, (x) => x.name));
+		t += '\n\nThe upgrade is only in the Doorman app: Router, Firmware.';
+	}
+	return { text: '⬆️ ' + clean(t, 1500), rows: [[['🔄 Again', 'firmware'], BACK]] };
+}
+
 function ping(f, a, busy) {
 	busy('📶 Testing. This takes a few seconds.');
 	let p;
@@ -287,8 +344,6 @@ function ports_go(f, a, busy) {
 }
 
 // --- Small actions ---
-
-let failed = (r) => r?.error ? '❌ ' + clean(r.error, 200) : null;
 
 function approve(f, a) {
 	let r = bot().change(a.mac, 'approved', a.hours);
@@ -343,23 +398,147 @@ function game_set(f, a, busy) {
 	return game(f, a, busy, failed(r));
 }
 
-function extra(f, a, busy, said) {
+function child_state(p) {
+	let now = core.now();
+	return p.bonus_until > now ? 'extra time until ' + clock(p.bonus_until) : p.paused ? p.pause_until > now ? 'paused until ' + clock(p.pause_until) : 'paused' : p.paused_now ? 'paused by its schedule or daily limit'
+		: p.homework_until > now ? 'homework until ' + clock(p.homework_until) : 'internet on';
+}
+function family(f, a, busy, said) {
 	let l = require('doorman.family').list(), rows = [], names = {}, lines = [];
 	for (let d in dev().all()) names[d.mac] = name(d);
 	for (let q in slice(l.requests, 0, 5)) {
 		push(lines, sprintf('🙋 %s asks for %d minutes', names[q.mac] ?? q.mac, q.minutes));
 		push(rows, [[sprintf('✅ %s: %d min', names[q.mac] ?? q.mac, q.minutes), 'answer', { mac: q.mac, ok: true }], ['❌ No', 'answer', { mac: q.mac, ok: false }]]);
 	}
-	for (let p in slice(l.profiles, 0, 12)) {
-		let n = clean(p.name, 30);
-		push(lines, sprintf('%s: %s', n, p.bonus_until > core.now() ? 'extra time until ' + clock(p.bonus_until) : p.paused_now ? 'paused now' : 'internet on'));
-		push(rows, [[n + ' +30 min', 'bonus', { id: p.id, minutes: 30 }], ['+1 hour', 'bonus', { id: p.id, minutes: 60 }]]);
-	}
-	if (!length(rows)) return { text: 'There are no family profiles yet. Make one in the Doorman app: Family.', rows: [[BACK]] };
-	return { text: '⏱ Extra time\n\n' + join('\n', lines) + (said ? '\n\n' + said : ''), rows: [...rows, [BACK]] };
+	let kids = slice(l.profiles, 0, 20);
+	for (let p in kids) push(lines, sprintf('%s: %s', clean(p.name, 30), child_state(p)));
+	for (let i = 0; i < length(kids); i += 2) push(rows, map(slice(kids, i, i + 2), (p) => ['👤 ' + clean(p.name, 30), 'child', { id: p.id }]));
+	if (!length(rows)) return { text: (said ? said + '\n\n' : '') + 'There are no family profiles yet. Make one in the Doorman app: Family.', rows: [[BACK]] };
+	return { text: '👪 Family\n\n' + join('\n', lines) + (said ? '\n\n' + said : ''), rows: [...rows, [BACK]] };
 }
-function bonus(f, a, busy) { return extra(f, a, busy, failed(bot().act('bonus', { id: a.id, minutes: a.minutes }, () => require('doorman.family').bonus({ id: a.id }, a.minutes)))); }
-function answer(f, a, busy) { return extra(f, a, busy, failed(bot().act('ask_answer', { mac: a.mac, ok: a.ok }, () => require('doorman.family').answer(a.mac, a.ok)))); }
+
+function child(f, a, busy, said) {
+	let p = filter(require('doorman.family').list().profiles, (x) => x.id == a.id)[0], m = { id: a.id };
+	if (!p) return family(f, a, busy, 'This profile is gone.');
+	let n = length(p.macs);
+	return {
+		text: sprintf('👤 %s\n%s\n%s%s', clean(p.name, 30), child_state(p), n == 1 ? '1 device' : n + ' devices', said ? '\n\n' + said : ''),
+		rows: [
+			p.paused ? [['▶️ Resume', 'child_pause', { ...m, on: false }]]
+				: [['⏸ 30 min', 'child_pause', { ...m, on: true, minutes: 30 }], ['⏸ 1 hour', 'child_pause', { ...m, on: true, minutes: 60 }], ['⏸ Until 7:00', 'child_pause', { ...m, on: true, seven: true }]],
+			[['⏱ +30 min', 'bonus', { ...m, minutes: 30 }], ['⏱ +1 hour', 'bonus', { ...m, minutes: 60 }], ...(p.bonus_until ? [['End extra time', 'bonus', { ...m, minutes: 0 }]] : [])],
+			[['🔄 Again', 'child', m], ['‹ Family', 'family'], BACK],
+		],
+	};
+}
+function child_pause(f, a, busy) {
+	let b = { paused: !!a.on, ...(a.seven ? { minutes: int((seven() - core.now() + 59) / 60) } : a.minutes ? { minutes: a.minutes } : {}) };
+	return child(f, a, busy, failed(bot().act('family_set', { id: a.id, set: b }, () => require('doorman.family').set(a.id, b))));
+}
+function bonus(f, a, busy) { return child(f, a, busy, failed(bot().act('bonus', { id: a.id, minutes: a.minutes }, () => require('doorman.family').bonus({ id: a.id }, a.minutes)))); }
+function answer(f, a, busy) {
+	let fam = require('doorman.family'), d = get(a.mac), n = fam.asks()[a.mac]?.minutes, r = bot().act('ask_answer', { mac: a.mac, ok: a.ok }, () => fam.answer(a.mac, a.ok));
+	return family(f, a, busy, failed(r) ?? sprintf(a.ok ? '✅ %s has %d more minutes' : '❌ %s gets no more time', d ? name(d) : a.mac, n));
+}
+
+// Ad blocking (AdGuard Home). Only numbers: which sites were asked for stays
+// between the router and the app.
+function adblock(f, a, busy, said) {
+	let g = require('doorman.adguard').day(), why = !g.installed ? 'AdGuard Home is not installed. The Doorman app can do that.' : !g.running ? 'AdGuard Home is not running.'
+		: !g.connected ? 'Connect AdGuard Home once in the Doorman app: Ad blocking.' : g.error ? '❌ ' + clean(g.error, 200) : null;
+	if (why) return { text: '🛡 ' + why, rows: [[['🔄 Again', 'adblock'], BACK]] };
+	return {
+		text: sprintf('🛡 Ad blocking is %s\n\n%s%s', g.protection ? 'on' : g.paused_ms > 0 ? 'paused until ' + clock(core.now() + int(g.paused_ms / 1000)) : 'off',
+			g.counted ? sprintf('%s: %d blocked of %d (%d%%)', g.today ? 'Today' : 'Last 24 hours', g.blocked, g.queries, g.queries ? int(g.blocked * 100 / g.queries) : 0) : 'No numbers yet', said ? '\n\n' + said : ''),
+		rows: [g.protection ? [['⏸ 10 min', 'adblock_set', { minutes: 10 }], ['⏸ 1 hour', 'adblock_set', { minutes: 60 }]] : [['▶️ Turn on now', 'adblock_set', { minutes: 0 }]], [['🔄 Again', 'adblock'], BACK]],
+	};
+}
+function adblock_set(f, a, busy) {
+	let b = { enabled: !a.minutes, minutes: a.minutes };
+	return adblock(f, a, busy, failed(bot().act('adguard_set', b, () => require('doorman.adguard').set_protection(b.enabled, b.minutes))) ?? (a.minutes ? 'Load the page again that did not work.' : null));
+}
+
+// --- Blocked websites: for everyone (AdGuard Home) or for a family profile ---
+
+// Without these the bot or the app's way home from outside would stop working.
+const NEEDED = ['api.telegram.org', 'controlplane.tailscale.com', 'login.tailscale.com'];
+
+function sites(f, a, busy, said) {
+	let lines = [], rows = [], g = require('doorman.adguard'), add = (site, who, arg) => {
+		push(lines, sprintf('%s: %s', who, clean(site, 60)));
+		if (length(rows) < 12) push(rows, [[sprintf('Allow %s (%s)', clean(site, 40), who), 'site_set', { site, on: false, ...arg }]]);
+	};
+	if (g.ready()) for (let s in g.rules_of().blocked ?? []) add(s, 'Everyone', {});
+	for (let id, p in require('doorman.family').profiles(core.cursor())) for (let s in p.blocks.sites) add(s, clean(p.name, 30), { id });
+	return {
+		text: '🚫 Blocked websites\n\n' + (length(lines) ? join('\n', slice(lines, 0, 40)) : 'None yet.') + '\n\nTo block one, send for example:\n/block example.com' + (said ? '\n\n' + said : ''),
+		rows: [...rows, [BACK]],
+	};
+}
+
+// "/block example.com" only asks for whom. The button does it.
+function block_ask(f, a) {
+	let s = require('doorman.block').site(substr(a.site ?? '', 0, 300)), rows = [];
+	if (!s) return { text: 'That is not a website. Send it like this:\n/block example.com', rows: [[['🚫 Blocked websites', 'sites'], BACK]] };
+	if (require('doorman.adguard').ready()) push(rows, [['🏠 Everyone', 'site_set', { site: s, on: true }]]);
+	let kids = require('doorman.family').profiles(core.cursor());
+	for (let id in slice(keys(kids), 0, 20)) push(rows, [['👤 ' + clean(kids[id].name, 30), 'site_set', { site: s, on: true, id }]]);
+	if (!length(rows)) return { text: 'Blocking a website needs AdGuard Home (for everyone) or a family profile (for a child). Both are in the Doorman app.', rows: [[BACK]] };
+	return { text: sprintf('🚫 Block %s for whom?\n\nEverything that ends in .%s is blocked too.', s, s), rows: [...rows, [['Cancel', 'home']]] };
+}
+
+// on: block; otherwise allow again. back: the rule AdGuard Home had before.
+function site_set(f, a, busy) {
+	let who = 'everyone', r, back = null, s = a.site;
+	if (a.id) {
+		let fam = require('doorman.family'), p = fam.profiles(core.cursor())[a.id];
+		if (!p) return sites(f, a, busy, 'This profile is gone.');
+		who = clean(p.name, 30);
+		if (a.on && s in p.blocks.sites) return sites(f, a, busy, sprintf('%s is blocked for %s already.', s, who));
+		let b = { blocks: { apps: p.blocks.apps, sites: a.on ? [...p.blocks.sites, s] : filter(p.blocks.sites, (x) => x != s) } };
+		r = bot().act('family_set', { id: a.id, set: b }, () => fam.set(a.id, b));
+	} else {
+		if (a.on && length(filter(NEEDED, (n) => n == s || substr(n, -length(s) - 1) == '.' + s)))
+			return sites(f, a, busy, sprintf('❌ %s can\'t be blocked for everyone: the router needs it itself.', s));
+		let g = require('doorman.adguard'), have = g.rules_of();
+		if (have.error) return sites(f, a, busy, failed(have));
+		if (a.on && s in have.blocked) return sites(f, a, busy, s + ' is blocked for everyone already.');
+		if (s in have.allowed) back = 'allow';
+		let b = { domain: s, action: a.on ? 'block' : a.back ?? 'remove' };
+		r = bot().act('adguard_rule', b, () => g.rule(b.domain, b.action));
+	}
+	if (r?.error) return sites(f, a, busy, failed(r));
+	if (!a.on) return sites(f, a, busy, sprintf('✅ %s works again for %s. It can take a few minutes.', s, who));
+	return {
+		text: sprintf('🚫 %s is blocked for %s.\n\nWhat is open already may work for a few more minutes.', s, who),
+		rows: [[['↩️ Undo', 'site_set', { site: s, on: false, ...(a.id ? { id: a.id } : {}), ...(back ? { back } : {}) }]], [['🚫 Blocked websites', 'sites'], BACK]],
+	};
+}
+
+// --- The router's own lights ---
+
+const NIGHT = { lights_off: '23:00', lights_on: '07:00' };
+
+function lights(f, a, busy, said) {
+	if (!length(require('doorman.system').leds().leds)) return { text: '💡 This router has no lights that can be switched.', rows: [[BACK]] };
+	let off = core.cursor().get('doorman', 'main', 'lights_off') == '1', l = filter(require('doorman.sched').list().schedules, (s) => NIGHT[s.action] && s.enabled);
+	let ours = filter(l, (s) => s.time == NIGHT[s.action] && s.days == '1234567');
+	return {
+		text: sprintf('💡 The lights are %s%s%s', off ? 'off' : 'on', length(l) ? '\n\n' + join('\n', map(l, (s) => sprintf('%s: %s', s.time, s.action == 'lights_off' ? 'off' : 'on'))) : '', said ? '\n\n' + said : ''),
+		rows: [
+			[off ? ['Turn on', 'lights_set', { on: true }] : ['Turn off', 'lights_set', { on: false }]],
+			length(ours) ? [['No longer off at night', 'lights_night', { on: false }]] : length(l) ? [] : [['🌙 Off from 23:00 to 7:00', 'lights_night', { on: true }]],
+			[BACK],
+		],
+	};
+}
+function lights_set(f, a, busy) { return lights(f, a, busy, failed(bot().act('lights', { on: a.on }, () => require('doorman.system').lights(a.on)))); }
+function lights_night(f, a, busy) {
+	let s = require('doorman.sched'), bad = null, have = filter(s.list().schedules, (x) => NIGHT[x.action] && x.time == NIGHT[x.action] && x.days == '1234567');
+	for (let x in have) { let r = bot().act('schedule_del', { id: x.id }, () => s.del(x.id)); bad ??= failed(r); }
+	if (a.on) for (let k, t in NIGHT) { let r = bot().act('schedule_add', { action: k, time: t }, () => s.add(k, t)); bad ??= failed(r); }
+	return lights(f, a, busy, bad);
+}
 
 function quiet(f) {
 	let on = f.quiet > core.now();
@@ -371,7 +550,7 @@ function quiet(f) {
 function quiet_set(f, a) {
 	let until = 0, now = core.now();
 	if (a.hours == 1) until = now + 3600;
-	else if (a.hours) { let t = localtime(now); until = timelocal({ ...t, hour: 7, min: 0, sec: 0, mday: t.mday + (t.hour >= 7 ? 1 : 0), isdst: -1 }); }
+	else if (a.hours) until = seven();
 	let r = require('doorman.push').quiet(until);
 	return quiet({ ...f, quiet: r.error ? f.quiet : until });
 }
@@ -404,15 +583,26 @@ function big_go(f, a) {
 }
 
 const ACTIONS = {
-	home, status, devices, device: (f, a) => device(f, a), find, waiting: waiting_list, data, outages, ping, speed, speed_go, health, ports, ports_go, approve, block,
+	home, more, people, report, daily_set, firmware, family, child, child_pause, adblock, adblock_set, sites, block_ask, site_set, lights, lights_set, lights_night,
+	status, devices, device: (f, a) => device(f, a), find, waiting: waiting_list, data, outages, ping, speed, speed_go, health, ports, ports_go, approve, block,
 	pause: (f, a) => set_pause(f, a, true), resume: (f, a) => set_pause(f, a, false), wake_list, wake, guest, guest_set, game, game_set,
-	extra, bonus, answer, quiet, quiet_set, restart, sure, big_go,
+	bonus, answer, quiet, quiet_set, restart, sure, big_go,
 };
 
 // One screen, whatever happens: a mistake in it must not end the process.
 function run(f, what, arg, busy) {
 	try { return ACTIONS[what](f, arg ?? {}, busy); }
 	catch (e) { warn(sprintf('menu %s: %s\n', what, e.message)); return { text: 'Doorman hit a problem with this. The app may know more.', rows: [[BACK]] }; }
+}
+
+// Says that it takes a while: in the message that was tapped (box.message), or
+// in a new one, which then becomes the answer.
+function busy_in(f, box) {
+	return (words) => {
+		if (box.message) { bot().call(f, 'editMessageText', { chat_id: f.chat, message_id: box.message, text: words }); return; }
+		let r = bot().call(f, 'sendMessage', { chat_id: f.chat, text: words });
+		if (type(r.result?.message_id) == 'int') box.message = r.result.message_id;
+	};
 }
 
 // A tap: data is "m:<screen>:<place>". Returns what to say when nothing was
@@ -424,9 +614,14 @@ function tap(f, q, n, i) {
 	// First gone, then done: a double tap does nothing twice.
 	if (!fs.unlink(path(n))) return 'This button was used already. Send /menu';
 	bot().call(f, 'answerCallbackQuery', { callback_query_id: '' + q.id });
-	if (type(message) != 'int') message = null;
-	let busy = (text) => { if (message) bot().call(f, 'editMessageText', { chat_id: f.chat, message_id: message, text }); };
-	show(f, message, run(f, item.do, item.arg, busy));
+	let box = { message: type(message) == 'int' ? message : null };
+	// An alert stays as it is, without its buttons. The answer is a new message.
+	if (s.alert) {
+		if (box.message) bot().call(f, 'editMessageReplyMarkup', { chat_id: f.chat, message_id: box.message, reply_markup: { inline_keyboard: [] } });
+		box.message = null;
+	}
+	let r = run(f, item.do, item.arg, busy_in(f, box));
+	show(f, box.message, r);
 	return null;
 }
 
@@ -435,6 +630,9 @@ const COMMANDS = [
 	{ command: 'menu', description: 'All buttons', do: 'home' },
 	{ command: 'status', description: 'How the router is doing', do: 'status' },
 	{ command: 'devices', description: 'Who is online', do: 'devices' },
+	{ command: 'home', description: 'Who is home', do: 'people' },
+	{ command: 'family', description: 'Pause or extra time for children', do: 'family' },
+	{ command: 'block', description: 'Block a website: /block example.com', do: 'sites' },
 	{ command: 'ping', description: 'Test the connection', do: 'ping' },
 	{ command: 'speed', description: 'Speed test (asks first)', do: 'speed' },
 	{ command: 'data', description: 'Data used', do: 'data' },
@@ -444,14 +642,15 @@ const COMMANDS = [
 
 function text(f, t) {
 	let m = match(type(t) == 'string' ? t : '', /^\/([a-z]{1,20})(@[A-Za-z0-9_]{1,40})?( |$)/s);
+	let rest = m ? trim(substr(t, length(m[0]))) : '';
 	let c = m ? filter(COMMANDS, (x) => x.command == m[1])[0]?.do ?? (m[1] in ['start', 'help'] ? 'home' : null) : null;
 	if (!c) { bot().call(f, 'sendMessage', { chat_id: f.chat, text: 'Send /menu to see the buttons.' }); return; }
-	let message = null;
-	let busy = (words) => { let r = bot().call(f, 'sendMessage', { chat_id: f.chat, text: words }); if (type(r.result?.message_id) == 'int') message = r.result.message_id; };
-	let s = run(f, c, {}, busy);
-	show(f, message, s);
+	let arg = {}, box = {};
+	if (c == 'sites' && length(rest)) { c = 'block_ask'; arg = { site: rest }; }
+	let s = run(f, c, arg, busy_in(f, box));
+	show(f, box.message, s);
 }
 
 function forget() { for (let n in screens()) fs.unlink(path(n)); }
 
-return { tap, text, show, home, forget, clean, commands: () => map(COMMANDS, (c) => ({ command: c.command, description: c.description })) };
+return { tap, text, show, home, forget, clean, keys_for, seven, commands: () => map(COMMANDS, (c) => ({ command: c.command, description: c.description })) };

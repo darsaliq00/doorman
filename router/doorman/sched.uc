@@ -21,6 +21,8 @@ const ACTIONS = {
 	speed_test: 'Run the speed test',
 	game_on:    'Game mode on',
 	game_off:   'Game mode off',
+	lights_off: 'Router lights off',
+	lights_on:  'Router lights on',
 };
 
 function list() {
@@ -123,6 +125,8 @@ function run(id) {
 	}
 	case 'game_on':    require('doorman.game').set(true); break;
 	case 'game_off':   require('doorman.game').set(false); break;
+	case 'lights_off': require('doorman.system').lights(false); break;
+	case 'lights_on':  require('doorman.system').lights(true); break;
 	}
 	return { ok: true };
 }

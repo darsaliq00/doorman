@@ -58,7 +58,7 @@ class RouterAlertsPage(a: MainActivity) : SubPage(a) {
             // Newer than 4.8.4 too. It can do a bit of everything, so only the owner hands it out.
             if (now.optString("id") == "telegram" && d.has("menu") && a.can("owner")) {
                 val menu = d.optBoolean("menu")
-                if (d.optBoolean("buttons_ok")) switchRow("Menu in Telegram", "Send /menu to your bot: devices, ping, speed test, guest WiFi and more", menu) { on ->
+                if (d.optBoolean("buttons_ok")) switchRow("Menu in Telegram", "Send /menu to your bot: devices, family, ping, guest WiFi and more", menu) { on ->
                     if (!on) set("The menu is off", "menu" to false)
                     else ask("Turn on the menu?", MENU) { set("On. Send /menu to your bot in a few seconds", "menu" to true) }
                 }
@@ -101,7 +101,7 @@ class RouterAlertsPage(a: MainActivity) : SubPage(a) {
     }
 
     private companion object {
-        const val MENU = "Send /menu to your bot and it answers with buttons: who is online, ping, speed test, data used, outages, pausing a device, guest WiFi, game mode, extra time and more.\n\n" +
+        const val MENU = "Send /menu to your bot and it answers with buttons: who is online and who is home, ping, speed test, pausing a child's devices, extra time, guest WiFi, ad blocking, blocking a website, lights, reports and more.\n\nAlerts get buttons too: when a child asks for more time (turn that alert on above), you answer right there.\n\n" +
             "Whoever can open your Telegram can then do these things, so protect it with a passcode and two-step verification. Only your own account counts.\n\n" +
             "The router stays in touch with Telegram all the time for this: a few MB of memory, and about 10 MB of data a day. Names of your devices go through Telegram."
 

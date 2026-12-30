@@ -179,6 +179,7 @@ final class Alerts: ObservableObject {
         case "confirmed": return "Settings change kept"
         case "protection": return d["on"].bool ? "Protection turned on" : "Protection turned off"
         case "speedtest": return "Speed test: \(formatBits(d["down_bps"].double)) down"
+        case "daily_summary": return "Morning summary sent"
         case "lights": return d["on"].bool ? "Lights on" : "Lights off"
         case "wake": return "Woke " + who(d)
         case "bufferbloat": return "Lag test: grade " + d["grade"].string

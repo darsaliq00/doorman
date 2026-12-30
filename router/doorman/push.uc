@@ -50,7 +50,23 @@ const EVENTS = [
 	{ id: 'presence', title: 'A device came home or left', kinds: ['came_home', 'left_home'], on: false,
 		note: 'Pick the devices under Devices. "Left" comes a few minutes after a device is gone, because phones also drop off while they sleep. How long is up to you, there' },
 	{ id: 'schedule', title: 'Scheduled action ran', kinds: ['schedule'], on: false },
+	{ id: 'daily', title: 'Short summary every morning', kinds: ['daily_summary'], on: false, note: 'About yesterday, at 7 o\'clock' },
+	{ id: 'weekly', title: 'Weekly report', kinds: ['weekly_report'], on: false, note: 'On Sunday evening' },
 ];
+
+// Buttons under an alert in Telegram, when the menu is on: they open a screen
+// of menu.uc. New devices have their own (buttons.uc).
+function under(kind, d) {
+	switch (kind) {
+	case 'wan_up': case 'isp_loss': case 'failover': case 'failback': return [[['📶 Ping', 'ping'], ['⚡ Outages', 'outages']]];
+	case 'firmware_available': return [[['⬆️ Show details', 'firmware']]];
+	case 'time_request': return d.mac ? [[[sprintf('✅ Yes, %d min', d.minutes ?? 0), 'answer', { mac: d.mac, ok: true }], ['❌ No', 'answer', { mac: d.mac, ok: false }]]] : null;
+	case 'came_home': case 'left_home': return [[['👥 Who is home', 'people']]];
+	case 'data_limit': case 'data_day_limit': return d.mac ? [[['📱 Show the device', 'device', { mac: d.mac }]]] : null;
+	case 'temp_high': case 'flash_low': case 'selfcheck': case 'unexpected_reboot': case 'daily_summary': return [[['📊 Status', 'status'], ['🏠 Menu', 'home']]];
+	}
+	return null;
+}
 
 function conf(c) {
 	let g = (o) => c.get('doorman', 'push', o) ?? '';
@@ -113,6 +129,8 @@ function describe(kind, d) {
 	case 'time_request': return [who(d) + ' asks for more time', sprintf('%d minutes more internet. Answer in the Doorman app.', d.minutes ?? 0)];
 	case 'came_home': return [who(d) + ' came home', 'It joined the network.'];
 	case 'left_home': return [who(d) + ' left', (d.at ?? 0) > 1e9 ? sprintf('Last heard at %02d:%02d.', localtime(d.at).hour, localtime(d.at).min) : 'It is no longer on the network.'];
+	case 'daily_summary': return ['Good morning', require('doorman.weekly').text(d)];
+	case 'weekly_report': return ['Your network this week', require('doorman.weekly').text(d)];
 	case 'schedule': return ['Scheduled: ' + (d.title ?? ''), 'Done by the router\'s schedule.'];
 	}
 	return null;
@@ -124,8 +142,9 @@ function clip(s, n) { return length(s) > n ? substr(s, 0, n) : s; }
 
 // The address, the JSON it gets and a login header. m: { title, text, urgent, kind, time }.
 function request(f, router, m) {
-	let title = sprintf('[%s] %s', router, m.title);
-	let text = m.text;
+	// Devices choose their own names, and what isn't proper text gets refused.
+	let clean = require('doorman.menu').clean, title = clean(sprintf('[%s] %s', router, m.title), 300);
+	let text = clean(m.text, 3000);
 	// Late, because there was no internet: say when it was.
 	if (f.service != 'discord' && core.now() - m.time > 600) { let t = localtime(m.time); text += sprintf(' (at %02d:%02d)', t.hour, t.min); }
 	switch (f.service) {
@@ -135,7 +154,8 @@ function request(f, router, m) {
 			body: { topic: p[2], title, message: text, priority: m.urgent ? 4 : 3, tags: [m.urgent ? 'warning' : 'house'] } };
 	}
 	case 'telegram': {
-		let all = title + '\n' + text, keys_ = m.buttons ? require('doorman.buttons').offer(f, m.buttons, m.mac, all) : null;
+		let all = title + '\n' + text, keys_ = m.buttons ? require('doorman.buttons').offer(f, m.buttons, m.mac, all)
+			: m.rows && require('doorman.buttons').menu_on(f) ? require('doorman.menu').keys_for(f, { rows: m.rows, alert: true, ...(m.kind == 'time_request' ? { keep: 3600 } : {}) }) : null;
 		return { url: 'https://api.telegram.org/bot' + f.token + '/sendMessage', body: { chat_id: f.chat, text: all, disable_web_page_preview: true, ...(f.quiet > core.now() ? { disable_notification: true } : {}), ...(keys_ ? { reply_markup: keys_ } : {}) } };
 	}
 	case 'discord': {
@@ -237,6 +257,11 @@ function enqueue(st, e, d, now, f) {
 	if (e.kind in ['new_device', 'temp_over'] && d.mac && length(st.sent) < PER_HOUR && require('doorman.buttons').active(f)) {
 		m.buttons = require('doorman.buttons').nonce(); m.mac = d.mac;
 	}
+	if (!m.buttons && f.on && length(st.sent) < PER_HOUR && require('doorman.buttons').menu_on(f)) {
+		let rows = under(e.kind, d);
+		if (rows) m.rows = rows;
+		if (rows && e.kind == 'time_request') m.text = sprintf('%d minutes more internet. Answer here or in the Doorman app.', d.minutes ?? 0);
+	}
 	push(st.sent, now);
 	push(st.queue, m);
 	if (length(st.queue) > QUEUE) st.queue = slice(st.queue, -QUEUE);
@@ -246,7 +271,8 @@ function enqueue(st, e, d, now, f) {
 function tick() {
 	let f = conf(core.cursor());
 	if (!f.on || !SERVICES[f.service]) return;
-	let st = load(), was = sprintf('%J', st), now = core.now();
+	// Without a file nothing would be new the next time either.
+	let st = load(), was = fs.stat(STATE) ? sprintf('%J', st) : '', now = core.now();
 
 	let seq = core.seq();
 	if (seq < st.seq) st.seq = 0;
@@ -388,4 +414,4 @@ function test() {
 	return { ok: true };
 }
 
-return { tick, status, set, quiet, test, describe, request, conf, command, outcome };
+return { tick, status, set, quiet, test, length_text, size_text, describe, request, conf, command, outcome };

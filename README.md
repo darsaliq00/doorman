@@ -32,6 +32,16 @@ over your own tailnet; nothing is opened to the internet.
 | <img src="docs/screenshots/21-outages.jpeg" width="200" alt="Outages"> | <img src="docs/screenshots/22-weekly-report.jpeg" width="200" alt="Weekly report"> | <img src="docs/screenshots/23-open-ports.jpeg" width="200" alt="Open port check"> | <img src="docs/screenshots/24-best-channel.jpeg" width="200" alt="Best channel"> |
 | **Data use** | **Themes** | **Dark mode** | **LuCI in the app** |
 | <img src="docs/screenshots/29-data-use.jpeg" width="200" alt="Data use"> | <img src="docs/screenshots/30-theme.jpeg" width="200" alt="Themes"> | <img src="docs/screenshots/16-dark.jpeg" width="200" alt="Dark mode"> | <img src="docs/screenshots/11-luci.jpeg" width="200" alt="LuCI in the app"> |
+| **Ports and cables** | **Speed tests** | **Network map** | **Timeline** |
+| <img src="docs/screenshots/35-ports.jpeg" width="200" alt="Ports and cables"> | <img src="docs/screenshots/36-speed-tests.jpeg" width="200" alt="Speed tests"> | <img src="docs/screenshots/37-network-map.jpeg" width="200" alt="Network map"> | <img src="docs/screenshots/38-timeline.jpeg" width="200" alt="Timeline"> |
+
+### Telegram bot
+
+| Menu | Alerts with buttons | Family, ad blocking, who is home | Setting it up in the app |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/32-telegram-menu.jpeg" width="200" alt="Menu"> | <img src="docs/screenshots/31-telegram-alerts.jpeg" width="200" alt="Alerts with buttons"> | <img src="docs/screenshots/33-telegram-family.jpeg" width="200" alt="Family, ad blocking, who is home"> | <img src="docs/screenshots/34-telegram-setup.jpeg" width="200" alt="Setting it up in the app"> |
+
+The chats are drawn from the bot's own messages; Telegram looks a little different.
 
 ### iPhone
 
@@ -116,7 +126,10 @@ The devices and numbers shown are examples.
   block it without opening the app, with undo. Only your own account counts, and
   no port is opened. Off until you turn it on.
 - **A menu in Telegram**: send /menu to your own bot to see who is online, ping,
-  test the speed, pause a device, switch the guest WiFi on for an hour and more.
+  test the speed, pause a child's devices until the morning, give extra time,
+  switch the guest WiFi on for an hour, pause ad blocking, block a website, turn
+  the router's lights off at night and more. Alerts get buttons too: a child
+  asks for more time, and you answer right there.
   The app connects a new bot for you: paste its token and tap Start. Restarting
   from Telegram has its own switch and asks twice.
 - **Weekly report** every Sunday: data, top devices, outages, new devices, ping.
@@ -212,8 +225,10 @@ server.
 - OpenWrt 23.05 or newer (works with `opkg` and with `apk` on 25.x; tested on
   25.12; reports from 23.05 and 24.10 welcome), with the
   standard `ucode`, `nftables` (fw4) and `uhttpd`. 22.03 may work.
-- To use it away from home: Tailscale on the router (`doorman pair` sets it
+- To use the app away from home: Tailscale on the router (`doorman pair` sets it
   up). At home, or with your own VPN, **Direct connection** needs nothing extra.
+- No Tailscale? The [Telegram bot](#without-tailscale-the-telegram-bot) works from
+  anywhere without it.
 - Android 8.0+ (64-bit) phone.
 - Routers with 64–128 MB RAM or very little free flash run in
   **small-router mode** (see below).
@@ -228,13 +243,36 @@ your router supports. The installer runs the same check first and stops if
 something needed is missing. Tested routers are listed in
 [docs/ROUTERS.md](docs/ROUTERS.md).
 
+## Without Tailscale: the Telegram bot
+
+Tailscale is only for using the app itself away from home. If you don't want it:
+
+1. Set Doorman up from the app on your home WiFi, and turn off **Also use it away
+   from home**. Tailscale isn't installed then.
+2. In the app: **Router → Alerts sent by the router**, pick **Telegram**, and follow
+   the steps. You make a bot with @BotFather, paste its token and tap Start. A bot
+   you already have works too, if nothing else is using it.
+3. Send /menu to your bot. The buttons and the menu are on now; each has its own
+   switch on the same page.
+
+From anywhere, the bot can then approve, block and pause devices, answer a child who
+asks for more time, block a website, pause ad blocking, switch guest WiFi, game mode
+and the lights, and show status, ping, speed, data and who is home. The router asks
+Telegram for your taps, so no port is opened at home.
+
+- The bot doesn't change WiFi names and passwords, ports, DNS or firmware: that
+  stays in the app.
+- Only the Telegram account you connected is listened to. Whoever has that account
+  can use the buttons, so give it a passcode and two-step verification.
+- Alerts and answers, with the names of your devices, pass through Telegram.
+
 ## 1. Install on the router
 
 **From the app** (easiest). Connect the phone to the router's WiFi, open
 Doorman, tap **Set up Doorman on a router (with its password)** and type the
 router's address and admin password. The app installs Doorman over SSH (the
 router downloads what it needs), can install and sign in Tailscale for use
-away from home, and connects itself. The password is only used for that and is
+away from home (a switch you can turn off), and connects itself. The password is only used for that and is
 never saved; the router's SSH key is remembered, so the app won't send the
 password to a different machine at that address later.
 
