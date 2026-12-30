@@ -478,8 +478,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** A tap on a home screen widget: its router, then its page. A button of one, with the app lock on, asks before it does anything. */
+    private fun fromWidget() {
+        val router = intent.getStringExtra("w_router") ?: intent.getStringExtra("wk")?.let { intent.getStringExtra("router") } ?: return
+        val p = Prefs(this)
+        if (p.routers.any { it.id == router } && p.current?.id != router) { p.currentId = router; switchRouter() }
+        val page = intent.getStringExtra("w_page").orEmpty(); val device = intent.getStringExtra("w_device").orEmpty()
+        val widget = Widgets.all.firstOrNull { it.kind == intent.getStringExtra("wk") }?.takeIf { intent.getStringExtra("wp") == Widgets.pass(this) }
+        val act = intent.getStringExtra("wa").orEmpty(); val arg = intent.getStringExtra("wx") ?: "{}"
+        listOf("w_router", "w_page", "w_device", "wk", "wa", "wx", "wp", "router").forEach { intent.removeExtra(it) }
+        when {
+            !p.configured -> {}
+            widget != null -> confirm(widgetTitle(widget), intent.getStringExtra("wq") ?: "Do this?", "Yes") {
+                act { val said = widget.run(applicationContext, api, router, act, org.json.JSONObject(arg)); if (said.isNotEmpty()) toast(said) }
+            }
+            device.isNotEmpty() -> openDevice(device)
+            page == "Devices" -> openTab(R.id.tab_devices)
+            page.isNotEmpty() -> { openTab(R.id.tab_home); Search.run(this, page) }
+        }
+    }
+
+    private fun widgetTitle(w: DoormanWidget) = if (w is NewDeviceWidget) "New device" else if (w is GuestWidget) "Guest WiFi" else "Doorman"
+
     override fun onResume() {
         super.onResume()
+        fromWidget()
         notificationAction()
         shortcut()
         val p = Prefs(this)

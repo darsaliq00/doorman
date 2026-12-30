@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/wg_bg"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp"
+    android:gravity="center_vertical">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+        <ImageView
+            android:id="@+id/wg_dot"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:src="@drawable/wg_dot_on"
+            android:importantForAccessibility="no" />
+
+        <TextView
+            android:id="@+id/wg_big"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/ink"
+            android:textSize="18sp"
+            android:layout_marginStart="8dp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/wg_ping"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/ink_soft"
+            android:textSize="12sp"
+            android:layout_marginStart="8dp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/wg_sub"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:textColor="@color/ink_soft"
+            android:textSize="12sp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:gravity="end"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/wg_strip"
+        android:layout_width="match_parent"
+        android:layout_height="14dp"
+        android:importantForAccessibility="no"
+        android:layout_marginTop="5dp"
+        android:layout_marginBottom="4dp"
+        android:scaleType="fitXY" />
+
+    <LinearLayout
+        android:id="@+id/wg_head"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+        <TextView
+            android:id="@+id/wg_from"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:textColor="@color/ink_soft"
+            android:textSize="11sp"
+            android:layout_weight="1"
+            android:text="24 h ago"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/wg_note"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/ink_soft"
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+</LinearLayout>

@@ -3,4 +3,16 @@
     <string name="app_name">Doorman</string>
     <string name="widget_desc">Router status, speed and game mode at a glance</string>
     <string name="setup_intro">Doorman connects to your router through its own built-in Tailscale connection. You don\'t need the Tailscale app.\n\n1. Sign in with Tailscale (free; Google, Microsoft, Apple or GitHub).\n2. On the router run: doorman pair, then scan its QR code.\n\nAlready use Tailscale or another VPN on this phone? Turn on Direct connection below.</string>
+    <string name="wg_people">Who is home and since when</string>
+    <string name="wg_data">Data used today, this week and by whom</string>
+    <string name="wg_health">Online or not, and breaks in the last 24 hours</string>
+    <string name="wg_router">Temperature, free memory and running time</string>
+    <string name="wg_small">Devices online, or since when it is down</string>
+    <string name="wg_routers">Every router and access point at once</string>
+    <string name="wg_kids">Time left, pause and more time per child</string>
+    <string name="wg_new">Allow or block a device that wants to join</string>
+    <string name="wg_taps">Four buttons you pick</string>
+    <string name="wg_device">One device: online, data today, pause</string>
+    <string name="wg_guest">QR code for guests, and on or off</string>
+    <string name="wg_smart">Plugs and lights with one tap</string>
 </resources>

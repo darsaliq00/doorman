@@ -35,7 +35,7 @@ class DoormanApp : Application() {
             override fun onActivityStopped(activity: Activity) {
                 started = (started - 1).coerceAtLeast(0)
                 if (started == 0) AppLock.backgroundAt = android.os.SystemClock.elapsedRealtime()
-                if (started == 0) handler.postDelayed(idleStop, IDLE_MS)
+                if (started == 0) { handler.postDelayed(idleStop, IDLE_MS); Widgets.refreshAll(activity) }
             }
 
             // Comes from the screen's own super.onCreate, so before it has any content.
