@@ -297,6 +297,8 @@ class HomePage(a: MainActivity) : Page(a) {
             "reverted" -> "Settings change undone automatically"
             "taken_back" -> "The router took back a change it tried"
             "holiday" -> if (d.optBoolean("on")) "Holiday mode turned on" else if (d.optBoolean("by_itself")) "Holiday mode is over" else "Holiday mode turned off"
+            "download" -> if (d.optBoolean("ok")) "Downloaded ${d.optString("name")}" else "Download failed: ${d.optString("name")}"
+            "visitor" -> d.optString("name").ifEmpty { "A visitor" } + if (d.optBoolean("back")) " came back" else " came, with a visitor card"
             "port_closed" -> "${d.optString("name").ifEmpty { "Port forward" }} (port ${d.optString("port")}) closed by itself"
             "holiday_blocked" -> "Holiday mode blocked ${d.optString("hostname").ifEmpty { d.optString("mac") }}"
             "service" -> "Program ${d.optString("name")}: ${d.optString("action")}"

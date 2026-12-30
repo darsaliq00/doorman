@@ -96,8 +96,11 @@ enum Demo {
             func key(_ id: String, _ name: String, _ hours: Int, _ devices: [String]) -> [String: Any] {
                 ["id": id, "name": name, "until": hours > 0 ? now + hours * 3600 : 0, "made": now - 86_400, "key": "maple-river-42", "devices": devices.map { ["name": $0] }]
             }
+            let plumber = key("k3", "Plumber", 4, ["Plumber's phone"]).merging(["hours": 0, "came": now - 2700, "seen": now, "here": true] as [String: Any]) { $1 }
+            let anna = key("k4", "Anna", 0, []).merging(["hours": 24, "came": 0, "seen": 0, "here": false] as [String: Any]) { $1 }
+            let past: [[String: Any]] = [["id": "k0", "name": "Grandma", "came": now - 180_000, "left": now - 160_000, "devices": ["iPad"]]]
             return J(["home": ["on": true, "why": "", "ssid": "Home", "enabled": true, "wpa3": false, "list": [key("k1", "Sara", 0, ["Sara's phone"]), key("k2", "Sam", 0, [])]] as [String: Any],
-                      "guest": ["on": true, "why": "", "ssid": "Home-Guest", "enabled": true, "wpa3": false, "list": [key("k3", "Plumber", 4, [])]] as [String: Any]] as [String: Any])
+                      "guest": ["on": true, "why": "", "ssid": "Home-Guest", "enabled": true, "wpa3": false, "list": [plumber, anna], "from_first": true, "past": past] as [String: Any]] as [String: Any])
         case "wifi_profile":
             return J(["networks": [["band": "2g", "ssid": "Home"], ["band": "5g", "ssid": "Home-5G"]], "people": NSNull(), "stamp": "a1"] as [String: Any])
         case "today":
@@ -260,7 +263,14 @@ extension Demo {
             func access(_ net: Bool, _ router: Bool, _ reach: [String]) -> [String: Any] { ["internet": net, "router": router, "reach": reach] }
             let main: [String: Any] = ["name": "lan", "zone": "lan", "main": true, "address": "192.168.1.1/24", "ssids": [["ssid": "Home", "enabled": true] as [String: Any]], "access": access(true, true, [])]
             let iot: [String: Any] = ["name": "iot", "zone": "iot", "main": false, "address": "192.168.30.1/24", "vlan": 30, "ssids": [["ssid": "Home-IoT", "enabled": true] as [String: Any]], "access": access(true, false, [])]
-            return ["networks": [main, iot]]
+            return ["networks": [main, iot.merging(["vpn": "dmvpn1", "vpn_by_hand": false] as [String: Any]) { $1 }], "vpns": [["id": "dmvpn1", "name": "Netherlands", "on": true] as [String: Any]]]
+        case "bill":
+            func who(_ name: String, _ gb: Double, _ cents: Int, _ macs: [String]) -> [String: Any] { ["name": name, "used": gb * 1_073_741_824, "cents": cents, "macs": macs] }
+            let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "yyyy-MM-dd"
+            let to = Date(), from = to.addingTimeInterval(-20 * 86_400)
+            return ["available": true, "small": false, "cents": 4990, "currency": "€", "day": 1, "same": 50, "back": 0, "from": day.string(from: from), "to": day.string(from: to), "since": NSNull(),
+                    "people": [who("Sara", 122.4, 1998, ["02:00:00:00:01:04", "3c:22:fb:10:aa:01"]), who("Ayaan", 84.1, 1631, ["f0:18:98:32:cc:03"]), who("Mia", 55.3, 1361, ["02:00:00:00:01:02"])],
+                    "others": [["mac": "02:00:00:00:01:01", "name": "Camera", "used": 9.2 * 1_073_741_824] as [String: Any]]]
         case "wifi_scan":
             let channels: [[String: Any]] = [1, 6, 11].map { c in ["channel": c, "score": c == 11 ? 12.0 : c == 6 ? 71.0 : 38.0, "networks": c == 11 ? 2 : 7] }
             func net(_ ssid: String, _ signal: Int, _ channel: Int, _ own: Bool = false) -> [String: Any] { ["ssid": ssid, "signal": signal, "channel": channel, "own": own] }
@@ -274,6 +284,15 @@ extension Demo {
             return ["rooms": [room("Living room", -48, []), room("Kitchen", -63, ["Bedroom"]), room("Bedroom", -78, ["Kitchen"])],
                     "devices": [at("3c:22:fb:10:aa:01", "Phone", -48, "5g", "Living room"), at("02:00:00:00:01:04", "Sara's phone", -62, "5g", "Kitchen", likely: false, or: "Bedroom"),
                                 at("f0:18:98:32:cc:03", "Laptop", -57, "5g", "Living room"), at("02:00:00:00:01:09", "", -84, "2g", nil, stranger: true)]]
+        case "page_look": return ["ok": true, "ip": "192.168.1.60", "pages": [["port": 80, "https": false, "title": "HP LaserJet M110"] as [String: Any], ["port": 443, "https": true, "title": NSNull()] as [String: Any]]]
+        case "smart":
+            func part(_ id: String, _ type: String, _ on: Bool, watts: Any = NSNull(), level: Any = NSNull(), timer: Any = NSNull()) -> [String: Any] { ["id": id, "type": type, "on": on, "watts": watts, "level": level, "timer": timer] }
+            func thing(_ mac: String, _ name: String, _ parts: [[String: Any]]) -> [String: Any] { ["mac": mac, "name": name, "online": !parts.isEmpty, "parts": parts] }
+            return ["now": now, "devices": [thing("aa:00:00:00:00:02", "Desk light", [part("l0", "light", true, level: 50)]), thing("aa:00:00:00:00:01", "Heater", [part("s1", "switch", true, watts: 812, timer: ["on": false, "until": now + 1500] as [String: Any])])],
+                    "rules": [["id": 1, "mac": "aa:00:00:00:00:02", "part": "l0", "on": true, "time": "18:30", "days": [Int]()] as [String: Any]]]
+        case "loads":
+            func file(_ id: Int, _ name: String, _ state: String, _ size: Any, _ total: Any) -> [String: Any] { ["id": id, "name": name, "from": "files.example.org", "state": state, "size": size, "total": total, "error": NSNull()] }
+            return ["support": true, "ports": true, "drives": [["path": "/mnt/sda1", "free_kb": 412_000_000] as [String: Any]], "list": [file(2, "debian-13.iso", "stopped", NSNull(), 790_000_000), file(1, "holiday.zip", "done", 52_000_000, 52_000_000)]]
         case "room_find": return ["them": ["signal": -71, "band": "2g", "idle": 1] as [String: Any], "me": ["signal": -68, "band": "2g", "idle": 0] as [String: Any], "self": false, "alike": 78, "rough": false]
         case "wifi_clients":
             func one(_ mac: String, _ name: String, _ signal: Int, _ band: String) -> [String: Any] {
@@ -384,6 +403,10 @@ struct DemoPage: View {
         case "housemap": HouseMapView()
         case "radar": RadarPage()
         case "rooms": RoomRadarView()
+        case "pages": DevicePagesView(mac: "02:00:00:00:01:03", label: "Printer")
+        case "smart": SmartView()
+        case "loads": LoadsView()
+        case "bill": BillView()
         case "stranger": StrangerView(mac: "02:00:00:00:01:09")
         case "find": FindView(mac: "02:00:00:00:01:09", label: "Unknown device")
         case "teach": TeachView()

@@ -116,4 +116,14 @@ function days_of(macs, n) {
 	return out;
 }
 
-return { tick, get, day_key, days_of };
+// What every device used on some days ("2026-12-01" to "2026-12-31"), in bytes.
+function between(from, to) {
+	if (core.small()) return { available: false, small: true };
+	if (!fs.stat('/usr/sbin/nlbw')) return { available: false };
+	let h = load(), moved = require('doorman.devices').moved(), used = {};
+	for (let day, b in h.days) if (day >= from && day <= to)
+		for (let m, v in b) { let who = moved[m] ?? m; used[who] = (used[who] ?? 0) + v[0] + v[1]; }
+	return { available: true, used, since: sort(keys(h.days))[0] ?? null };
+}
+
+return { tick, get, day_key, days_of, between };

@@ -83,6 +83,11 @@ The devices and numbers shown are examples.
 - **VPN per device**: send chosen devices' internet through a WireGuard VPN
   (from your provider's config), with a kill switch; the others keep the
   normal internet.
+- **VPN for a whole WiFi**: everything on a network you added goes through one of
+  those VPNs, with its DNS lookups, and nothing goes past it (no IPv6, and with the
+  kill switch no internet while the VPN is down). Router, Networks, Internet through.
+- **Split the internet bill**: say who has which devices, and see what everyone's part
+  is: some of it the same for all, the rest by data used. Needs nlbwmon.
 - **A phone with a new MAC address**: Doorman recognises it by its name and, when
   you confirm, moves its approval, limits and data use to the new address.
 - **Kinds of device**: phones, TVs, cameras, printers and more get their own icon,
@@ -91,6 +96,11 @@ The devices and numbers shown are examples.
   they show on your network (mDNS and SSDP), so there are fewer unnamed devices.
 - **Network map** with live traffic, mesh routers, **access points** on a cable and
   switches, each with its port and link speed.
+- **Open its page**: the settings page of a printer, camera or storage box, in the
+  app, also from away. The router passes that one page on over Tailscale, only to your
+  phone, until you close it. Encrypted (https) pages open only at home.
+- **Smart plugs and lights**: Tasmota, Shelly and WLED on and off, brightness, timers
+  and set times. The router talks to them itself, without an account or a cloud.
 - **Wake-on-LAN** for PCs, **fixed addresses**, the **device maker**
   (from the MAC address), rename, forget.
 
@@ -99,7 +109,9 @@ The devices and numbers shown are examples.
   **share with a QR code**.
 - **Guest WiFi** in one tap: its own network with internet only, no access to
   your devices, optional auto-off timer, QR to share.
-- **Guest passes**: a QR code that stops working after some hours or days.
+- **Visitor cards**: a card with a QR code for one visitor. It stops by itself after
+  some hours or days, counted from now or from when they join, and you see when they
+  came and left (kept on the router for 30 days).
 - **A password per person** on your own WiFi: take one away, and nobody else needs a
   new one. Uses WPA2, because WPA3 allows only one password.
 - **Copy WiFi to access points**: change the name or password once, and the other
@@ -131,6 +143,8 @@ The devices and numbers shown are examples.
   internet), how full everything is, and which programs keep the router busy.
 - **Theme**: light, dark, pitch black for AMOLED screens, or like the phone, in
   six colours.
+- **Downloads**: paste a link and the router saves the file on its USB drive, also
+  with the phone off. Direct links only, no torrents.
 - **System log** in the app, with a search and only the problems if you want.
   Only for people who have the permission "Logs".
 - **Connection health**: every minute the router checks for packet loss to
@@ -348,9 +362,9 @@ later to update.
 the router, and install it:
 
 ```sh
-scp -O doorman-4.11.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
-apk add --allow-untrusted /tmp/doorman-4.11.0-r1.apk    # OpenWrt 25.x
-opkg install /tmp/doorman_4.11.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
+scp -O doorman-4.12.0-r1.apk root@192.168.1.1:/tmp/     # from your computer
+apk add --allow-untrusted /tmp/doorman-4.12.0-r1.apk    # OpenWrt 25.x
+opkg install /tmp/doorman_4.12.0-r1_all.ipk             # OpenWrt 23.05 / 24.10
 ```
 
 Removing it (`apk del doorman` / `opkg remove doorman`) takes out every rule
@@ -457,13 +471,15 @@ or the router undoes them.
 |---|---|
 | Status / events | `info`, `router_status` (`full=1` adds the busiest programs), `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
 | Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`, `kind`), `offload_off`, `enforce`, `wake` |
-| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable`, `wifikeys` (`reveal=1`), `wifikeys_set` (`net`, `on`), `wifikey_add` (`net`, `name`, `hours`, `key`), `wifikey_del` (`id`), `wifi_profile`, `wifi_adopt` |
+| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable`, `wifikeys` (`reveal=1`), `wifikeys_set` (`net`, `on`), `wifikey_add` (`net`, `name`, `hours`, `key`, `from_first`: the hours start at the first join), `visits_clear`, `wifikey_del` (`id`), `wifi_profile`, `wifi_adopt` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `telegram_link`, `telegram_look`, `discord_link`, `discord_look`, `weekly`, `ports`, `ports_scan` |
 | Ports | `jacks` (`fast=1` skips the search for the port to the main router), `jack_set` (`name`, `on`, `job`, `vlan`, `limit`), `jack_restart`, `jack_blink`, `switch_set` (`loop`, `igmp`, `mirror`, `trunks`, `uplink`) |
 | DNS | `dns`, `dns_set` (`provider`, `encrypted`) |
 | Internet only, casting | `only_wifi` (restarts the WiFi once), `cast`, `cast_set` (`networks`); `approve` and `device_set` take `only`; `forward_add` and `forward_set` take `hours` (0 = always) |
 | Holiday, guard, programs | `holiday`, `holiday_set` (`on`, `until`), `watch`, `odd_set` (`on`, `macs`), `dhcp_watch_set` (`on`, or `mac` and `ok`), `dhcp_look`, `night_channel`, `night_channel_set` (`on`), `services`, `service_act` (`id`, `action`), `walk` (a code for `walk_look` and `walk_data`) |
+| VPN for a network, bill | `network_vpn` (`name`, `vpn`: the id of a profile, or null), `bill` (`back=1`: the month before), `bill_set` (`set`: `amount`, `currency`, `day` 1 to 28, `same` in percent, `people` with `name` and `macs`) |
+| Device pages, plugs, downloads | `page_look` (`mac`), `page_open` (`mac`, `port`; only over Tailscale), `page_close` (`port`), `smart`, `smart_find`, `smart_turn` (`mac`, `part`, `on`, `level`), `smart_timer` (`minutes`, 0 ends it), `smart_rule_add` (`time`, `days`, 0 = Sunday), `smart_rule_del`, `smart_forget`, `loads`, `load_add` (`url`, `path`, `name`), `load_stop`, `load_del` |
 | Dynamic DNS | `ddns`, `ddns_set` |
 | LAN | `lan`, `lan_set`, `fixed_add`, `fixed_del`, `forward_add`, `forward_set`, `forward_del` |
 | Router | `reboot`, `leds`, `led_set`, `lights`, `port_lights`, `luci_session`, `terminal` (`key`: a public SSH key for one session), `firmware`, `firmware_upgrade`, `firmware_log`, `backup`, `restore`, `install` |

@@ -129,9 +129,10 @@ let routes = {
 		...(users.has(who, 'wifi') ? require('doorman.wificopy').status() : {}) })],
 	wifi_set:        ['POST', () => wifi().set_network(body.id, body)],
 	// More than one password on one WiFi: one per person, and guest passes
-	wifikeys:        ['GET',  () => require('doorman.wifikeys').status(q.reveal == '1' ? { home: users.has(who, 'wifi'), guest: users.has(who, 'guest') } : {})],
+	wifikeys:        ['GET',  () => require('doorman.wifikeys').status(q.reveal == '1' ? { home: users.has(who, 'wifi'), guest: users.has(who, 'guest') } : {}, users.has(who, 'guest'))],
 	wifikeys_set:    ['POST', () => require('doorman.wifikeys').set(body.net, !!body.on)],
 	wifikey_add:     ['POST', () => require('doorman.wifikeys').add(body)],
+	visits_clear:    ['POST', () => require('doorman.wifikeys').forget_past()],
 	wifikey_del:     ['POST', () => require('doorman.wifikeys').del(body.id)],
 	// The same WiFi on another router
 	wifi_profile:    ['GET',  () => require('doorman.wificopy').profile()],
@@ -246,6 +247,23 @@ let routes = {
 		let mac = dev().norm_mac(q.mac);
 		return mac ? require('doorman.rooms').find(mac) : { error: 'bad mac' };
 	}],
+	// The page of a device at home, opened from away
+	page_look:       ['GET',  () => require('doorman.devpage').look(q.mac)],
+	page_open:       ['POST', () => require('doorman.devpage').open(body.mac, body.port, getenv('REMOTE_ADDR'))],
+	page_close:      ['POST', () => require('doorman.devpage').close(body.port, getenv('REMOTE_ADDR'))],
+	// Smart plugs and lights
+	smart:           ['GET',  () => require('doorman.smart').status()],
+	smart_find:      ['POST', () => require('doorman.smart').find()],
+	smart_turn:      ['POST', () => require('doorman.smart').turn(body.mac, body.part, !!body.on, body.level)],
+	smart_timer:     ['POST', () => require('doorman.smart').timer(body)],
+	smart_rule_add:  ['POST', () => require('doorman.smart').rule_add(body)],
+	smart_rule_del:  ['POST', () => require('doorman.smart').rule_del(body.id)],
+	smart_forget:    ['POST', () => require('doorman.smart').forget(body.mac)],
+	// Files the router fetches itself, onto a USB drive
+	loads:           ['GET',  () => require('doorman.loads').status()],
+	load_add:        ['POST', () => require('doorman.loads').add(body)],
+	load_stop:       ['POST', () => require('doorman.loads').stop(body.id)],
+	load_del:        ['POST', () => require('doorman.loads').del(body.id)],
 	services:        ['GET',  () => require('doorman.services').list()],
 	service_act:     ['POST', () => require('doorman.services').act(body.id, body.action)],
 	schedules:       ['GET',  () => require('doorman.sched').list()],
@@ -265,6 +283,9 @@ let routes = {
 	limits:          ['GET',  () => require('doorman.limits').list()],
 	today:           ['GET',  () => require('doorman.limits').today()],
 
+	// The internet bill, shared out by data use
+	bill:            ['GET',  () => require('doorman.bill').status(+(q.back ?? 0))],
+	bill_set:        ['POST', () => require('doorman.bill').set(body.set ?? {})],
 	// Data history and top sites (one device, or everyone without a mac).
 	// Sites need a permission of their own.
 	history:         ['GET',  () => {
@@ -340,6 +361,7 @@ let routes = {
 	uplink_set:      ['POST', () => body.on ? require('doorman.uplink').connect(body.set ?? {}) : require('doorman.uplink').disconnect()],
 	networks:        ['GET',  () => require('doorman.networks').list()],
 	network_access:  ['POST', () => require('doorman.networks').set_access(body.name, body.set ?? {}, getenv('SERVER_ADDR'))],
+	network_vpn:     ['POST', () => require('doorman.networks').set_vpn(body.name, body.vpn)],
 	network_add:     ['POST', () => require('doorman.networks').add(body.set ?? {}, getenv('SERVER_ADDR'))],
 	cast:            ['GET',  () => require('doorman.cast').status()],
 	cast_set:        ['POST', () => require('doorman.cast').set(body.networks ?? [])],

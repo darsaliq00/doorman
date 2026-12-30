@@ -113,7 +113,8 @@ function set_schedule(c, sec, s) {
 
 // Devices that use a VPN profile (vpn.uc): their packets get the profile's
 // mark, which the routing rules send through the VPN, and their DNS goes to
-// the VPN's DNS server, whichever one the device asks.
+// the VPN's DNS server, whichever one the device asks. The same for the DNS of
+// whole networks that use one; their way out is in the routing rules.
 function vpn_rules(devs, uniq) {
 	let vpn = require('doorman.vpn'), sets = '', marks = '', dns = '', dns6 = '';
 	for (let v in vpn.active(core.cursor())) {
@@ -125,10 +126,14 @@ function vpn_rules(devs, uniq) {
 		dns += sprintf('\t\tether saddr @%s meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to %s\n', v.id, v.dns);
 		dns6 += sprintf('\t\tether saddr @%s meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 reject\n', v.id);
 	}
-	if (!length(sets)) return '';
+	for (let v in vpn.net_dns(core.cursor())) {
+		dns += sprintf('\t\tiifname "%s" meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to %s\n', v.dev, v.dns);
+		dns6 += sprintf('\t\tiifname "%s" meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 reject\n', v.dev);
+	}
+	if (!length(sets) && !length(dns)) return '';
 	// Answers to connections that came in from outside (port forwards,
 	// Tailscale) go back the way they came, not through the VPN.
-	let out = sets + '\tchain vpn_mark {\n\t\ttype filter hook prerouting priority mangle + 5; policy accept;\n' +
+	let out = !length(sets) ? '' : sets + '\tchain vpn_mark {\n\t\ttype filter hook prerouting priority mangle + 5; policy accept;\n' +
 		'\t\tct direction reply return\n\t\tip daddr 100.64.0.0/10 return\n' + marks + '\t}\n';
 	if (length(dns)) out += '\tchain vpn_dns {\n\t\ttype nat hook prerouting priority dstnat - 5; policy accept;\n' + dns + '\t}\n' +
 		'\tchain vpn_dns6 {\n\t\ttype filter hook input priority filter - 5; policy accept;\n' + dns6 + '\t}\n';

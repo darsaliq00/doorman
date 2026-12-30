@@ -212,6 +212,7 @@ case 'restore-extras': {
 
 case 'schedule-run': done(require('doorman.sched').run(a[1]));
 case 'channel-night': done(require('doorman.night').run());
+case 'loads-run': require('doorman.loads').run(); exit(0);
 case 'dhcp-look': done(require('doorman.dhcpwatch').look());
 
 case 'watch':
@@ -227,7 +228,7 @@ case 'watch':
 	// A switch only looks after its ports: devices, limits and the internet
 	// are the main router's.
 	let only_switch = require('doorman.mode').status().mode == 'switch';
-	let extra = only_switch ? ['jacks', 'push'] : ['jacks', 'dns', 'outages', 'history', 'online', 'presence', 'relay', 'sites', 'screen', 'uplink', 'failover', 'block', 'wifikeys', 'said', 'ddns', 'holiday', 'weekly', 'night', 'odd', 'dhcpwatch', 'openport', 'game', 'push', 'buttons'], extras_at = core.now() + 120;
+	let extra = only_switch ? ['jacks', 'push'] : ['jacks', 'dns', 'outages', 'history', 'online', 'presence', 'relay', 'sites', 'screen', 'uplink', 'failover', 'block', 'wifikeys', 'said', 'ddns', 'holiday', 'weekly', 'night', 'odd', 'dhcpwatch', 'openport', 'devpage', 'smart', 'loads', 'game', 'push', 'buttons'], extras_at = core.now() + 120;
 	while (true) {
 		if (!only_switch) {
 			for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);

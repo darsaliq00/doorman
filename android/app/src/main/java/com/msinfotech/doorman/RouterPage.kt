@@ -133,6 +133,7 @@ class RouterPage(a: MainActivity) : Page(a) {
                 if (n <= 1) "One, for everything" else "$n, kept apart"
             } ?: "Keep IoT, cameras, guests apart") { Networks.open(a) }
             row("Cast between networks", CastPage.summary(on?.optJSONArray("cast"))) { a.openSub(CastPage(a)) }
+            row("Smart plugs and lights", "Tasmota, Shelly and WLED, without a cloud") { a.openSub(SmartPage(a)) }
             row("Interfaces", "Ports, bridges and VLANs") { Interfaces.open(a) }
             row("Network guard", GuardPage.summary(on?.optJSONObject("watch"))) { a.devicesPage?.let { a.openSub(GuardPage(a, it)) } }
             row("Holiday mode", HolidayPage.summary(on?.optJSONObject("holiday"))) { a.openSub(HolidayPage(a)) }
@@ -149,8 +150,10 @@ class RouterPage(a: MainActivity) : Page(a) {
             if (a.can("logs")) part(LOG, "What the router notes, with a search")
             row("Schedules", on?.takeIf { !it.isNull("schedules") }?.optInt("schedules")?.let { n -> if (n == 0) "None on" else "$n on" }
                 ?: "Restart, guest WiFi, lag test") { Schedules.open(a) }
+            if (a.can("system") && !a.isSwitch) row("Downloads", "The router saves files on its USB drive") { a.openSub(LoadsPage(a)) }
             if (a.can("system")) row("Programs", "What runs on the router: start, stop, restart") { a.openSub(ProgramsPage(a)) }
             if (!a.isSwitch) row("House sheet", "To print: WiFi with QR, what to do without internet") { a.openSub(HouseSheetPage(a)) }
+            if (!a.isSwitch) row("Split the internet bill", "Who pays how much, by data use") { a.openSub(BillPage(a)) }
             if (!a.isSwitch) row("Weekly report", "Data, devices and outages") { Weekly.open(a) }
             row("Activity log", if (!a.rights.none) "Who changed what, with undo" else "Who changed what") { Manage.activity(a) }
         }

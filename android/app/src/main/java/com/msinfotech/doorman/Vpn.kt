@@ -65,11 +65,11 @@ object Vpn {
             else -> {
                 list.forEach { p ->
                     box.row(p.optString("name"), listOfNotNull(
-                        state(p), p.optString("server").ifEmpty { null }, devices(p.optInt("devices")),
+                        state(p), p.optString("server").ifEmpty { null }, users(p),
                         if (p.optBoolean("on")) "↓ ${formatBytes(p.optLong("down"))} ↑ ${formatBytes(p.optLong("up"))}" else null,
                     ).joinToString(" · ")) { dismiss?.invoke(); profile(a, p, canChange) }
                 }
-                box.note("Pick which devices use a VPN in the Devices tab, under VPN.")
+                box.note("Pick which devices use a VPN in the Devices tab, under VPN. For a whole WiFi: Router, Networks, Internet through.")
             }
         }
         val dlg = MaterialAlertDialogBuilder(a).setTitle("VPN")
@@ -82,6 +82,14 @@ object Vpn {
         dismiss = { dlg.dismiss() }
     }
 
+    private fun nets(p: JSONObject) = p.optJSONArray("networks")?.strings().orEmpty()
+
+    /** "2 devices and all of ela" */
+    private fun users(p: JSONObject): String {
+        val n = nets(p); val all = "all of " + n.joinToString(" and ")
+        return if (n.isEmpty()) devices(p.optInt("devices")) else if (p.optInt("devices") == 0) all else "${devices(p.optInt("devices"))} and $all"
+    }
+
     private fun install(a: MainActivity, s: JSONObject) {
         val pkgs = s.optJSONArray("packages")?.strings()?.ifEmpty { null } ?: listOf("wireguard-tools")
         PkgJob.run(a, "pkg_install", pkgs, "Installing WireGuard", "WireGuard installed. Open VPN again to add your config.")
@@ -91,18 +99,21 @@ object Vpn {
 
     private fun profile(a: MainActivity, p: JSONObject, canChange: Boolean) {
         val n = p.optInt("devices")
+        val nets = nets(p)
         val on = p.optBoolean("on")
         val kill = p.optBoolean("kill_switch")
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        box.row(state(p), listOf(p.optString("server"), devices(n)).filter { it.isNotEmpty() }.joinToString(" · "))
+        box.row(state(p), listOf(p.optString("server"), users(p)).filter { it.isNotEmpty() }.joinToString(" · "))
         box.row("Data since it started", "↓ ${formatBytes(p.optLong("down"))} ↑ ${formatBytes(p.optLong("up"))}")
         if (p.optString("dns").isNotEmpty())
             box.row("DNS server", "${p.optString("dns")}. Its devices use this one, so ad blocking on the router (AdGuard Home) doesn't apply to them.")
         if (!p.optBoolean("full")) box.note("This VPN only carries some addresses (its AllowedIPs). Everything else uses the normal internet.")
         if (canChange) {
             box.row(if (on) "Turn off" else "Turn on") { dismiss?.invoke()
-                if (on && n > 0) a.confirm("Turn ${p.optString("name")} off?",
-                    "${devices(n).replaceFirstChar { it.uppercase() }} on this VPN will use the normal internet until you turn it on again.", "Turn off") {
+                if (on && (n > 0 || nets.isNotEmpty())) a.confirm("Turn ${p.optString("name")} off?", listOfNotNull(
+                    if (n > 0) "${devices(n).replaceFirstChar { it.uppercase() }} on this VPN will use the normal internet until you turn it on again." else null,
+                    if (nets.isEmpty()) null else "The network ${nets.joinToString(" and ")} " + if (kill) "will have no internet until then, because the kill switch is on." else "will use the normal internet too.",
+                ).joinToString("\n\n"), "Turn off") {
                     set(a, p, "VPN off", JSONObject().put("on", false))
                 } else set(a, p, if (on) "VPN off" else "VPN on", JSONObject().put("on", !on))
             }
@@ -119,7 +130,8 @@ object Vpn {
                 }
             }
             box.row("Remove") { dismiss?.invoke()
-                a.confirm("Remove ${p.optString("name")}?", "Its config is deleted from the router" +
+                if (nets.isNotEmpty()) a.info("A network uses this VPN", "Everything on ${nets.joinToString(" and ")} goes through it. Pick something else for that first: Router, Networks, ${nets[0]}, Internet through.")
+                else a.confirm("Remove ${p.optString("name")}?", "Its config is deleted from the router" +
                     (if (n > 0) ", and ${devices(n)} will use the normal internet." else "."), "Remove") {
                     a.act("VPN removed") { a.api.change("vpn_delete", JSONObject().put("id", p.optString("id"))) }
                 }

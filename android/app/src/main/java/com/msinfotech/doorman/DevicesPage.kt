@@ -345,6 +345,7 @@ class DevicesPage(a: MainActivity) : Page(a) {
 
         if (d.state == "approved" && d.presence != null) add("Device", "Home or away alerts", if (d.presence) "On" + (snap?.presenceAfter?.let { ", away after $it min" } ?: "") else "Off") { presence(d) }
         add("Device", "Rename", d.label) { a.formDialog("Rename device", listOf(Triple("Name", d.name, TEXT))) { (n) -> a.act("Renamed") { a.api.rename(d.mac, n) } } }
+        if (d.online && d.ip.isNotEmpty() && internet) add("Network", "Open its page", "The settings page of a printer, camera or storage box, also from away") { DeviceWeb.find(a, d) }
         if (d.online && a.can("owner")) add("Network", "Find it", "Warmer or colder, while you walk with this phone") { a.openSub(FindPage(a, d.mac, d.label)) }
         val guess = DeviceTypes.of(a, d)
         if (d.canKind) add("Device", "Kind of device", listOf(guess.text, guess.why).filter { it.isNotEmpty() }.joinToString("\n")) { DeviceTypes.pick(a, d) }

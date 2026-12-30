@@ -60,7 +60,7 @@ enum class RowIcon(val drawable: Int, val color: Int, vararg val titles: String)
     WIFI(R.drawable.ic_wifi, R.color.i_blue, "WiFi doctor", "WiFi settings", "Guest WiFi", "Use the WiFi uplink", "Search WiFi"),
     PASSWORD(R.drawable.ic_m_wifi_password, R.color.i_green, "Change password", "Name, password and timer", "New guest password"),
     PEOPLE_KEYS(R.drawable.ic_m_group, R.color.i_violet, "Passwords per person"),
-    PASSES(R.drawable.ic_m_timer, R.color.i_orange, "Guest passes"),
+    PASSES(R.drawable.ic_m_timer, R.color.i_orange, "Visitor cards"),
     COPY(R.drawable.ic_m_router, R.color.i_teal, "Copy WiFi"),
     HOMEWORK(R.drawable.ic_m_edit, R.color.i_blue, "Homework", "YouTube during homework"),
     CHANNEL(R.drawable.ic_m_tune, R.color.i_teal, "Channel", "Best channel"),
@@ -93,6 +93,9 @@ enum class RowIcon(val drawable: Int, val color: Int, vararg val titles: String)
     RADAR(R.drawable.ic_m_radar, R.color.i_blue, "WiFi radar"), FINDROUTER(R.drawable.ic_m_radar, R.color.i_blue, "Find the router"), AROUND(R.drawable.ic_m_radar, R.color.i_blue, "WiFi around you"),
     WATCHED(R.drawable.ic_dev_camera, R.color.i_violet, "Watch cameras"),
     SECOND(R.drawable.ic_router, R.color.i_orange, "Look for a second router"),
+    SMART(R.drawable.ic_m_lightbulb, R.color.i_orange, "Smart plugs", "Light", "Brightness"), SOCKET(R.drawable.ic_m_power_settings_new, R.color.i_green, "Plug"), SMARTTIMER(R.drawable.ic_m_timer, R.color.i_violet, "Timer"),
+    BILL(R.drawable.ic_m_data_usage, R.color.i_green, "Split the internet bill"), THROUGH(R.drawable.ic_m_vpn_lock, R.color.i_violet, "Internet through"), REACH(R.drawable.ic_m_lan, R.color.i_blue, "What it can reach"),
+    LOADS(R.drawable.ic_m_save, R.color.i_teal, "Downloads"), ITSPAGE(R.drawable.ic_m_public, R.color.i_blue, "Open its page"),
     LICENSE(R.drawable.ic_m_code, R.color.i_violet, "License:", "Open-source licenses");
 
     companion object {

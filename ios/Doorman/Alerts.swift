@@ -45,6 +45,8 @@ final class Alerts: ObservableObject {
         ("odd_upload", "A camera or smart device uploads far more than usual"),
         ("second_dhcp", "A second router hands out addresses"),
         ("port_closed", "A port that was open for a while closed"),
+        ("download", "A download to the USB drive is done or failed"),
+        ("visitor", "A visitor with a card came"),
         ("channel_moved", "WiFi moved to a quieter channel at night"),
         ("schedule", "Scheduled action ran"),
         ("selfcheck", "Problem found after an update"),
@@ -146,6 +148,7 @@ final class Alerts: ObservableObject {
         case "night_use": return (d["profile"].string + " is online late", who(d) + " is being used.")
         case "vpn_likely": return (d["profile"].string + " may be going around the rules", who(d) + (d["why"].string == "dns" ? " uses private DNS" : " seems to use a VPN") + ", so limits and blocked sites may not work on it.")
         case "came_home": return (who(d) + " came home", "Joined the network at \(Clock.time(d["at"].int)).")
+        case "visitor": return ((d["name"].text ?? "A visitor") + (d["back"].bool ? " is back" : " is here"), "They joined the guest WiFi with their visitor card.")
         case "left_home": return (who(d) + " left", "Last seen on the network at \(Clock.time(d["at"].int)).")
         case "weekly_report": return ("Your network this week", "Open Router, Weekly report to see it.")
         case "guest_password": return ("Guest WiFi has a new password", "Open WiFi, Guest WiFi to show it to guests.")
@@ -167,6 +170,7 @@ final class Alerts: ObservableObject {
         case "dns_plain": return ("Encrypted DNS doesn't answer", "The router asks \(d["provider"].string) without encryption until it is back.")
         case "dns_encrypted": return ("Encrypted DNS works again", "Lookups through \(d["provider"].string) are encrypted again.")
         case "odd_upload": return (who(d) + " uploads far more than usual", "\(formatBytes(d["used"].double)) today. Its biggest day in two weeks was \(formatBytes(d["usual"].double)). If that isn't you, block it and change its password.")
+        case "download": return (d["ok"].bool ? "Download finished" : "Download failed", d["name"].string + (d["ok"].bool ? " is on the USB drive, in Downloads." : ": \(d["error"].string)."))
         case "port_closed": return ("Port \(d["port"].string) is closed again", "\(d["name"].text ?? "The port forward") was open for a while and closed by itself.")
         case "second_dhcp": return ("A second router hands out addresses", "\(d["name"].text ?? d["ip"].string) (\(d["mac"].string))" + (d["port"].text.map { " on " + $0 } ?? "") + ". Devices that join may get no internet. Unplug it, or see Router, Network guard.")
         case "channel_moved": return ("WiFi moved to channel \(d["to"].int)", "\(bandName(d["band"].string)): channel \(d["from"].int) had too many neighbours tonight.")
@@ -191,6 +195,7 @@ final class Alerts: ObservableObject {
         case "daily_summary": return "Morning summary sent"
         case "taken_back": return "The router took back a change it tried"
         case "holiday": return d["on"].bool ? "Holiday mode turned on" : d["by_itself"].bool ? "Holiday mode is over" : "Holiday mode turned off"
+        case "visitor": return (d["name"].text ?? "A visitor") + (d["back"].bool ? " came back" : " came, with a visitor card")
         case "holiday_blocked": return "Holiday mode blocked " + (d["hostname"].text ?? d["mac"].string)
         case "service": return "Program \(d["name"].string): \(d["action"].string)"
         case "lights": return d["on"].bool ? "Lights on" : "Lights off"

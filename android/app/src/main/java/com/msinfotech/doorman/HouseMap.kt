@@ -137,10 +137,15 @@ class HouseMapPage(a: MainActivity) : SubPage(a) {
         c.drawText("WiFi at home", pad.toFloat(), 74f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = a.color(R.color.ink); textSize = 48f; typeface = Typeface.DEFAULT_BOLD })
         c.translate(pad.toFloat(), head.toFloat()); v.draw(c)
         f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val uri = androidx.core.content.FileProvider.getUriForFile(a, a.packageName + ".files", f)
-        a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
-            .apply { clipData = android.content.ClipData.newUri(a.contentResolver, "WiFi at home", uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share"))
+        a.sharePicture(f, "WiFi at home")
     }
+}
+
+/** Share a PNG from the folder "reports" in the app's cache. */
+fun MainActivity.sharePicture(f: File, title: String) {
+    val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", f)
+    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+        .apply { clipData = android.content.ClipData.newUri(contentResolver, title, uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share"))
 }
 
 @SuppressLint("ViewConstructor")

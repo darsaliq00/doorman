@@ -217,7 +217,7 @@ struct GuestView: View {
                             if g["rotate"].exists { TapRow("New guest password", rotateText(g)) { rotate(first["id"].string) } }
                         }
                     }
-                    LinkRow("Guest passes", "A QR code that stops working after some hours") { WifiKeysView(guest: true) }
+                    LinkRow("Visitor cards", "A QR code for one visitor, that ends by itself") { WifiKeysView(guest: true) }
                     LinkRow("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { PortalView() }
                 }
             }

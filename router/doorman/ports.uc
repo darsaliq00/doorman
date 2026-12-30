@@ -30,8 +30,10 @@ function private_ip(ip) { return !!match(ip ?? '', /^(10|192\.168|172\.(1[6-9]|2
 
 // Connect to every port of every address, some devices at a time, and see
 // which connections come up. ip -> [ports].
-function probe(ips) {
-	let ports = join(' ', keys(RISKY)), out = {}, batch = core.small() ? 3 : 10;
+// want: other ports than the risky ones.
+function probe(ips, want) {
+	let ports = join(' ', want ?? keys(RISKY)), out = {}, batch = core.small() ? 3 : 10;
+	if (want) batch = max(1, int((core.small() ? 15 : 40) / length(want)));
 	for (let i = 0; i < length(ips); i += batch) {
 		let some = slice(ips, i, i + batch);
 		// "sleep |" keeps nc's input open, so a silent service stays connected.
@@ -46,7 +48,7 @@ kill $pids 2>/dev/null
 wait 2>/dev/null`);
 		for (let line in split(txt, '\n')) {
 			let m = match(line, /^open (::ffff:)?([0-9.]+):([0-9]+)$/s);
-			if (!m || !(m[2] in some) || !RISKY[m[3]]) continue;
+			if (!m || !(m[2] in some) || !(want ? +m[3] in want : RISKY[m[3]])) continue;
 			out[m[2]] ??= {};
 			out[m[2]][m[3]] = true;
 		}
@@ -88,4 +90,4 @@ function scan() {
 
 function last() { return core.read_json(LAST, null) ?? { time: 0 }; }
 
-return { scan, last };
+return { scan, last, probe };

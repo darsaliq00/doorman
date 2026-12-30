@@ -187,6 +187,7 @@ struct DeviceDetail: View {
 
     @ViewBuilder private func networkSection(_ d: Device, _ s: Snap) -> some View {
         Section("Network") {
+            if d.online && !d.ip.isEmpty && app.can("internet") { LinkRow("Open its page", "The settings page of a printer, camera or storage box, also from away", icon: "globe") { DevicePagesView(mac: mac, label: d.label) } }
             if d.online && app.rights.owner { LinkRow("Find it", "Warmer or colder, while you walk with this phone", icon: "location.magnifyingglass") { FindView(mac: mac, label: d.label) } }
             if d.state == "approved" && d.canOnly && app.can("devices") {
                 SwitchRow("Internet only", d.only ? "Kept away from your other devices" : "Off: it reaches your other devices", on: d.only) { on in

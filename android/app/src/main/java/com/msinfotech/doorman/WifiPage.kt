@@ -172,7 +172,7 @@ class WifiPage(a: MainActivity) : Page(a) {
                 if (g.has("rotate") && change) row("New guest password", GuestPassword.text(g)) {
                     GuestPassword.open(a) { gn.firstOrNull()?.optString("id")?.let { shareQr(it) } }
                 }
-                if (data?.has("stamp") == true || change) row(WifiKeysPage.PASSES, "A QR code that stops working after some hours") { a.openSub(WifiKeysPage(a, true)) }
+                if (data?.has("stamp") == true || change) row(WifiKeysPage.PASSES, "A QR code for one visitor, that ends by itself") { a.openSub(WifiKeysPage(a, true)) }
                 row("Login page for guests", "Guests see your page and tap Connect, with a code if you like") { Portal.open(a) }
                 if (change) gn.firstOrNull()?.optString("id")?.let { gid -> buttons("Share with QR" to { shareQr(gid) }) }
                 if (change && NfcTag.has(a)) gn.firstOrNull()?.optString("id")?.let { gid ->

@@ -249,7 +249,12 @@ fun LinearLayout.mono(text: String): TextView = TextView(context).apply {
 fun Context.formDialog(
     title: String, fields: List<Triple<String, String, Int>>, ok: String = "Save",
     message: String? = null, onOk: (List<String>) -> Unit,
-) {
+) = formDialog(title, fields, ok, message, null, onOk)
+
+/** The same, for a question that needs an answer: [no] when it is closed without one. */
+fun Context.formDialogOr(title: String, fields: List<Triple<String, String, Int>>, no: () -> Unit, onOk: (List<String>) -> Unit) = formDialog(title, fields, "Sign in", null, no, onOk)
+
+private fun Context.formDialog(title: String, fields: List<Triple<String, String, Int>>, ok: String, message: String?, no: (() -> Unit)?, onOk: (List<String>) -> Unit) {
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(22), dp(8), dp(22), 0)
@@ -291,7 +296,8 @@ fun Context.formDialog(
         // with the keyboard open too.
         .setView(android.widget.ScrollView(this).apply { addView(box) })
         .setPositiveButton(ok) { _, _ -> onOk(inputs.map { it.text.toString().trim() }) }
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton("Cancel") { _, _ -> no?.invoke() }
+        .setOnCancelListener { no?.invoke() }
         .show().window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 }
 

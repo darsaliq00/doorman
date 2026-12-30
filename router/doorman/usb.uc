@@ -115,4 +115,4 @@ function tv(path, on) {
 	return { ok: true };
 }
 
-return { status, share, tv };
+return { drives, status, share, tv };

@@ -52,8 +52,19 @@ class RouterActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 request.url.host != "127.0.0.1" && request.url.host != directHost
 
+            // Devices at home make their own certificates: ask once per page, like a browser does.
+            override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, e: android.net.http.SslError) {
+                if (mode != DEVICE || java.net.URI(e.url).host != directHost) { handler.cancel(); return }
+                if (trusted) { handler.proceed(); return }
+                MaterialAlertDialogBuilder(this@RouterActivity).setTitle("Open it anyway?")
+                    .setMessage("$deviceName made its own certificate, so nobody can confirm that this page is really from it. That's normal for devices at home.")
+                    .setPositiveButton("Open") { _, _ -> trusted = true; handler.proceed() }
+                    .setNegativeButton("Cancel") { _, _ -> handler.cancel(); finish() }.setCancelable(false).show()
+            }
+
             // Direct connection: the terminal asks for its one-time password.
             override fun onReceivedHttpAuthRequest(view: WebView, handler: android.webkit.HttpAuthHandler, host: String?, realm: String?) {
+                if (mode == DEVICE) { askLogin(handler); return }
                 val c = basicAuth
                 if (c != null && host == directHost) handler.proceed(c.first, c.second) else handler.cancel()
             }
@@ -94,11 +105,18 @@ class RouterActivity : AppCompatActivity() {
                 true
             }
         } else if (mode == ADGUARD) toolbar.title = "AdGuard Home"
+        else if (mode == DEVICE) {
+            toolbar.title = deviceName
+            // Logins on the pages of one device never reach another one.
+            CookieManager.getInstance().removeAllCookies(null)
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        }
 
         lifecycleScope.launch {
             try {
                 val host = URI(Prefs(this@RouterActivity).routerUrl).host
                 val api = Api(this@RouterActivity)
+                if (mode == DEVICE) { openDevice(api, host, toolbar); return@launch }
                 if (api.direct) { openDirect(api, host); return@launch }
                 // Reached through another router: these pages aren't, so straight to it, at home.
                 Relay.near(this@RouterActivity, Prefs(this@RouterActivity).current)?.let { openDirect(api, it); return@launch }
@@ -137,6 +155,38 @@ class RouterActivity : AppCompatActivity() {
 
     private var onLan = false
     private fun cm() = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+
+    private val deviceName get() = intent.getStringExtra("name") ?: "Device"
+    private var trusted = false
+    private var opened = 0          // the port the router opened for this page
+
+    /** The page of a device at home: straight when this phone is there too, else passed on by the router. */
+    private suspend fun openDevice(api: Api, host: String, toolbar: MaterialToolbar) {
+        val ip = intent.getStringExtra("ip").orEmpty(); val port = intent.getIntExtra("port", 80); val https = intent.getBooleanExtra("https", false)
+        val straight = api.direct || Relay.near(this, Prefs(this).current) != null || run {
+            val at = api.get("walk")
+            withContext(Dispatchers.IO) { !at.has("error") && DeviceWeb.atHome(this@RouterActivity, at) }
+        }
+        if (straight) {
+            toolbar.subtitle = "Straight to $ip"
+            directHost = ip
+            Lan.networkFor(this, ip)?.let { onLan = cm().bindProcessToNetwork(it) }
+            web.loadUrl("${if (https) "https" else "http"}://$ip:$port/")
+            return
+        }
+        if (https) throw IllegalStateException("this page is encrypted with the device's own certificate. The app opens such pages only at home, on your WiFi. " +
+            "If the device has another page without encryption, that one works from away too.")
+        Tailnet.ensureUp(this)
+        val r = api.post("page_open", org.json.JSONObject().put("mac", intent.getStringExtra("mac")).put("port", port))
+        opened = r.optInt("port")
+        toolbar.subtitle = "Through your router, for ${r.optInt("minutes")} minutes"
+        val (p, secret) = withContext(Dispatchers.IO) { Tsbridge.startWeb("$host:$opened", "/", "") }.split("|")
+        web.loadUrl("http://127.0.0.1:$p/__dg_auth?k=$secret")
+    }
+
+    /** Printers and cameras often ask for a name and password this way. */
+    private fun askLogin(handler: android.webkit.HttpAuthHandler) = formDialogOr("Sign in to $deviceName", listOf(Triple("Name", "", TEXT), Triple("Password", "", PASSWORD)),
+        { handler.cancel() }) { (u, p) -> handler.proceed(u, p) }
 
     private var mode = LUCI
     private var directHost: String? = null
@@ -200,6 +250,16 @@ class RouterActivity : AppCompatActivity() {
         if (onLan) cm().bindProcessToNetwork(null)
         Tsbridge.stopProxy()
         web.destroy()
+        if (mode == DEVICE) {
+            CookieManager.getInstance().removeAllCookies(null)
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        }
+        if (opened > 0) {
+            val app = applicationContext; val port = opened
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                try { Api(app).post("page_close", org.json.JSONObject().put("port", port)) } catch (e: Exception) {}
+            }
+        }
         // End the terminal session on the router right away.
         if (mode == TERMINAL) {
             val app = applicationContext
@@ -215,5 +275,6 @@ class RouterActivity : AppCompatActivity() {
         const val LUCI = "luci"
         const val TERMINAL = "terminal"
         const val ADGUARD = "adguard"
+        const val DEVICE = "device"
     }
 }
