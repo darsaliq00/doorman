@@ -116,7 +116,10 @@ The devices and numbers shown are examples.
   block it without opening the app, with undo. Only your own account counts, and
   no port is opened. Off until you turn it on.
 - **A menu in Telegram**: send /menu to your own bot to see who is online, ping,
-  test the speed, pause a device, switch the guest WiFi on for an hour and more.
+  test the speed, pause a child's devices until the morning, give extra time,
+  switch the guest WiFi on for an hour, pause ad blocking, block a website, turn
+  the router's lights off at night and more. Alerts get buttons too: a child
+  asks for more time, and you answer right there.
   The app connects a new bot for you: paste its token and tap Start. Restarting
   from Telegram has its own switch and asks twice.
 - **Weekly report** every Sunday: data, top devices, outages, new devices, ping.

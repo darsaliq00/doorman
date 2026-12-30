@@ -210,7 +210,7 @@ struct Profile: Identifiable {
     var blocks: Blocks { Blocks(j["blocks"]) }
     var stateText: String {
         if bonusUntil > 0 { return "Extra time until " + Clock.time(bonusUntil) }
-        if paused { return "Paused" }
+        if paused { return j["pause_until"].int > 0 ? "Paused until " + Clock.time(j["pause_until"].int) : "Paused" }
         if j["over"]["time"].bool { return "Paused until midnight, today's time is used up" }
         if pausedNow { return "Paused by the schedule" }
         return homeworkUntil > 0 ? "Homework until \(Clock.time(homeworkUntil)): no games, videos or social media" : "Internet on"

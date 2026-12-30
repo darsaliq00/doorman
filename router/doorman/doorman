@@ -213,6 +213,8 @@ case 'restore-extras': {
 case 'schedule-run': done(require('doorman.sched').run(a[1]));
 
 case 'watch':
+	// A bot process from before an update still runs the old code: tick starts a new one.
+	try { require('doorman.buttons').stop(); } catch (e) {}
 	dev.apply_rules();
 	core.event('boot', {});
 	let wifi = require('doorman.wifi');
@@ -228,6 +230,7 @@ case 'watch':
 		if (!only_switch) {
 			for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
 			dev.expire();
+			try { require('doorman.family').expire(); } catch (e) { warn('family: ' + e.message + '\n'); }
 			dev.refresh_pauses();
 			dev.wifi_bans();
 		}

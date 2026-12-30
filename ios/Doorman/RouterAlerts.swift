@@ -47,7 +47,7 @@ struct RouterAlertsView: View {
             // Newer than 4.8.4 too. It can do a bit of everything, so only the owner hands it out.
             if now["id"].string == "telegram" && d.has("menu") && app.isOwner {
                 if d["buttons_ok"].bool {
-                    SwitchRow("Menu in Telegram", "Send /menu to your bot: devices, ping, speed test, guest WiFi and more", on: d["menu"].bool) { on in
+                    SwitchRow("Menu in Telegram", "Send /menu to your bot: devices, family, ping, guest WiFi and more", on: d["menu"].bool) { on in
                         if !on { set("The menu is off", ["menu": false]) } else {
                             ui.ask("Turn on the menu?", RouterAlertsView.menu, "Turn on") { set("On. Send /menu to your bot in a few seconds", ["menu": true]) }
                         }
@@ -107,7 +107,7 @@ struct RouterAlertsView: View {
 
     private static let buttons = "Alerts about new devices get the buttons Approve, 24 hours and Block, and Undo for 5 minutes afterwards. This works with protection on.\n\nWhoever can open your Telegram can then let devices into your network, so protect it with a passcode and two-step verification. Only taps from your own account count.\n\nThe router asks Telegram whether you tapped, only while an alert waits for an answer. Nothing is opened to the internet.\n\nUse a bot that is for this router alone."
 
-    private static let menu = "Send /menu to your bot and it answers with buttons: who is online, ping, speed test, data used, outages, pausing a device, guest WiFi, game mode, extra time and more.\n\nWhoever can open your Telegram can then do these things, so protect it with a passcode and two-step verification. Only your own account counts.\n\nThe router stays in touch with Telegram all the time for this: a few MB of memory, and about 10 MB of data a day. Names of your devices go through Telegram."
+    private static let menu = "Send /menu to your bot and it answers with buttons: who is online and who is home, ping, speed test, pausing a child's devices, extra time, guest WiFi, ad blocking, blocking a website, lights, reports and more.\n\nAlerts get buttons too: when a child asks for more time (turn that alert on above), you answer right there.\n\nWhoever can open your Telegram can then do these things, so protect it with a passcode and two-step verification. Only your own account counts.\n\nThe router stays in touch with Telegram all the time for this: a few MB of memory, and about 10 MB of data a day. Names of your devices go through Telegram."
 
     private static func help(_ id: String) -> String {
         switch id {

@@ -299,6 +299,7 @@ class HomePage(a: MainActivity) : Page(a) {
             "guest_off" -> "Guest WiFi turned off (timer)"
             "speedtest" -> "Speed test: ${formatBits(d.optLong("down_bps"))} down"
             "lights" -> if (d.optBoolean("on")) "Lights on" else "Lights off"
+            "daily_summary" -> "Morning summary sent"
             "wake" -> "Woke ${d.optString("mac")}"
             "bufferbloat" -> "Lag test: grade ${d.optString("grade")}"
             "gamemode" -> if (d.optBoolean("on")) "Game mode on" else "Game mode off"

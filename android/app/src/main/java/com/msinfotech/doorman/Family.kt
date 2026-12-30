@@ -70,7 +70,7 @@ class FamilyPage(a: MainActivity) : SubPage(a) {
         val until = p.optLong("bonus_until"); val paused = p.optBoolean("paused_now")
         val state = when {
             until > 0 -> "Extra time until ${OutagesPage.hm(until)}"
-            p.optBoolean("paused") -> "Paused"
+            p.optBoolean("paused") -> if (p.optLong("pause_until") > 0) "Paused until ${OutagesPage.hm(p.optLong("pause_until"))}" else "Paused"
             p.optJSONObject("over")?.optBoolean("time") == true -> "Paused until midnight, today's time is used up"
             paused -> "Paused by the schedule"
             p.optLong("homework_until") > 0 -> "Homework until ${OutagesPage.hm(p.optLong("homework_until"))}: no games, videos or social media"

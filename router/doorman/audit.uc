@@ -192,7 +192,7 @@ function describe(a, b, q, res) {
 	case 'family_del':  return sprintf('removed the family profile "%s"', res?.name ?? '');
 	case 'family_set': {
 		let n = b.set?.name ?? core.cursor().get('doorman', b.id ?? '', 'name') ?? '', f = b.set ?? {};
-		if ('paused' in f) return (f.paused ? 'paused ' : 'resumed ') + 'family profile ' + n;
+		if ('paused' in f) return (f.paused ? 'paused ' : 'resumed ') + 'family profile ' + n + (f.paused && f.minutes ? ' for ' + int(f.minutes) + ' minutes' : '');
 		if ('schedule' in f) return (f.schedule ? 'set a schedule for ' : 'removed the schedule of ') + 'family profile ' + n;
 		if ('blocks' in f) return 'changed the blocked sites of family profile ' + n;
 		if ('time' in f) return 'changed the time limits of family profile ' + n;
