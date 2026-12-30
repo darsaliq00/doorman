@@ -28,7 +28,7 @@ struct Here: Identifiable, Equatable {
 
 enum RoomRadar {
     static let since = "4.11.0"
-    private static func key(_ app: AppState) -> String { "taught_" + app.currentId }
+    @MainActor private static func key(_ app: AppState) -> String { "taught_" + app.currentId }
 
     /// For the map: the walk test's rooms and the taught ones share it.
     @MainActor static func keep(_ app: AppState, _ rooms: [J]) {
