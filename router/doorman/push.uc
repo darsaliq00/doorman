@@ -26,6 +26,7 @@ const RETRY = [30, 60, 300, 900];
 const SERVICES = {
 	ntfy:     { title: 'ntfy', needs: ['url'], optional: ['token'] },
 	telegram: { title: 'Telegram', needs: ['token', 'chat'], optional: [] },
+	discordbot: { title: 'Discord bot', needs: ['token', 'chat'], optional: [] },
 	discord:  { title: 'Discord', needs: ['url'], optional: [] },
 	webhook:  { title: 'Another service (webhook)', needs: ['url'], optional: ['token'] },
 };
@@ -54,7 +55,7 @@ const EVENTS = [
 	{ id: 'weekly', title: 'Weekly report', kinds: ['weekly_report'], on: false, note: 'On Sunday evening' },
 ];
 
-// Buttons under an alert in Telegram, when the menu is on: they open a screen
+// Buttons under an alert in Telegram or from a Discord bot, when the menu is on: they open a screen
 // of menu.uc. New devices have their own (buttons.uc).
 function under(kind, d) {
 	switch (kind) {
@@ -72,8 +73,8 @@ function conf(c) {
 	let g = (o) => c.get('doorman', 'push', o) ?? '';
 	let ev = c.get('doorman', 'push', 'event');
 	return {
-		on: g('on') == '1', service: g('service'), url: g('secret_url'), token: g('token'), chat: g('secret_chat'), buttons: g('buttons') == '1',
-		// The menu in Telegram, with what cuts people off, and no sound until then.
+		on: g('on') == '1', service: g('service'), url: g('secret_url'), token: g('token'), chat: g('secret_chat'), dm: g('secret_dm'), buttons: g('buttons') == '1',
+		// The menu in Telegram or Discord, with what cuts people off, and no sound until then.
 		menu: g('menu') == '1', big: g('big') == '1', quiet: +(g('quiet_until') || 0),
 		events: g('chosen') == '1' ? (type(ev) == 'array' ? ev : ev ? [ev] : []) : map(filter(EVENTS, (e) => e.on), (e) => e.id),
 	};
@@ -140,7 +141,7 @@ function describe(kind, d) {
 
 function clip(s, n) { return length(s) > n ? substr(s, 0, n) : s; }
 
-// The address, the JSON it gets and a login header. m: { title, text, urgent, kind, time }.
+// The address, the JSON it gets and a login (auth: a token, login: the whole header). m: { title, text, urgent, kind, time }.
 function request(f, router, m) {
 	// Devices choose their own names, and what isn't proper text gets refused.
 	let clean = require('doorman.menu').clean, title = clean(sprintf('[%s] %s', router, m.title), 300);
@@ -153,9 +154,10 @@ function request(f, router, m) {
 		return { url: p[1] + '/', auth: f.token,
 			body: { topic: p[2], title, message: text, priority: m.urgent ? 4 : 3, tags: [m.urgent ? 'warning' : 'house'] } };
 	}
-	case 'telegram': {
+	case 'telegram': case 'discordbot': {
 		let all = title + '\n' + text, keys_ = m.buttons ? require('doorman.buttons').offer(f, m.buttons, m.mac, all)
 			: m.rows && require('doorman.buttons').menu_on(f) ? require('doorman.menu').keys_for(f, { rows: m.rows, alert: true, ...(m.kind == 'time_request' ? { keep: 3600 } : {}) }) : null;
+		if (f.service == 'discordbot') return require('doorman.discord').alert(f, all, m.urgent, keys_, f.quiet > core.now());
 		return { url: 'https://api.telegram.org/bot' + f.token + '/sendMessage', body: { chat_id: f.chat, text: all, disable_web_page_preview: true, ...(f.quiet > core.now() ? { disable_notification: true } : {}), ...(keys_ ? { reply_markup: keys_ } : {}) } };
 	}
 	case 'discord': {
@@ -181,14 +183,15 @@ function command(r, base, seconds) {
 	// raw: a file instead of JSON (a bot's picture).
 	let kind = r.raw?.type ?? 'application/json';
 	fs.writefile(body, r.raw ? r.raw.data : sprintf('%J', r.body));
-	let clean = sprintf('rm -f %s %s', body, opts);
+	let clean = sprintf('rm -f %s %s', body, opts), agent = r.agent ?? 'Doorman-Router/1.0', login = length(r.auth ?? '') ? 'Bearer ' + r.auth : r.login ?? '', plain = r.body == null && !r.raw;
 	if (fs.stat('/usr/bin/curl')) {
-		fs.writefile(opts, sprintf('url = "%s"\n%sheader = "Content-Type: %s"\ndata-binary = "@%s"\n',
-			q(r.url), length(r.auth ?? '') ? sprintf('header = "Authorization: Bearer %s"\n', q(r.auth)) : '', kind, body));
-		return sprintf('h=$(curl -s --connect-timeout 8 -m %d -A Doorman-Router/1.0 -K %s -o %s -w "%%{http_code}" 2>/dev/null); echo "rc=$? http=$h"; %s', seconds ?? 15, opts, out, clean);
+		fs.writefile(opts, sprintf('url = "%s"\nuser-agent = "%s"\n%s%s%s',
+			q(r.url), q(agent), r.verb ? sprintf('request = "%s"\n', r.verb) : '', length(login) ? sprintf('header = "Authorization: %s"\n', q(login)) : '',
+			plain ? '' : sprintf('header = "Content-Type: %s"\ndata-binary = "@%s"\n', kind, body)));
+		return sprintf('h=$(curl -s --connect-timeout 8 -m %d -K %s -o %s -w "%%{http_code}" 2>/dev/null); echo "rc=$? http=$h"; %s', seconds ?? 15, opts, out, clean);
 	}
-	return sprintf('uclient-fetch -q -T %d -U Doorman-Router/1.0 --header="Content-Type: %s" %s --post-file=%s -O %s %s 2>/dev/null; echo "rc=$? http=0"; %s', seconds ?? 12, kind,
-		length(r.auth ?? '') ? '--header=' + core.shq('Authorization: Bearer ' + r.auth) : '', body, out, core.shq(r.url), clean);
+	return sprintf('uclient-fetch -q -T %d -U %s %s %s -O %s %s 2>/dev/null; echo "rc=$? http=0"; %s', seconds ?? 12, core.shq(agent),
+		length(login) ? '--header=' + core.shq('Authorization: ' + login) : '', plain ? '' : sprintf('--header="Content-Type: %s" --post-file=%s', kind, body), out, core.shq(r.url), clean);
 }
 
 // What came of it: null when it arrived, or why not. stop: trying again won't help.
@@ -196,7 +199,7 @@ function outcome(f, line, base) {
 	let m = match(line ?? '', /rc=([0-9]+) http=([0-9]+)/);
 	let answer = core.parse_json(fs.readfile(base + '.out', 2000), {});
 	fs.unlink(base + '.out');
-	let name = f.service == 'webhook' ? 'The address' : SERVICES[f.service].title;
+	let name = f.service == 'webhook' ? 'The address' : f.service == 'discordbot' ? 'Discord' : SERVICES[f.service].title;
 	if (!m) return { error: name + ' did not answer' };
 	let rc = +m[1], http = +m[2];
 	if (rc == 0 && (http == 0 || (http >= 200 && http < 300))) return null;
@@ -291,7 +294,7 @@ function tick() {
 			let answer = core.parse_json(fs.readfile(JOB + '.out') ?? '', null), bad = outcome(f, line, JOB), n = st.queue[0]?.buttons;
 			fs.unlink(DONE);
 			delete st.job;
-			if (n && !bad) require('doorman.buttons').sent(n, answer);
+			if (n && !bad) require('doorman.buttons').sent(n, f.service == 'discordbot' ? require('doorman.discord').shape(answer) : answer);
 			else if (n && bad.stop) require('doorman.buttons').drop(n);
 			if (!bad || bad.stop || now - st.queue[0]?.time > KEEP_FOR) shift(st.queue);
 			st.error = bad?.error ?? null;
@@ -319,6 +322,8 @@ function status() {
 		services: map(keys(SERVICES), (id) => ({ id, ...SERVICES[id] })),
 		// Buttons under the alerts: on, whether this chat can have them, and what is wrong.
 		buttons: f.buttons, buttons_ok: require('doorman.buttons').possible(f), menu: f.menu, big: f.big, quiet_until: f.quiet > core.now() ? f.quiet : 0,
+		// What a Discord bot still needs on this router.
+		discord_needs: require('doorman.discord').missing(),
 		buttons_error: (f.on && f.buttons) || f.menu ? (require('doorman.buttons').error() ?? null) : null,
 		error: f.on ? (st.error ?? null) : null, waiting: length(st.queue ?? []), last_ok: st.ok ?? 0,
 	};
@@ -333,6 +338,10 @@ function check(f) {
 	if (f.service == 'telegram') {
 		if (!match(f.token, /^[0-9]+:[A-Za-z0-9_-]+$/s)) return 'the bot token looks like 123456:ABC-def, from @BotFather';
 		if (!match(f.chat, /^(-?[0-9]+|@[A-Za-z0-9_]+)$/s)) return 'the chat ID is a number, or @name for a channel';
+	}
+	if (f.service == 'discordbot') {
+		if (!match(f.token, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/s)) return 'the bot token has two dots in it and comes from the page Bot in the Developer Portal';
+		if (!match(f.chat, /^[1-9][0-9]{14,18}$/s)) return 'your user ID is a long number: in Discord turn on Developer Mode, then Copy User ID';
 	}
 	return null;
 }
@@ -357,6 +366,14 @@ function set(f) {
 		}
 		let bad = check(n);
 		if (bad) return { error: bad };
+		// The private chat has a number of its own.
+		if (n.service != 'discordbot') n.dm = '';
+		else if (match('' + (f.dm ?? ''), /^[1-9][0-9]{14,18}$/s)) n.dm = '' + f.dm;
+		else if (!length(n.dm) || n.service != old.service || n.token != old.token || n.chat != old.chat) {
+			let r = require('doorman.discord').open(n);
+			if (r.error) return { error: r.http == 403 || r.http == 400 ? 'the bot can\'t write to you: add it to a server that you are in' : r.error };
+			n.dm = r.dm;
+		}
 	}
 	if ('events' in f) {
 		if (type(f.events) != 'array') return { error: 'pick the alerts' };
@@ -365,7 +382,7 @@ function set(f) {
 	if ('on' in f) n.on = !!f.on;
 	// Whoever gets the alerts may then decide about devices, so it isn't carried
 	// over to another chat or bot (and needs the permission for it, users.uc).
-	if (n.service != old.service || n.token != old.token || n.chat != old.chat) n.buttons = n.menu = n.big = false;
+	if (n.service != old.service || n.token != old.token || n.chat != old.chat || n.dm != old.dm) n.buttons = n.menu = n.big = false;
 	if ('buttons' in f) {
 		n.buttons = !!f.buttons;
 		if (n.buttons && !require('doorman.buttons').possible(n)) return { error: 'buttons need Telegram and a private chat with the bot: a chat ID that is a plain number' };
@@ -374,9 +391,13 @@ function set(f) {
 	if ('big' in f) n.big = !!f.big;
 	if (!n.menu) n.big = false;
 	if (n.menu && !require('doorman.buttons').possible(n)) return { error: 'the menu needs Telegram and a private chat with the bot: a chat ID that is a plain number' };
+	if (n.service == 'discordbot' && (f.buttons || f.menu)) {
+		let need = require('doorman.discord').missing();
+		if (length(need)) return { error: 'install this on the router first: ' + join(', ', need) };
+	}
 	if (n.on && !SERVICES[n.service]) return { error: 'pick a service first' };
 	c.set('doorman', 'push', 'push');
-	for (let k, v in { on: n.on ? '1' : '0', service: n.service, secret_url: n.url, token: n.token, secret_chat: n.chat, buttons: n.buttons ? '1' : '', menu: n.menu ? '1' : '', big: n.big ? '1' : '' })
+	for (let k, v in { on: n.on ? '1' : '0', service: n.service, secret_url: n.url, token: n.token, secret_chat: n.chat, secret_dm: n.dm, buttons: n.buttons ? '1' : '', menu: n.menu ? '1' : '', big: n.big ? '1' : '' })
 		if (length(v)) c.set('doorman', 'push', k, v); else c.delete('doorman', 'push', k);
 	if ('events' in f) {
 		c.set('doorman', 'push', 'chosen', '1');

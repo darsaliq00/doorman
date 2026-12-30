@@ -1,4 +1,4 @@
-// Doorman buttons in Telegram: approve, allow for 24 hours or block a new
+// Doorman buttons in Telegram and Discord: approve, allow for 24 hours or block a new
 // device right under its alert (push.uc), and undo that for 5 minutes.
 //
 // The router asks Telegram whether a button was tapped (getUpdates), so nothing
@@ -11,6 +11,9 @@
 // a file in RAM (DIR), so old buttons do nothing after a restart, and each
 // works once. Only taps by the owner of the private chat count: Telegram's
 // number for the person, which can't be chosen or changed, must be the chat ID.
+//
+// With a Discord bot everything here is the same, but the talking is done by
+// discord.uc: f.service says which one it is.
 'use strict';
 
 let fs = require('fs');
@@ -29,7 +32,7 @@ const SHARED = 'another router or program uses the same bot: make one for this r
 let push_ = () => require('doorman.push'), dev = () => require('doorman.devices');
 
 // Buttons need a private chat: in a group others could tap them.
-function possible(f) { return f.service == 'telegram' && !!match(f.chat, /^[1-9][0-9]*$/s); }
+function possible(f) { return !!match(f.chat, /^[1-9][0-9]*$/s) && (f.service == 'telegram' || (f.service == 'discordbot' && !!match(f.dm ?? '', /^[1-9][0-9]*$/s))); }
 function active(f) { return f.on && f.buttons && possible(f); }
 function menu_on(f) { return f.menu && possible(f); }
 
@@ -81,6 +84,7 @@ function drop(n) { fs.unlink(path(n)); }
 // The app's requests and the process may talk at the same time: a file each.
 let mine = null;
 function call(f, method, body, seconds, raw) {
+	if (f.service == 'discordbot') return require('doorman.discord').call(f, method, body, seconds);
 	mine ??= CALL + '.' + trim(fs.readlink('/proc/self') ?? '0');
 	let line = core.sh(push_().command({ url: 'https://api.telegram.org/bot' + f.token + '/' + method, body, raw }, mine, seconds));
 	let answer = core.parse_json(fs.readfile(mine + '.out') ?? '', null);
@@ -98,7 +102,7 @@ function hm() { let t = localtime(); return sprintf('%02d:%02d', t.hour, t.min);
 // Do it as the app would, in the activity log too.
 function act(action, body, run) {
 	let audit = require('doorman.audit'), saved = audit.before(action), r = run();
-	if (!r?.error) audit.record({ name: 'Telegram', role: 'owner' }, action, body, {}, r, saved);
+	if (!r?.error) audit.record({ name: push_().conf(core.cursor()).service == 'discordbot' ? 'Discord' : 'Telegram', role: 'owner' }, action, body, {}, r, saved);
 	return r;
 }
 
@@ -179,7 +183,8 @@ function tick() {
 	system('/usr/bin/doorman buttons >/dev/null 2>&1 </dev/null &');
 }
 
-function problem(text) { core.write_json(DIR + '.error', { text }); }
+// null: it is over.
+function problem(text) { if (text == null) fs.unlink(DIR + '.error'); else core.write_json(DIR + '.error', { text }); }
 
 // One question to Telegram and what comes of it: null, or { error }.
 function round(f) {
@@ -228,6 +233,7 @@ function run() {
 	core.ensure_dir(core.RUN);
 	fs.writefile(PIDF, trim(fs.readlink('/proc/self') ?? ''));
 	fs.unlink(DIR + '.error');
+	if (push_().conf(core.cursor()).service == 'discordbot') { require('doorman.discord').run(); fs.unlink(PIDF); return; }
 	let tries = 0, listed = null;
 	while (true) {
 		// Read again each time: it can be turned off meanwhile.
@@ -235,7 +241,7 @@ function run() {
 		if (require('doorman.telegram').pending()) break;
 		let menu = menu_on(f), who = f.token + ' ' + f.chat;
 		if (listed && (!menu || listed.who != who)) { list_commands(listed.f, false); require('doorman.menu').forget(); listed = null; }
-		if (!active(f) && !menu) break;
+		if (f.service != 'telegram' || (!active(f) && !menu)) break;
 		if (active(f)) tidy(f);
 		if (!menu && !length(all())) break;
 		if (menu && !listed && !list_commands(f, true).error) listed = { f, who };
@@ -249,4 +255,4 @@ function run() {
 	fs.unlink(PIDF);
 }
 
-return { SHARED, possible, active, menu_on, call, act, change, stop, begin_at, nonce, offer, sent, drop, tick, run, tap, tidy, round, error: () => core.read_json(DIR + '.error', null)?.text };
+return { SHARED, all, problem, possible, active, menu_on, call, act, change, stop, begin_at, nonce, offer, sent, drop, tick, run, tap, tidy, round, error: () => core.read_json(DIR + '.error', null)?.text };

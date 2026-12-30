@@ -220,6 +220,8 @@ let routes = {
 	// until it says done, or { cancel }
 	telegram_link:   ['POST', () => body.check ? require('doorman.telegram').check() : body.cancel ? require('doorman.telegram').cancel() : require('doorman.telegram').begin(body)],
 	telegram_look:   ['POST', () => require('doorman.telegram').look()],
+	discord_link:    ['POST', () => body.check ? require('doorman.discord').check() : body.cancel ? require('doorman.discord').cancel() : require('doorman.discord').begin(body)],
+	discord_look:    ['POST', () => require('doorman.discord').look()],
 	schedule_add:    ['POST', () => require('doorman.sched').add(body.action, body.time, body.days)],
 	schedule_del:    ['POST', () => require('doorman.sched').del(body.id)],
 	schedule_set:    ['POST', () => require('doorman.sched').set_enabled(body.id, !!body.enabled)],

@@ -65,7 +65,7 @@ const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_set', 'user_del', 'speedtest', 'bloat_test',
 	'terminal', 'relay_add', 'relay_del', 'presence_set', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
-	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'telegram_link', 'telegram_look', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
+	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'telegram_link', 'telegram_look', 'discord_link', 'discord_look', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
 	'wifikeys_set', 'wifikey_add', 'wifikey_del', 'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
 	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
@@ -280,12 +280,14 @@ function describe(a, b, q, res) {
 	case 'push_set':
 		if ('service' in (b.set ?? {})) return 'changed where the router sends its alerts';
 		if ('events' in (b.set ?? {})) return 'changed which alerts the router sends';
-		if ('menu' in (b.set ?? {})) return 'turned the menu in Telegram ' + on_off(!!b.set.menu);
-		if ('big' in (b.set ?? {})) return 'turned restarting from Telegram ' + on_off(!!b.set.big);
-		if ('buttons' in (b.set ?? {})) return 'turned the buttons in Telegram ' + on_off(!!b.set.buttons);
+		if ('menu' in (b.set ?? {})) return 'turned the menu of the bot ' + on_off(!!b.set.menu);
+		if ('big' in (b.set ?? {})) return 'turned restarting from the bot ' + on_off(!!b.set.big);
+		if ('buttons' in (b.set ?? {})) return 'turned the buttons of the bot ' + on_off(!!b.set.buttons);
 		return 'turned alerts sent by the router ' + on_off(!!b.set?.on);
 	case 'telegram_link': return 'connected the Telegram bot ' + (res?.bot ?? '');
 	case 'telegram_look': return 'gave the Telegram bot its picture and texts';
+	case 'discord_link': return 'connected the Discord bot ' + (res?.bot ?? '');
+	case 'discord_look': return 'gave the Discord bot its picture and text';
 	case 'schedule_del': return 'removed a schedule';
 	case 'schedule_set': return (b.enabled ? 'turned on' : 'turned off') + ' a schedule';
 	}
@@ -317,7 +319,7 @@ function prune_undo(entries) {
 function record(who, a, b, q, res, saved) {
 	if (!(a in LOG_ONLY) && !UNDOABLE[a]) return;
 	// The app asks again and again whether it worked: only when it did.
-	if (a == 'telegram_link' && !res?.done) return;
+	if (a in ['telegram_link', 'discord_link'] && !res?.done) return;
 	core.ensure_dir(DIR);
 	let entries = load();
 	let id = length(entries) ? (entries[length(entries) - 1].id ?? 0) + 1 : 1;

@@ -46,27 +46,28 @@ class RouterAlertsPage(a: MainActivity) : SubPage(a) {
             }
             row(now.optString("title"), listOfNotNull(d.optString("where").ifEmpty { null }, "Change where alerts go").joinToString("\n"), icon = R.drawable.ic_m_edit) { pick(services, d) }
             row("Send a test alert", "Goes out right now, also while alerts are off") { a.act("Sent. Look for it in ${now.optString("title")}") { a.api.post("push_test") } }
+            val app = botApp(now.optString("id"))
             // Newer than 4.8.4. They decide about devices, so only for who may do that.
-            if (now.optString("id") == "telegram" && d.has("buttons") && a.can("devices")) {
-                if (d.optBoolean("buttons_ok")) switchRow("Buttons under new devices", "Approve, allow for 24 hours or block a device right in Telegram", d.optBoolean("buttons")) { on ->
+            if (app != null && d.has("buttons") && a.can("devices")) {
+                if (d.optBoolean("buttons_ok")) switchRow("Buttons under new devices", "Approve, allow for 24 hours or block a device right in $app", d.optBoolean("buttons")) { on ->
                     if (!on) set("Buttons are off", "buttons" to false)
-                    else MaterialAlertDialogBuilder(a).setTitle("Decide in Telegram?").setMessage(BUTTONS)
+                    else MaterialAlertDialogBuilder(a).setTitle("Decide in $app?").setMessage(buttonsText(app))
                         .setPositiveButton("Turn on") { _, _ -> set("The next new device comes with buttons", "buttons" to true) }
                         .setNegativeButton("Cancel") { _, _ -> a.redraw() }.setOnCancelListener { a.redraw() }.show()
-                } else row("Buttons under new devices", "Only in a private chat with the bot: the chat ID must be your own number, not a group or channel")
+                } else row("Buttons under new devices", "Only in a private chat with the bot: the ${if (app == "Discord") "user ID" else "chat ID"} must be your own number, not a group or channel")
             }
             // Newer than 4.8.4 too. It can do a bit of everything, so only the owner hands it out.
-            if (now.optString("id") == "telegram" && d.has("menu") && a.can("owner")) {
+            if (app != null && d.has("menu") && a.can("owner")) {
                 val menu = d.optBoolean("menu")
-                if (d.optBoolean("buttons_ok")) switchRow("Menu in Telegram", "Send /menu to your bot: devices, family, ping, guest WiFi and more", menu) { on ->
+                if (d.optBoolean("buttons_ok")) switchRow("Menu in $app", "Send /menu to your bot: devices, family, ping, guest WiFi and more", menu) { on ->
                     if (!on) set("The menu is off", "menu" to false)
-                    else ask("Turn on the menu?", MENU) { set("On. Send /menu to your bot in a few seconds", "menu" to true) }
+                    else ask("Turn on the menu?", menuText(app)) { set("On. Send /menu to your bot in a few seconds", "menu" to true) }
                 }
                 if (menu) switchRow("Restarting from the menu", "Reconnect the internet, restart the WiFi or the router. It asks a second time", d.optBoolean("big")) { on ->
                     if (!on) set("Off", "big" to false)
-                    else ask("Allow restarting?", "Whoever can open your Telegram can then cut everyone off for a few minutes. After a restart or a reconnect the bot is back by itself.") { set("On. Send /menu again", "big" to true) }
+                    else ask("Allow restarting?", "Whoever can open your $app can then cut everyone off for a few minutes. After a restart or a reconnect the bot is back by itself.") { set("On. Send /menu again", "big" to true) }
                 }
-                row("Give the bot Doorman's picture", "And a short description. Its name stays as you chose it") { a.act { look(a) } }
+                row("Give the bot Doorman's picture", "And a short description. Its name stays as you chose it") { a.act { look(a, app) } }
             }
         }
         if (now != null) {
@@ -101,21 +102,27 @@ class RouterAlertsPage(a: MainActivity) : SubPage(a) {
     }
 
     private companion object {
-        const val MENU = "Send /menu to your bot and it answers with buttons: who is online and who is home, ping, speed test, pausing a child's devices, extra time, guest WiFi, ad blocking, blocking a website, lights, reports and more.\n\nAlerts get buttons too: when a child asks for more time (turn that alert on above), you answer right there.\n\n" +
-            "Whoever can open your Telegram can then do these things, so protect it with a passcode and two-step verification. Only your own account counts.\n\n" +
-            "The router stays in touch with Telegram all the time for this: a few MB of memory, and about 10 MB of data a day. Names of your devices go through Telegram."
+        /** The two services with a bot of your own, and what people call them. */
+        fun botApp(id: String) = when (id) { "telegram" -> "Telegram"; "discordbot" -> "Discord"; else -> null }
 
-        const val BUTTONS = "Alerts about new devices get the buttons Approve, 24 hours and Block, and Undo for 5 minutes afterwards. This works with protection on.\n\n" +
-            "Whoever can open your Telegram can then let devices into your network, so protect it with a passcode and two-step verification. Only taps from your own account count.\n\n" +
-            "The router asks Telegram whether you tapped, only while an alert waits for an answer. Nothing is opened to the internet.\n\nUse a bot that is for this router alone."
+        fun menuText(app: String) = "Send /menu to your bot and it answers with buttons: who is online and who is home, ping, speed test, pausing a child's devices, extra time, guest WiFi, ad blocking, blocking a website, lights, reports and more.\n\nAlerts get buttons too: when a child asks for more time (turn that alert on above), you answer right there.\n\n" +
+            "Whoever can open your $app can then do these things, so protect it with a passcode and two-step verification. Only your own account counts.\n\n" +
+            "The router stays in touch with $app all the time for this: a few MB of memory, and " + (if (app == "Discord") "a little data" else "about 10 MB of data a day") + ". Names of your devices go through $app."
+
+        fun buttonsText(app: String) = "Alerts about new devices get the buttons Approve, 24 hours and Block, and Undo for 5 minutes afterwards. This works with protection on.\n\n" +
+            "Whoever can open your $app can then let devices into your network, so protect it with a passcode and two-step verification. Only taps from your own account count.\n\n" +
+            "The router asks $app whether you tapped, only while an alert waits for an answer. Nothing is opened to the internet.\n\nUse a bot that is for this router alone."
     }
 
     private fun pick(services: List<JSONObject>, d: JSONObject) {
         val about = mapOf("ntfy" to "Free app, no account. Also your own server", "telegram" to "Through a bot you make in a minute",
-            "discord" to "Into a channel of your server", "webhook" to "Any address that takes a POST with JSON")
+            "discord" to "Into a channel of your server. Alerts only", "discordbot" to "Your own bot, with buttons and a menu", "webhook" to "Any address that takes a POST with JSON")
         MaterialAlertDialogBuilder(a).setTitle("Send alerts to")
             .setTiles(services.map { s -> s.optString("title") + (about[s.optString("id")]?.let { "\n$it" } ?: "") }.toTypedArray()) { _, i ->
-                if (services[i].optString("id") == "telegram" && d.has("menu") && a.can("owner")) TelegramLink(a).how { form(services[i], d) } else form(services[i], d)
+                val id = services[i].optString("id")
+                if (id == "telegram" && d.has("menu") && a.can("owner")) TelegramLink(a).how { form(services[i], d) }
+                else if (id == "discordbot" && a.can("owner")) DiscordLink(a).how(d.optJSONArray("discord_needs")?.strings().orEmpty()) { form(services[i], d) }
+                else form(services[i], d)
             }
             .setNegativeButton("Cancel", null).show()
     }
@@ -129,13 +136,15 @@ class RouterAlertsPage(a: MainActivity) : SubPage(a) {
                 "3. Type its address here, for example https://ntfy.sh/home-x7k2m9q4. The token is only for servers with a login."
             "telegram" -> "1. In Telegram, write to @BotFather: /newbot. It answers with the bot's token.\n2. Open your new bot and tap Start.\n" +
                 "3. Write to @userinfobot: it tells you your chat ID, a number."
+            "discordbot" -> "1. The token: discord.com/developers/applications, your application, Bot, Reset Token.\n2. Add the bot to a server that you are in.\n" +
+                "3. Your user ID: in Discord turn on Settings, Advanced, Developer Mode. Then open your profile, the three dots, Copy User ID."
             "discord" -> "In Discord on a computer: Edit channel, Integrations, Webhooks, New webhook, Copy webhook URL."
             else -> "The router sends a POST with JSON: router, event, title, text, urgent and time. The token goes along as \"Authorization: Bearer\"."
         }
         a.formDialog(s.optString("title"), fields.map { k -> when (k) {
             "url" -> Triple(when (id) { "ntfy" -> "Topic address"; "discord" -> "Webhook URL"; else -> "Address" } + keep("has_url"), "", IP)
-            "token" -> Triple((if (id == "telegram") "Bot token" else "Token (optional)") + keep("has_token"), "", PASSWORD)
-            else -> Triple("Chat ID" + keep("has_chat"), "", IP)
+            "token" -> Triple((if (botApp(id) != null) "Bot token" else "Token (optional)") + keep("has_token"), "", PASSWORD)
+            else -> Triple((if (id == "discordbot") "Your user ID" else "Chat ID") + keep("has_chat"), "", IP)
         } }, ok = "Save", message = help) { v ->
             a.act("Saved. Send a test to see if it arrives") {
                 a.api.post("push_set", JSONObject().put("set", JSONObject().put("on", true).put("service", id).apply { fields.forEachIndexed { i, k -> put(k, v[i]) } }))
@@ -145,9 +154,9 @@ class RouterAlertsPage(a: MainActivity) : SubPage(a) {
 }
 
 /** The bot's picture and texts. Says what came of it. */
-private suspend fun look(a: MainActivity) {
-    val r = a.api.post("telegram_look")
-    a.toast(if (r.optBoolean("photo")) "Done. Telegram may show the old picture for a while" else "The texts are set, but Telegram didn't take the picture")
+private suspend fun look(a: MainActivity, app: String) {
+    val r = a.api.post(if (app == "Discord") "discord_look" else "telegram_look")
+    a.toast(if (r.optBoolean("photo")) "Done. $app may show the old picture for a while" else "The text is set, but $app didn't take the picture")
 }
 
 /**
@@ -209,6 +218,87 @@ class TelegramLink(private val a: MainActivity) {
                     }
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     // The phone may lose the router for a moment while Telegram is open.
+                    if (!over && ++missed >= 5) { over = true; d.dismiss(); a.toast("Failed: ${e.message?.take(160)}") }
+                }
+                if (!over) delay(1500)
+            }
+        }
+    }
+}
+
+/**
+ * Connecting a Discord bot: make it in the Developer Portal, paste its token,
+ * add it to a server of one's own. Discord itself says whose bot it is, and
+ * only that person counts (discord.uc).
+ */
+class DiscordLink(private val a: MainActivity) {
+    private val token = Regex("[A-Za-z0-9_-]{18,40}\\.[A-Za-z0-9_-]{4,12}\\.[A-Za-z0-9_-]{20,90}")
+
+    private fun open(url: String) = try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) { a.toast("No browser on this phone") }
+
+    /** needs: packages the router has to have first. */
+    fun how(needs: List<String>, byHand: () -> Unit) {
+        if (needs.isEmpty()) return make(byHand)
+        MaterialAlertDialogBuilder(a).setTitle("Install ${needs.joinToString(" and ")} first?").setMessage(
+            "Discord tells a bot about your taps over a connection that the router keeps open, and this router can't make one yet. " +
+            "These packages come from OpenWrt and need 1 to 6 MB of storage. No port is opened to the internet.")
+            .setPositiveButton("Install") { _, _ ->
+                a.act {
+                    needs.forEach { a.api.post("install", JSONObject().put("package", it)) }
+                    make(byHand)
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun make(byHand: () -> Unit) {
+        val d = MaterialAlertDialogBuilder(a).setTitle("Connect Discord").setMessage(
+            "1. Tap Open Discord's page, sign in, tap New Application and give it a name.\n\n" +
+            "2. In its menu open Bot, tap Reset Token and copy the token. Treat it like a password.\n\n3. Come back here and tap Paste.\n\n" +
+            "Next you add the bot to a server that you are in; an empty one of your own is fine. After that it writes to you in a private chat. " +
+            "No other program or router may use the same bot.\n\n" +
+            "Whoever can open your Discord can then let devices in and use the menu, so protect it with two-step verification. Restarting from Discord stays off.")
+            .setPositiveButton("Paste", null).setNeutralButton("Open Discord's page", null).setNegativeButton("By hand") { _, _ -> byHand() }.show()
+        d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { open("https://discord.com/developers/applications") }
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val clip = (a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+            val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(a).toString() else ""
+            val found = token.find(text)?.value
+            if (found == null) a.toast("No token copied yet: tap Reset Token, then Copy")
+            else { d.dismiss(); start(found) }
+        }
+    }
+
+    private fun start(token: String) {
+        a.lifecycleScope.launch {
+            try {
+                val r = a.api.post("discord_link", JSONObject().put("token", token).put("buttons", true).put("menu", true))
+                wait(r.optString("bot"), r.optString("name"), r.optString("link"))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { a.toast("Failed: ${e.message?.take(160)}") }
+        }
+    }
+
+    private fun wait(bot: String, name: String, link: String) {
+        // Only ever Discord's own page for adding a bot.
+        if (!link.startsWith("https://discord.com/oauth2/authorize?")) { a.toast("The router gave an odd link"); return }
+        val text = "Add $bot to a server that you are in. It asks for no rights there.\n\nOnly $name can use it: the Discord account that made it. This closes by itself when it worked."
+        var over = false
+        val d = MaterialAlertDialogBuilder(a).setTitle("Add it to a server").setMessage(text)
+            .setPositiveButton("Add my bot", null).setNegativeButton("Cancel", null).setCancelable(false).show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { open(link) }
+        d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { over = true; d.dismiss(); a.act { a.api.post("discord_link", JSONObject().put("cancel", true), quiet = true) } }
+        a.lifecycleScope.launch {
+            var missed = 0
+            while (!over) {
+                try {
+                    val r = a.api.post("discord_link", JSONObject().put("check", true), quiet = true)
+                    missed = 0
+                    if (r.optBoolean("done")) {
+                        over = true
+                        d.dismiss()
+                        a.act("Connected. Send /menu to your bot in Discord") { try { a.api.post("discord_look", quiet = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { /* only the picture */ } }
+                    } else if (!over) d.setMessage(if (r.isNull("hint")) text else text + "\n\n" + r.optString("hint").replaceFirstChar { it.uppercase() } + ".")
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    // The phone may lose the router for a moment while Discord is open.
                     if (!over && ++missed >= 5) { over = true; d.dismiss(); a.toast("Failed: ${e.message?.take(160)}") }
                 }
                 if (!over) delay(1500)

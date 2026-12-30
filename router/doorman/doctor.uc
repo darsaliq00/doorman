@@ -205,6 +205,7 @@ function checks() {
 		['etherwake', '/usr/bin/etherwake', 'Wake-on-LAN'],
 		['nlbwmon', '/usr/sbin/nlbwmon', 'Data used per device'],
 		['curl', '/usr/bin/curl', 'Upload speed and bufferbloat upload test'],
+		['openssl-util', '/usr/bin/openssl', 'Buttons and menu of a Discord bot'],
 		['sqm-scripts', '/etc/init.d/sqm', 'Bufferbloat fix (SQM)'],
 		['qrencode', '/usr/bin/qrencode', 'QR code for "doorman pair"'],
 		['owut', '/usr/bin/owut', 'Firmware updates from the app'],
