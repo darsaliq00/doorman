@@ -403,7 +403,7 @@ enum Walk {
             return j["heard"]
         }
         let first = try await ask()
-        let mbps = try await Meter().run(load)
+        let mbps = try await RoomMeter().run(load)
         // Heard again after the download: the value is fresher then.
         let after = (try? await ask()) ?? first
         let h = after.exists ? after : first
@@ -412,7 +412,7 @@ enum Walk {
 }
 
 /// Downloads for four seconds and counts; the first half second only warms up.
-private final class Meter: NSObject, URLSessionDataDelegate {
+private final class RoomMeter: NSObject, URLSessionDataDelegate {
     private var start = Date(), from: Date?, to = Date(), bytes = 0.0
     private var done: CheckedContinuation<Double, Error>?
 
