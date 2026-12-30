@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doorman
-PKG_VERSION:=4.8.4
+PKG_VERSION:=4.8.5
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Mohammad Saliq (github.com/darsaliq00)
