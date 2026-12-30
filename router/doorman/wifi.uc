@@ -201,14 +201,16 @@ function guest_setup(f) {
 	});
 }
 
-function guest_enable(on) {
+// hours: on for so long only (guest_timer).
+function guest_enable(on, hours) {
 	return core.apply(['wireless'], RELOAD, (c) => {
 		let n = 0;
 		c.foreach('wireless', 'wifi-iface', (s) => {
 			if (s.network == GUEST_NET) { c.set('wireless', s['.name'], 'disabled', on ? '0' : '1'); n++; }
 		});
 		if (!n) return { error: 'guest network not set up' };
-		if (!on) { c.delete('doorman', 'guest', 'off_at'); c.commit('doorman'); }
+		if (on && hours > 0) { c.set('doorman', 'guest', 'guest'); c.set('doorman', 'guest', 'off_at', '' + (core.now() + hours * 3600)); c.commit('doorman'); }
+		else if (!on) { c.delete('doorman', 'guest', 'off_at'); c.commit('doorman'); }
 	});
 }
 

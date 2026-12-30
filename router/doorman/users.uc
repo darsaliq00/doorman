@@ -166,7 +166,7 @@ function del(id) {
 // that isn't here is the owner's, so a new one is never open by accident.
 const NEEDS = {};
 function need(p, actions) { for (let a in split(actions, ' ')) NEEDS[a] = p; }
-need('devices', 'approve block forget rename device_move mac_add mac_bulk wifi_block enforce wake');
+need('devices', 'presence_set approve unapprove block forget rename device_move mac_add mac_bulk wifi_block enforce wake');
 need('limits', 'family_add family_set family_del bonus ask_set ask_answer offload_off');
 need('guest', 'guest_setup guest_enable guest_rotate portal_set portal_kick');
 need('tests', 'speeds_set ping traceroute speedtest bloat_test ports_scan');
@@ -189,7 +189,7 @@ need('doorman', 'pkg_upload pkg_updates_set remote_set');
 need(ALL, 'confirm undo');
 
 // Looking is open to everyone, except this.
-const READS = { users: 'owner', wifi_profile: 'wifi', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
+const READS = { users: 'owner', relays: 'owner', wifi_profile: 'wifi', syslog: 'logs', conns: 'logs', push: 'system', timeline: 'sites', ports: ['logs', 'tests'] };
 
 function has(who, p) {
 	if (who.role == 'owner') return true;
@@ -201,6 +201,10 @@ function has(who, p) {
 function needs(action, b) {
 	// Guest passes are for whoever looks after the guest WiFi.
 	if (b && ((action in ['wifikeys_set', 'wifikey_add'] && b.net == 'guest') || (action == 'wifikey_del' && require('doorman.wifikeys').net_of(b.id) == 'guest'))) return ['guest'];
+	// Buttons in Telegram decide about devices.
+	// The menu can do a bit of everything, so only the owner hands it out.
+	if (action == 'push_set' && (b?.set?.menu || b?.set?.big)) return ['owner'];
+	if (action == 'push_set' && b?.set?.buttons) return ['system', 'devices'];
 	if (action != 'device_set') return [NEEDS[action] ?? 'owner'];
 	let out = {};
 	for (let f in (b ? keys(b) : ['name', 'paused', 'vpn']))

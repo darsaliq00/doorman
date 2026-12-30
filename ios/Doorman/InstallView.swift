@@ -17,6 +17,7 @@ struct InstallView: View {
     @State private var showDetails = false
     @State private var running = false
     @State private var done = false
+    @State private var offer: (Router, Router)?      // no room for Tailscale: reach it through this one
 
     var body: some View {
         Form {
@@ -37,6 +38,10 @@ struct InstallView: View {
             }
         }
         .navigationTitle("Set up a router")
+        .alert("Use \(offer?.0.name ?? "it") away from home too?", isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } })) {
+            Button("Turn on") { if let o = offer { Task { await relay(o.0, o.1) } } }
+            Button("Only at home", role: .cancel) {}
+        } message: { Text("Through \(offer?.1.name ?? ""). " + Relay.text) }
     }
 
     private func step(_ t: String) {
@@ -110,7 +115,10 @@ struct InstallView: View {
             } else { step("Doorman \(have) is already on the router") }
 
             var url = "", direct = true
-            if remote {
+            // Small devices (some switches) have no room for it: set up for home then.
+            let noRoom = info["tailscale"] != "1" && info["tailscale_fits"] == "0"
+            if remote && noRoom { step("Not enough space for Tailscale: setting up for use at home") }
+            if remote && !noRoom {
                 if info["tailscale"] != "1" { step("Installing Tailscale"); _ = try await script("tailscale") }
                 step("Signing the router in to Tailscale")
                 var ts = try await tsLogin()
@@ -138,9 +146,10 @@ struct InstallView: View {
             guard code == 0, let b = out.firstIndex(of: "{") else { throw AppError("doorman pair failed: " + String(out.prefix(200))) }
             let pair = J(data: Data(out[b...].utf8))
             if direct { url = "http://\(pair["lan_ip"].string.isEmpty ? h : pair["lan_ip"].string):8099" }
-            let n = pair["name"].string
-            let r = Router(id: AppState.newId(), name: n.isEmpty || n == "OpenWrt" ? (app.routers.isEmpty ? "Home" : "Router \(app.routers.count + 1)") : n,
-                           url: url, token: pair["token"].string, direct: direct)
+            // Set up again: the same router, not a second one.
+            let n = pair["name"].string, before = app.known(pair["token"].string)
+            let r = Router(id: before?.id ?? AppState.newId(), name: before?.name ?? (n.isEmpty || n == "OpenWrt" ? (app.routers.isEmpty ? "Home" : "Router \(app.routers.count + 1)") : n),
+                           url: url, token: pair["token"].string, direct: direct, paused: before?.paused)
 
             step("Checking the app can reach Doorman")
             var ok = false
@@ -151,8 +160,14 @@ struct InstallView: View {
             if !ok { throw AppError("Doorman is installed, but the app can't reach it at \(url) yet.") }
             if let i = steps.indices.last { steps[i].0 = "✓" }
             app.save(r); app.pick(r.id)
-            status = "Done. Doorman is set up on \(r.name)."
+            status = "Done. Doorman is set up on \(r.name)." +
+                (remote && noRoom ? "\n\nThis device has no room for Tailscale (about 12 MB), so Doorman works on it only at home." : "")
             done = true
+            let mains = Relay.choices(r, app.routers)
+            if remote && noRoom {
+                if mains.count == 1 { offer = (r, mains[0]) }
+                else if !mains.isEmpty { status += " Another router can pass the app's questions on to it: Settings, the pencil next to \(r.name)." }
+            }
         } catch {
             if let i = steps.indices.last { steps[i].0 = "✗" }
             status = "Didn't work: " + error.localizedDescription
@@ -161,6 +176,12 @@ struct InstallView: View {
                 details += "If you reset the router, delete the app's remembered key by reinstalling the app or changing the address.\n"
             }
         }
+    }
+
+    private func relay(_ r: Router, _ main: Router) async {
+        status = "Asking \(main.name)…"
+        do { try await Relay.on(r, main, app); app.reload += 1; status = "Done. \(r.name) works at home and away, through \(main.name)." }
+        catch { status = "Doorman is set up on \(r.name), but only for use at home.\n\n" + error.localizedDescription }
     }
 
     private func tsLogin() async throws -> J {

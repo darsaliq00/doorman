@@ -100,6 +100,8 @@ class RouterActivity : AppCompatActivity() {
                 val host = URI(Prefs(this@RouterActivity).routerUrl).host
                 val api = Api(this@RouterActivity)
                 if (api.direct) { openDirect(api, host); return@launch }
+                // Reached through another router: these pages aren't, so straight to it, at home.
+                Relay.near(this@RouterActivity, Prefs(this@RouterActivity).current)?.let { openDirect(api, it); return@launch }
                 Tailnet.ensureUp(this@RouterActivity)
                 val proxy = when (mode) {
                     TERMINAL -> {

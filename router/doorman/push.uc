@@ -33,7 +33,7 @@ const SERVICES = {
 // What can be sent, and whether it is at first. The apps show this list as it is.
 const EVENTS = [
 	{ id: 'internet', title: 'Internet was down', kinds: ['wan_down', 'wan_up'], on: true },
-	{ id: 'new_device', title: 'New device', kinds: ['new_device'], on: true },
+	{ id: 'new_device', title: 'New device', kinds: ['new_device', 'temp_over'], on: true },
 	{ id: 'reboot', title: 'Power cuts and unexpected restarts', kinds: ['unexpected_reboot'], on: true },
 	{ id: 'temp', title: 'Router running hot', kinds: ['temp_high', 'temp_ok'], on: true },
 	{ id: 'login', title: 'SSH or LuCI login', kinds: ['login'], on: true, note: 'At most once an hour for the same address' },
@@ -48,7 +48,7 @@ const EVENTS = [
 	{ id: 'more_time', title: 'A child asks for more time', kinds: ['time_request'], on: false },
 	{ id: 'limits', title: 'Device reached its data limit', kinds: ['data_limit', 'data_day_limit'], on: false },
 	{ id: 'presence', title: 'A device came home or left', kinds: ['came_home', 'left_home'], on: false,
-		note: 'Pick the devices under Devices. "Left" comes 10 to 15 minutes after a device is gone, because phones also drop off while they sleep' },
+		note: 'Pick the devices under Devices. "Left" comes a few minutes after a device is gone, because phones also drop off while they sleep. How long is up to you, there' },
 	{ id: 'schedule', title: 'Scheduled action ran', kinds: ['schedule'], on: false },
 ];
 
@@ -56,7 +56,9 @@ function conf(c) {
 	let g = (o) => c.get('doorman', 'push', o) ?? '';
 	let ev = c.get('doorman', 'push', 'event');
 	return {
-		on: g('on') == '1', service: g('service'), url: g('secret_url'), token: g('token'), chat: g('secret_chat'),
+		on: g('on') == '1', service: g('service'), url: g('secret_url'), token: g('token'), chat: g('secret_chat'), buttons: g('buttons') == '1',
+		// The menu in Telegram, with what cuts people off, and no sound until then.
+		menu: g('menu') == '1', big: g('big') == '1', quiet: +(g('quiet_until') || 0),
 		events: g('chosen') == '1' ? (type(ev) == 'array' ? ev : ev ? [ev] : []) : map(filter(EVENTS, (e) => e.on), (e) => e.id),
 	};
 }
@@ -81,6 +83,7 @@ function describe(kind, d) {
 		return core.settings().enforce
 			? ['New device is waiting', sprintf('%s (%s) has no internet until you approve it in the Doorman app.', who(d), d.mac ?? '')]
 			: ['New device', sprintf('%s (%s) joined the network.', who(d), d.mac ?? '')];
+	case 'temp_over': return ['24 hours are over', sprintf('%s (%s) has no internet until you approve it again.', who(d), d.mac ?? '')];
 	case 'unexpected_reboot':
 		return (d.off ?? 0) > 0 ? ['Router was off for about ' + length_text(d.off), 'Probably a power cut, or someone pulled the plug.', true]
 			: ['Router restarted unexpectedly', 'It started again without being told to: a short power cut, or it crashed.', true];
@@ -109,7 +112,7 @@ function describe(kind, d) {
 	case 'data_day_limit': return [who(d) + ' reached its daily data limit', sprintf('%s of %s today.%s', size_text(d.used), size_text(d.cap), d.paused ? ' Its internet is paused.' : '')];
 	case 'time_request': return [who(d) + ' asks for more time', sprintf('%d minutes more internet. Answer in the Doorman app.', d.minutes ?? 0)];
 	case 'came_home': return [who(d) + ' came home', 'It joined the network.'];
-	case 'left_home': return [who(d) + ' left', 'It is no longer on the network.'];
+	case 'left_home': return [who(d) + ' left', (d.at ?? 0) > 1e9 ? sprintf('Last heard at %02d:%02d.', localtime(d.at).hour, localtime(d.at).min) : 'It is no longer on the network.'];
 	case 'schedule': return ['Scheduled: ' + (d.title ?? ''), 'Done by the router\'s schedule.'];
 	}
 	return null;
@@ -131,8 +134,10 @@ function request(f, router, m) {
 		return { url: p[1] + '/', auth: f.token,
 			body: { topic: p[2], title, message: text, priority: m.urgent ? 4 : 3, tags: [m.urgent ? 'warning' : 'house'] } };
 	}
-	case 'telegram':
-		return { url: 'https://api.telegram.org/bot' + f.token + '/sendMessage', body: { chat_id: f.chat, text: title + '\n' + text, disable_web_page_preview: true } };
+	case 'telegram': {
+		let all = title + '\n' + text, keys_ = m.buttons ? require('doorman.buttons').offer(f, m.buttons, m.mac, all) : null;
+		return { url: 'https://api.telegram.org/bot' + f.token + '/sendMessage', body: { chat_id: f.chat, text: all, disable_web_page_preview: true, ...(f.quiet > core.now() ? { disable_notification: true } : {}), ...(keys_ ? { reply_markup: keys_ } : {}) } };
+	}
 	case 'discord': {
 		// A card for each alert, with its own time: Discord runs plain messages
 		// that come close together into one. A device can call itself "@everyone".
@@ -147,20 +152,22 @@ function request(f, router, m) {
 
 // A shell command that sends it and prints "rc=… http=…". The address and the
 // login go in files only root can read, not on a command line; uclient-fetch
-// can only take them there.
-function command(r, base) {
+// can only take them there. seconds: how long it may take.
+function command(r, base, seconds) {
 	let q = (s) => replace(replace('' + s, /\\/g, '\\\\'), /"/g, '\\"');
 	let body = base + '.body', opts = base + '.curl', out = base + '.out';
 	core.ensure_dir(core.RUN);
 	for (let x in [body, opts, out]) { fs.writefile(x, ''); fs.chmod(x, 0600); }
-	fs.writefile(body, sprintf('%J', r.body));
+	// raw: a file instead of JSON (a bot's picture).
+	let kind = r.raw?.type ?? 'application/json';
+	fs.writefile(body, r.raw ? r.raw.data : sprintf('%J', r.body));
 	let clean = sprintf('rm -f %s %s', body, opts);
 	if (fs.stat('/usr/bin/curl')) {
-		fs.writefile(opts, sprintf('url = "%s"\n%sheader = "Content-Type: application/json"\ndata-binary = "@%s"\n',
-			q(r.url), length(r.auth ?? '') ? sprintf('header = "Authorization: Bearer %s"\n', q(r.auth)) : '', body));
-		return sprintf('h=$(curl -s --connect-timeout 8 -m 15 -A Doorman-Router/1.0 -K %s -o %s -w "%%{http_code}" 2>/dev/null); echo "rc=$? http=$h"; %s', opts, out, clean);
+		fs.writefile(opts, sprintf('url = "%s"\n%sheader = "Content-Type: %s"\ndata-binary = "@%s"\n',
+			q(r.url), length(r.auth ?? '') ? sprintf('header = "Authorization: Bearer %s"\n', q(r.auth)) : '', kind, body));
+		return sprintf('h=$(curl -s --connect-timeout 8 -m %d -A Doorman-Router/1.0 -K %s -o %s -w "%%{http_code}" 2>/dev/null); echo "rc=$? http=$h"; %s', seconds ?? 15, opts, out, clean);
 	}
-	return sprintf('uclient-fetch -q -T 12 -U Doorman-Router/1.0 --header="Content-Type: application/json" %s --post-file=%s -O %s %s 2>/dev/null; echo "rc=$? http=0"; %s',
+	return sprintf('uclient-fetch -q -T %d -U Doorman-Router/1.0 --header="Content-Type: %s" %s --post-file=%s -O %s %s 2>/dev/null; echo "rc=$? http=0"; %s', seconds ?? 12, kind,
 		length(r.auth ?? '') ? '--header=' + core.shq('Authorization: Bearer ' + r.auth) : '', body, out, core.shq(r.url), clean);
 }
 
@@ -178,9 +185,9 @@ function outcome(f, line, base) {
 	if (http == 429 || http >= 500) return { error: sprintf('%s is busy (%d)', name, http) };
 	if (http in [401, 403]) return { error: name + ' refused it: check the token or the address' + why, stop: true };
 	if (http == 404) return { error: name + ' does not know that address: check it' + why, stop: true };
-	if (http >= 300) return { error: sprintf('%s refused it (%d)%s', name, http, why), stop: true };
+	if (http >= 300) return { error: sprintf('%s refused it (%d)%s', name, http, why), stop: true, http };
 	// uclient-fetch: 8 is an answer that isn't "OK".
-	if (http == 0 && rc == 8) return { error: name + ' refused it: check the address and the token', stop: true };
+	if (http == 0 && rc == 8) return { error: name + ' refused it: check the address and the token', stop: true, http: 0 };
 	return { error: name + ' could not be reached' };
 }
 
@@ -206,7 +213,7 @@ function down_before(e) {
 
 function save(st) { core.ensure_dir(core.RUN); core.write_json(STATE, st); }
 
-function enqueue(st, e, d, now) {
+function enqueue(st, e, d, now, f) {
 	// Down, then back: one message at the end, as nothing can be sent before.
 	if (e.kind == 'wan_down') { st.down ??= d.since ?? e.time; return; }
 	let w;
@@ -218,14 +225,20 @@ function enqueue(st, e, d, now) {
 	} else w = describe(e.kind, d);
 	if (!w) return;
 	let key = e.kind + ' ' + (d.mac ?? d.from ?? d.port ?? '');
-	if (now - (st.last[key] ?? 0) < COOLDOWN) return;
+	// A device is new only once. Forgotten and back again, it waits for an answer again.
+	if (!(e.kind in ['new_device', 'temp_over']) && now - (st.last[key] ?? 0) < COOLDOWN) return;
 	st.last[key] = now;
 	st.sent = filter(st.sent, (t) => now - t < 3600);
 	if (length(st.sent) == PER_HOUR)
 		w = ['More is going on', 'Too many alerts in one hour: the rest is only in the Doorman app.'];
 	if (length(st.sent) > PER_HOUR) return;
+	let m = { title: w[0], text: w[1], urgent: !!w[2], kind: e.kind, time: e.time };
+	// Approve, 24 hours or block, right under it.
+	if (e.kind in ['new_device', 'temp_over'] && d.mac && length(st.sent) < PER_HOUR && require('doorman.buttons').active(f)) {
+		m.buttons = require('doorman.buttons').nonce(); m.mac = d.mac;
+	}
 	push(st.sent, now);
-	push(st.queue, { title: w[0], text: w[1], urgent: !!w[2], kind: e.kind, time: e.time });
+	push(st.queue, m);
 	if (length(st.queue) > QUEUE) st.queue = slice(st.queue, -QUEUE);
 }
 
@@ -240,7 +253,7 @@ function tick() {
 	if (seq > st.seq) {
 		let kinds = {};
 		for (let g in EVENTS) if (g.id in f.events) for (let k in g.kinds) kinds[k] = true;
-		for (let e in core.events(st.seq)) if (kinds[e.kind]) enqueue(st, e, e.data ?? {}, now);
+		for (let e in core.events(st.seq)) if (kinds[e.kind]) enqueue(st, e, e.data ?? {}, now, f);
 		st.seq = seq;
 	}
 	for (let k, t in st.last) if (now - t > 3600) delete st.last[k];
@@ -249,9 +262,11 @@ function tick() {
 	if (st.job) {
 		let line = fs.readfile(DONE);
 		if (line != null || now - st.job > 60 || now < st.job) {
-			let bad = outcome(f, line, JOB);
+			let answer = core.parse_json(fs.readfile(JOB + '.out') ?? '', null), bad = outcome(f, line, JOB), n = st.queue[0]?.buttons;
 			fs.unlink(DONE);
 			delete st.job;
+			if (n && !bad) require('doorman.buttons').sent(n, answer);
+			else if (n && bad.stop) require('doorman.buttons').drop(n);
 			if (!bad || bad.stop || now - st.queue[0]?.time > KEEP_FOR) shift(st.queue);
 			st.error = bad?.error ?? null;
 			if (bad) { st.tries = (st.tries ?? 0) + 1; st.next = bad.stop ? now : now + (RETRY[st.tries - 1] ?? RETRY[-1]); }
@@ -276,6 +291,9 @@ function status() {
 		where: length(f.url) ? (match(f.url, /^https?:\/\/([^\/:@]+)/)?.[1] ?? '') : '',
 		events: map(EVENTS, (e) => ({ id: e.id, title: e.title, note: e.note ?? null, on: e.id in f.events })),
 		services: map(keys(SERVICES), (id) => ({ id, ...SERVICES[id] })),
+		// Buttons under the alerts: on, whether this chat can have them, and what is wrong.
+		buttons: f.buttons, buttons_ok: require('doorman.buttons').possible(f), menu: f.menu, big: f.big, quiet_until: f.quiet > core.now() ? f.quiet : 0,
+		buttons_error: (f.on && f.buttons) || f.menu ? (require('doorman.buttons').error() ?? null) : null,
 		error: f.on ? (st.error ?? null) : null, waiting: length(st.queue ?? []), last_ok: st.ok ?? 0,
 	};
 }
@@ -319,9 +337,20 @@ function set(f) {
 		n.events = filter(map(EVENTS, (e) => e.id), (id) => id in f.events);
 	}
 	if ('on' in f) n.on = !!f.on;
+	// Whoever gets the alerts may then decide about devices, so it isn't carried
+	// over to another chat or bot (and needs the permission for it, users.uc).
+	if (n.service != old.service || n.token != old.token || n.chat != old.chat) n.buttons = n.menu = n.big = false;
+	if ('buttons' in f) {
+		n.buttons = !!f.buttons;
+		if (n.buttons && !require('doorman.buttons').possible(n)) return { error: 'buttons need Telegram and a private chat with the bot: a chat ID that is a plain number' };
+	}
+	if ('menu' in f) n.menu = !!f.menu;
+	if ('big' in f) n.big = !!f.big;
+	if (!n.menu) n.big = false;
+	if (n.menu && !require('doorman.buttons').possible(n)) return { error: 'the menu needs Telegram and a private chat with the bot: a chat ID that is a plain number' };
 	if (n.on && !SERVICES[n.service]) return { error: 'pick a service first' };
 	c.set('doorman', 'push', 'push');
-	for (let k, v in { on: n.on ? '1' : '0', service: n.service, secret_url: n.url, token: n.token, secret_chat: n.chat })
+	for (let k, v in { on: n.on ? '1' : '0', service: n.service, secret_url: n.url, token: n.token, secret_chat: n.chat, buttons: n.buttons ? '1' : '', menu: n.menu ? '1' : '', big: n.big ? '1' : '' })
 		if (length(v)) c.set('doorman', 'push', k, v); else c.delete('doorman', 'push', k);
 	if ('events' in f) {
 		c.set('doorman', 'push', 'chosen', '1');
@@ -333,6 +362,15 @@ function set(f) {
 	if (n.on != old.on || n.service != old.service || n.url != old.url || n.token != old.token || n.chat != old.chat)
 		save({ seq: core.seq(), queue: [], last: {}, sent: [] });
 	else if ('service' in f) { let st = load(); st.next = 0; save(st); }
+	return { ok: true };
+}
+
+// No sound until then; 0: with sound again.
+function quiet(until) {
+	let c = core.cursor();
+	c.set('doorman', 'push', 'push');
+	if (until > core.now()) c.set('doorman', 'push', 'quiet_until', '' + int(until)); else c.delete('doorman', 'push', 'quiet_until');
+	c.commit('doorman');
 	return { ok: true };
 }
 
@@ -350,4 +388,4 @@ function test() {
 	return { ok: true };
 }
 
-return { tick, status, set, test, describe, request };
+return { tick, status, set, quiet, test, describe, request, conf, command, outcome };

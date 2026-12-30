@@ -119,6 +119,7 @@ final class Alerts: ObservableObject {
     static func describe(_ kind: String, _ d: J) -> (String, String)? {
         switch kind {
         case "new_device": return ("New device: " + who(d), "It waits for your OK, if your network is protected.")
+        case "temp_over": return (who(d) + " waits again", "Its time was over. It has no internet until you approve it.")
         case "wan_down": return ("Internet is down", "Your router lost its internet connection.")
         case "wan_up": return ("Internet is back", "Your router is online again.")
         case "failover": return ("Using the backup internet", "The main connection has no internet, so the router switched over.")

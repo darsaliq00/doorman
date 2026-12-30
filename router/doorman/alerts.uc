@@ -45,7 +45,7 @@ function boot_check() {
 }
 
 function free_flash_kb() {
-	let f = split(replace(trim(core.sh('df -k /overlay 2>/dev/null | tail -1')), /\s+/g, ' '), ' ');
+	let f = split(replace(trim(core.sh('df -k ' + core.disk() + ' 2>/dev/null | tail -1')), /\s+/g, ' '), ' ');
 	return length(f) >= 4 && match(f[3], /^[0-9]+$/s) ? +f[3] : null;
 }
 

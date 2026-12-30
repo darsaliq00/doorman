@@ -223,10 +223,11 @@ case 'watch':
 	// A switch only looks after its ports: devices, limits and the internet
 	// are the main router's.
 	let only_switch = require('doorman.mode').status().mode == 'switch';
-	let extra = only_switch ? ['jacks', 'push'] : ['jacks', 'dns', 'outages', 'history', 'online', 'presence', 'sites', 'screen', 'uplink', 'failover', 'block', 'wifikeys', 'said', 'ddns', 'weekly', 'push'], extras_at = core.now() + 120;
+	let extra = only_switch ? ['jacks', 'push'] : ['jacks', 'dns', 'outages', 'history', 'online', 'presence', 'relay', 'sites', 'screen', 'uplink', 'failover', 'block', 'wifikeys', 'said', 'ddns', 'weekly', 'game', 'push', 'buttons'], extras_at = core.now() + 120;
 	while (true) {
 		if (!only_switch) {
 			for (let mac, v in dev.scan()) dev.seen(mac, v.ip || v.ip6 || '', v.host, false);
+			dev.expire();
 			dev.refresh_pauses();
 			dev.wifi_bans();
 		}
@@ -243,6 +244,8 @@ case 'watch':
 		}
 		system(core.small() ? 'sleep 20' : 'sleep 10');
 	}
+
+case 'buttons': require('doorman.buttons').run(); exit(0);
 
 case 'wan-heal': require('doorman.failover').heal(); exit(0);
 

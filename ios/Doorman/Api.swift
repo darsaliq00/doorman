@@ -154,6 +154,8 @@ struct Device: Identifiable {
     var paused: Bool { j["paused"].bool }
     var pausedNow: Bool { j["paused_now"].bool }
     var lastSeen: Int { j["last_seen"].int }
+    /// Approved until then only, or 0 for good.
+    var allowUntil: Int { j["allow_until"].int }
     /// Phones pick a random ("private") MAC per WiFi network; it can change.
     var privateMac: Bool { MacTools.isPrivate(mac) }
 }

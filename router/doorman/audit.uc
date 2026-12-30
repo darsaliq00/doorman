@@ -22,7 +22,7 @@ const GUEST = [['network', 'dhcp', 'firewall', 'wireless', 'doorman'],
 
 // Actions whose settings can be put back: [config files, reload commands].
 const UNDOABLE = {
-	approve: DOORMAN, block: DOORMAN, forget: DOORMAN, rename: DOORMAN,
+	approve: DOORMAN, unapprove: DOORMAN, block: DOORMAN, forget: DOORMAN, rename: DOORMAN,
 	mac_add: DOORMAN, mac_bulk: DOORMAN, wifi_block: DOORMAN,
 	device_set: DOORMAN, enforce: DOORMAN,
 	device_move: [['doorman', 'dhcp'], ['/usr/bin/doorman apply', '/etc/init.d/dnsmasq reload']],
@@ -63,9 +63,9 @@ const UNDOABLE = {
 // Changes worth recording that can't be undone.
 const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 'luci_session',
 	'firmware_upgrade', 'backup', 'restore', 'install', 'wake', 'user_add', 'user_set', 'user_del', 'speedtest', 'bloat_test',
-	'terminal', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
+	'terminal', 'relay_add', 'relay_del', 'presence_set', 'mode_set', 'uninstall', 'rgb_set', 'adguard_login', 'adguard_setup', 'iface_action', 'adguard_dns', 'adguard_set', 'adguard_filter', 'adguard_refresh', 'adguard_rule', 'adguard_web', 'pkg_install', 'pkg_remove', 'pkg_update', 'pkg_refresh', 'pkg_upload', 'usb_share', 'usb_tv',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
-	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
+	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'telegram_link', 'telegram_look', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
 	'wifikeys_set', 'wifikey_add', 'wifikey_del', 'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
 	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
@@ -101,7 +101,8 @@ function on_off(v) { return v ? 'on' : 'off'; }
 function describe(a, b, q, res) {
 	let mac = b.mac ?? q.mac;
 	switch (a) {
-	case 'approve':     return 'approved ' + device_name(mac);
+	case 'approve':     return 'approved ' + device_name(mac) + (b.hours ? sprintf(' for %d hours', b.hours) : '');
+	case 'unapprove':   return 'put back to waiting: ' + device_name(mac);
 	case 'block':       return 'blocked ' + device_name(mac);
 	case 'forget':      return 'forgot ' + device_name(mac);
 	case 'device_move': return sprintf('moved the settings of %s to its new MAC %s', device_name(b.to), lc(b.to ?? ''));
@@ -110,7 +111,7 @@ function describe(a, b, q, res) {
 	case 'wifi_block':  return b.on ? 'turned on: blocked devices can\'t join the WiFi' : 'turned off blocking devices from the WiFi';
 	case 'rename':      return sprintf('renamed %s to "%s"', device_name(mac, true), b.name ?? q.name ?? '');
 	case 'device_set':
-		if (b.paused === true) return 'paused ' + device_name(mac);
+		if (b.paused === true) return 'paused ' + device_name(mac) + (b.minutes ? sprintf(' for %d minutes', +b.minutes) : '');
 		if (b.paused === false) return 'resumed ' + device_name(mac);
 		if ('schedule' in b) return (b.schedule ? 'set a schedule for ' : 'removed the schedule of ') + device_name(mac);
 		if ('name' in b) return sprintf('renamed %s to "%s"', device_name(mac, true), b.name);
@@ -165,6 +166,9 @@ function describe(a, b, q, res) {
 	case 'speedtest':   return 'ran a speed test';
 	case 'bloat_test':  return 'ran a lag test (' + (res?.grade ?? '?') + ')';
 	case 'terminal':    return 'opened a terminal';
+	case 'relay_add':   return sprintf('let %s be reached through this router\'s Tailscale', res?.name ?? b.ip ?? '');
+	case 'relay_del':   return sprintf('stopped reaching %s through this router\'s Tailscale', res?.name ?? '');
+	case 'presence_set': return sprintf('set the time until a device counts as gone to %d min', res?.minutes ?? 0);
 	case 'rgb_set':     return b.color == 'status' ? 'set the light to show the internet status' : b.color == 'auto' ? 'set the light colour to automatic'
 		: sprintf('set the light colour to %s%s', b.color ?? '?', b.blink ? ' (blinking)' : '');
 	case 'adguard_login': return 'connected AdGuard Home';
@@ -276,7 +280,12 @@ function describe(a, b, q, res) {
 	case 'push_set':
 		if ('service' in (b.set ?? {})) return 'changed where the router sends its alerts';
 		if ('events' in (b.set ?? {})) return 'changed which alerts the router sends';
+		if ('menu' in (b.set ?? {})) return 'turned the menu in Telegram ' + on_off(!!b.set.menu);
+		if ('big' in (b.set ?? {})) return 'turned restarting from Telegram ' + on_off(!!b.set.big);
+		if ('buttons' in (b.set ?? {})) return 'turned the buttons in Telegram ' + on_off(!!b.set.buttons);
 		return 'turned alerts sent by the router ' + on_off(!!b.set?.on);
+	case 'telegram_link': return 'connected the Telegram bot ' + (res?.bot ?? '');
+	case 'telegram_look': return 'gave the Telegram bot its picture and texts';
 	case 'schedule_del': return 'removed a schedule';
 	case 'schedule_set': return (b.enabled ? 'turned on' : 'turned off') + ' a schedule';
 	}
@@ -307,6 +316,8 @@ function prune_undo(entries) {
 // Called after an action ran without error.
 function record(who, a, b, q, res, saved) {
 	if (!(a in LOG_ONLY) && !UNDOABLE[a]) return;
+	// The app asks again and again whether it worked: only when it did.
+	if (a == 'telegram_link' && !res?.done) return;
 	core.ensure_dir(DIR);
 	let entries = load();
 	let id = length(entries) ? (entries[length(entries) - 1].id ?? 0) + 1 : 1;

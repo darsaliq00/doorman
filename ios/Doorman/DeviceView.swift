@@ -12,6 +12,8 @@ struct DeviceDetail: View {
         let enforce: Bool
         /// The router offloads connections, which then skip the speed limits.
         let offloading: Bool
+        /// Minutes until a device counts as gone; 0 when the router is older than 4.8.5.
+        let presenceAfter: Int
         let history: J
         let online: [J]
         let family: J
@@ -41,7 +43,7 @@ struct DeviceDetail: View {
             let day = ((try? await t) ?? J(nil))["devices"][m]
             let all = list["devices"].array.map(Device.init)
             return Snap(device: all.first { $0.mac == m }, all: all,
-                        enforce: list["enforce"].bool, offloading: list["offloading"].bool,
+                        enforce: list["enforce"].bool, offloading: list["offloading"].bool, presenceAfter: list["presence_after"].int,
                         history: (try? await h) ?? J(nil), online: ((try? await o) ?? J(nil))["days"].array,
                         family: (try? await f) ?? J(nil),
                         month: used.exists ? used["down"].double + used["up"].double : nil,
@@ -108,8 +110,12 @@ struct DeviceDetail: View {
                 if d.bonusUntil > 0 {
                     Text("Extra time until \(Clock.time(d.bonusUntil)), then the pause returns.").font(.footnote).foregroundStyle(.orange)
                 }
+                if d.allowUntil > 0 && d.state == "approved" {
+                    Text("Approved until \(DeviceView.until(d.allowUntil)), then it waits again.").font(.footnote).foregroundStyle(.orange)
+                }
             }.padding(.vertical, 4)
             buttons(d)
+            if app.can("devices") && d.allowUntil > 0 && d.state == "approved" { Button("Keep approved") { send("Approved for good", "approve") } }
             if app.can("devices"), !d.sameAs.isEmpty, let old = s.all.first(where: { $0.mac == d.sameAs }) {
                 Button("Is it \(old.label) with a new MAC?") { edit = .same }
             }
@@ -185,6 +191,12 @@ struct DeviceDetail: View {
         }
     }
 
+    static func until(_ t: Int) -> String {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("EEE HH:mm")
+        return f.string(from: Date(timeIntervalSince1970: TimeInterval(t)))
+    }
+
     private func deviceSection(_ d: Device, _ s: Snap) -> some View {
         Section {
             row("Name", d.label, .name)
@@ -193,6 +205,11 @@ struct DeviceDetail: View {
             if d.state == "approved", let on = d.presence {
                 Toggle(isOn: Binding(get: { on }, set: { if $0 { presence = true } else { set("Alerts off", "presence", false) } })) {
                     Text("Home or away alerts").subtitle("They come if alerts are on in Router, Alerts")
+                }
+                if on && s.presenceAfter > 0 {
+                    Picker(selection: Binding(get: { s.presenceAfter }, set: { m in app.act("Saved") { try await app.api.post("presence_set", ["minutes": m]) } })) {
+                        ForEach([3, 5, 10, 15], id: \.self) { Text("\($0) min").tag($0) }
+                    } label: { Text("Counts as away after").subtitle("For every device with these alerts. Pick more if a sleeping phone is reported as gone") }
                 }
             }
             if d.canMove && !SameDeviceForm.choices(d, s.all).isEmpty {

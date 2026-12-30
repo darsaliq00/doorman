@@ -252,7 +252,7 @@ function updates() {
 
 // Router flash: total, used and free (KB).
 function storage() {
-	let f = split(replace(trim(core.sh('df -k /overlay 2>/dev/null | tail -1')), /\s+/g, ' '), ' ');
+	let f = split(replace(trim(core.sh('df -k ' + core.disk() + ' 2>/dev/null | tail -1')), /\s+/g, ' '), ' ');
 	if (length(f) < 4) return null;
 	return { total_kb: +f[1], used_kb: +f[2], free_kb: +f[3] };
 }
@@ -486,7 +486,7 @@ function details(name) {
 // --- Install / remove / update, one at a time, in the background ---
 
 function free_kb() {
-	let f = split(replace(trim(core.sh('df -k /overlay 2>/dev/null | tail -1')), /\s+/g, ' '), ' ');
+	let f = split(replace(trim(core.sh('df -k ' + core.disk() + ' 2>/dev/null | tail -1')), /\s+/g, ' '), ' ');
 	return length(f) >= 4 ? +f[3] : null;
 }
 
@@ -608,7 +608,7 @@ function item_script(action, name) {
 		let f = '/tmp/' + tp.file;
 		return { file: f, size: tp.size, sh: refresh + phase('download') +
 			replace(download_cmd(f, tp.url), / && $/, '') + ' || exit 1\n' + phase('install') +
-			(apk() ? 'apk add --progress-fd 3 --allow-untrusted '
+			(apk() ? core.apk_file() + '--progress-fd 3 '
 				: (action == 'update' ? 'opkg install --force-reinstall ' : 'opkg install ')) + core.shq(f) +
 			'\nrc=$?; rm -f ' + core.shq(f) + '; exit $rc\n' };
 	}
@@ -673,7 +673,7 @@ function upload(name, data) {
 	fs.writefile(f, bin);
 	// Without the package feeds first: the router may be offline, and nothing
 	// else is needed unless a new version asks for another package.
-	let inst = apk() ? 'apk add --no-network --allow-untrusted ' + core.shq(f) + ' || apk add --progress-fd 3 --allow-untrusted '
+	let inst = apk() ? core.apk_file() + '--no-network ' + core.shq(f) + ' || ' + core.apk_file() + '--progress-fd 3 '
 		: 'opkg install --force-reinstall ';
 	return enqueue([{ action: 'update', name: 'doorman', file: f, size: length(bin),
 		sh: 'echo install > "$Q/$I.phase"\n' + inst + core.shq(f) + '\nrc=$?; rm -f ' + core.shq(f) + '; exit $rc\n' }]);

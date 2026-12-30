@@ -251,6 +251,13 @@ function pkg_installed(name) {
 	return system('opkg list-installed ' + shq(name) + ' 2>/dev/null | grep -q .') == 0;
 }
 
+// Some firmware runs from RAM (an initramfs; some switches do) and keeps only
+// /etc, /usr and a few other folders. The root is a tmpfs there: free space is
+// that of /usr, and apk refuses package files unless told that this is fine.
+function ram_root() { return !!match(fs.readfile('/proc/mounts') ?? '', /(^|\n)[^ ]+ \/ tmpfs /); }
+function disk() { return ram_root() ? '/usr' : '/overlay'; }
+function apk_file() { return 'apk add --allow-untrusted ' + (ram_root() ? '--force-non-repository ' : ''); }
+
 // Install a package with whichever package manager the router has.
 function pkg_install(name) {
 	let cmd = fs.stat('/usr/bin/apk')
@@ -262,5 +269,5 @@ function pkg_install(name) {
 
 return {
 	RUN, PING_TARGETS, cursor, ensure_dir, now, mono, sh, shq, ts_zone, parse_json, read_json, write_json, settings, small, seq, bump, event,
-	events, apply, apply_files, confirm, revert, pending_change, pending_id, pkg_installed, pkg_install,
+	events, apply, apply_files, confirm, revert, pending_change, pending_id, pkg_installed, pkg_install, disk, apk_file,
 };
