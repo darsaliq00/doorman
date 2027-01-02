@@ -11,11 +11,14 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.RemoteViews
 import android.widget.Toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -122,50 +125,81 @@ class StatusWidget : AppWidgetProvider() {
 abstract class ToggleTile : TileService() {
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
+    /** What the router said last; null while it isn't known. */
+    private var known: Boolean? = null
+    private var problem: String? = null
     abstract val label: String
     open val iconRes = R.drawable.ic_wifi
+    /** What to say when [read] gives null: there is nothing to switch on this router. */
+    abstract val missing: String
     abstract suspend fun read(api: Api): Boolean?
     abstract suspend fun write(api: Api, on: Boolean)
 
     override fun onStartListening() {
         super.onStartListening()
-        if (!Prefs(this).configured) { show(null, "Set up Doorman"); return }
-        job?.cancel()
+        load()
+    }
+
+    private fun load() {
+        problem = null
+        if (!Prefs(this).configured) { trouble("Set up Doorman"); return }
+        if (job?.isActive == true) return
         job = scope.launch {
-            val on = try { withTimeout(20_000) { read(Api(applicationContext)) } } catch (e: Exception) { null }
-            show(on, if (on == null) "Can't reach router" else null)
+            try {
+                val on = withTimeout(20_000) { read(Api(applicationContext)) }
+                known = on
+                if (on == null) trouble(missing) else show(on, null)
+            } catch (e: TimeoutCancellationException) { trouble(NO_ANSWER) } catch (e: CancellationException) { throw e } catch (e: Exception) { trouble(NO_ANSWER) }
         }
     }
 
     override fun onClick() {
         super.onClick()
-        val tile = qsTile ?: return
-        if (tile.state == Tile.STATE_UNAVAILABLE) { onStartListening(); return }
         // Not for whoever finds the locked phone, nor past the app lock.
-        if (AppLock.on(this)) { Toast.makeText(applicationContext, "Doorman is locked: open the app", Toast.LENGTH_LONG).show(); return }
-        if (isLocked) unlockAndRun { flip() } else flip()
+        if (AppLock.on(this)) { Toast.makeText(applicationContext, "Doorman is locked: switch it in the app", Toast.LENGTH_LONG).show(); openApp(); return }
+        when (problem) {
+            null -> if (isLocked) unlockAndRun { flip() } else flip()
+            NO_ANSWER -> { show(false, "Trying again…"); load() }
+            else -> openApp()
+        }
     }
 
     private fun flip() {
-        val tile = qsTile ?: return
-        val on = tile.state != Tile.STATE_ACTIVE
-        show(on, "Switching…")
-        scope.launch {
+        job?.cancel()
+        val before = known
+        if (before != null) show(!before, "Switching…") else qsTile?.let { show(it.state == Tile.STATE_ACTIVE, "Switching…") }
+        val app = applicationContext
+        // Goes on when the panel closes, which ends this service: over Tailscale it can take some seconds.
+        writes.launch {
             try {
-                withTimeout(25_000) { write(Api(applicationContext), on) }
-                show(on, null)
+                val on = withTimeout(40_000) {
+                    val api = Api(app)
+                    val was = before ?: read(api) ?: throw IllegalStateException(missing)
+                    write(api, !was); !was
+                }
+                known = on
+                if (scope.isActive) show(on, null) else requestListeningState(app, ComponentName(app, this@ToggleTile.javaClass))
             } catch (e: Exception) {
-                Toast.makeText(applicationContext, "$label: ${e.message?.take(80)}", Toast.LENGTH_SHORT).show()
-                show(!on, null)
+                Toast.makeText(app, "$label: ${if (e is TimeoutCancellationException) "no answer from the router" else e.message?.take(80)}", Toast.LENGTH_LONG).show()
+                if (scope.isActive) { if (before != null) show(before, null) else load() }
             }
         }
     }
 
-    private fun show(on: Boolean?, sub: String?) {
+    /** Stays tappable: Android ignores taps on a tile that is "unavailable". */
+    private fun trouble(why: String) { problem = why; show(false, why) }
+
+    private fun openApp() {
+        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (android.os.Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE))
+        else @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated") startActivityAndCollapse(i)
+    }
+
+    private fun show(on: Boolean, sub: String?) {
         val t = qsTile ?: return
         t.label = label
-        t.state = when (on) { true -> Tile.STATE_ACTIVE; false -> Tile.STATE_INACTIVE; null -> Tile.STATE_UNAVAILABLE }
-        if (android.os.Build.VERSION.SDK_INT >= 29) t.subtitle = sub ?: when (on) { true -> "On"; false -> "Off"; null -> "" }
+        t.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        if (android.os.Build.VERSION.SDK_INT >= 29) t.subtitle = sub ?: if (on) "On" else "Off"
         t.icon = Icon.createWithResource(this, iconRes)
         t.updateTile()
     }
@@ -174,10 +208,16 @@ abstract class ToggleTile : TileService() {
         scope.cancel()
         super.onDestroy()
     }
+
+    private companion object {
+        const val NO_ANSWER = "Can't reach router"
+        val writes = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    }
 }
 
 class GameTile : ToggleTile() {
     override val label = "Game mode"
+    override val missing = "Not on this router"
     override val iconRes = R.drawable.ic_game
     override suspend fun read(api: Api): Boolean? = api.get("game").let { if (it.has("error")) null else it.optBoolean("on") }
     override suspend fun write(api: Api, on: Boolean) { api.post("game_set", JSONObject().put("on", on)) }
@@ -185,6 +225,7 @@ class GameTile : ToggleTile() {
 
 class GuestTile : ToggleTile() {
     override val label = "Guest WiFi"
+    override val missing = "Not set up yet"
     override suspend fun read(api: Api): Boolean? =
         api.get("wifi").optJSONObject("guest")?.let { if (!it.optBoolean("exists")) null else it.optBoolean("enabled") }
     override suspend fun write(api: Api, on: Boolean) { api.post("guest_enable", JSONObject().put("on", on)) }
@@ -193,6 +234,7 @@ class GuestTile : ToggleTile() {
 /** Pauses every family profile at once, and lets them go on. */
 class KidsTile : ToggleTile() {
     override val label = "Pause the kids"
+    override val missing = "No family profiles"
     override val iconRes = R.drawable.ic_m_pause
     private suspend fun profiles(api: Api) = api.get("family").optJSONArray("profiles")?.objects().orEmpty()
     override suspend fun read(api: Api): Boolean? = profiles(api).let { l -> if (l.isEmpty()) null else l.all { it.optBoolean("paused") } }
@@ -220,7 +262,7 @@ class QuickButtonsPage(a: MainActivity) : SubPage(a) {
         root.card {
             TILES.forEach { t -> row(t.title, t.text, icon = t.icon) { add(t) } }
         }
-        root.note("They ask for your fingerprint or PIN while the phone is locked. With the app lock on they don't switch anything: open Doorman instead.")
+        root.note("They ask for your fingerprint or PIN while the phone is locked. With the app lock on they open Doorman instead of switching. \"Guest WiFi\" needs a guest WiFi, and \"Pause the kids\" a family profile.")
     }
 
     private class T(val cls: Class<*>, val title: String, val text: String, val icon: Int)

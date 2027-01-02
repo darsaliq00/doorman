@@ -307,15 +307,14 @@ class TerminalActivity : AppCompatActivity() {
             val address = near ?: URI(Prefs(this).routerUrl).host
             val direct = api.direct || near != null
             if (!api.direct) Tailnet.ensureUp(this)
-            // Through the app's own Tailscale only with a library that can pass SSH along.
-            val key = if (direct || Tailnet.canForward) withContext(Dispatchers.Default) { SshHost.Key() } else null
-            val t = api.post("terminal", JSONObject().apply { key?.let { put("key", it.public) } })
+            val key = withContext(Dispatchers.Default) { SshHost.Key() }
+            val t = api.post("terminal", JSONObject().put("key", key.public))
             val port = t.optInt("port")
             val auth = t.optString("auth")
             val token = auth.removePrefix("Basic ")
             // Home WiFi without internet while mobile data is on: this must use the WiFi.
             val sockets = Lan.networkFor(this, address)?.socketFactory.takeIf { direct } ?: SocketFactory.getDefault()
-            if (key != null && t.optBoolean("ssh")) {
+            if (t.optBoolean("ssh")) {
                 val known = t.optJSONArray("hostkeys")?.strings().orEmpty(); val user = t.optString("user", "root")
                 val h = if (direct) SshHost(sockets, address, port, user, key, known)
                     else SshHost(sockets, "127.0.0.1", Tailnet.forward("$address:$port"), user, key, known)

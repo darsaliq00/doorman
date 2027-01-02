@@ -35,7 +35,7 @@ function wan_status() {
 		uptime: live.uptime ?? 0,
 		address: live['ipv4-address']?.[0]?.address ?? '',
 		via: (filter(live.route ?? [], (r) => r.target == '0.0.0.0')[0])?.nexthop ?? '',
-		pppoe_ok: !!fs.stat('/lib/netifd/proto/ppp.sh'),
+		pppoe_ok: core.has_proto('ppp'),
 	};
 }
 
@@ -58,7 +58,7 @@ function wan_set(f) {
 	if (mode.mode != 'router') return { error: 'this router is an access point now; switch back to router mode first' };
 	let proto = f.proto;
 	if (!(proto in ['dhcp', 'pppoe', 'static'])) return { error: 'pick automatic, PPPoE or fixed address' };
-	if (proto == 'pppoe' && !fs.stat('/lib/netifd/proto/ppp.sh'))
+	if (proto == 'pppoe' && !core.has_proto('ppp'))
 		return { error: 'PPPoE support (ppp-mod-pppoe) is not installed on this router', need: 'ppp-mod-pppoe' };
 	if (proto == 'static' && (!is_ip(f.ipaddr) || !is_ip(f.gateway) || (f.netmask && !is_ip(f.netmask))))
 		return { error: 'a fixed address needs the address, netmask and gateway from your ISP' };

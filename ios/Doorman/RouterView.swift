@@ -64,7 +64,7 @@ enum Places {
         Place("Quick setup", "Internet and WiFi, step by step", "wand.and.stars", "wizard start guide", needs: ["internet"]) { QuickSetupView() },
     ]
     static let app: [Place] = [
-        Place("Theme", "Light, dark, colours, snow", "paintpalette", "mode night day pitch black oled colours colors look appearance style winter christmas") { LookView() },
+        Place("Theme", "Light, dark, colours", "paintpalette", "mode night day pitch black oled colours colors look appearance style") { LookView() },
         Place("Alerts", "The router's news as notifications", "bell", "notifications sound mute background") { AlertsView() },
         Place("Alerts sent by the router", "To ntfy, Telegram or Discord, also while this phone sleeps", "paperplane", "push webhook bot channel notifications", needs: ["system"]) { RouterAlertsView() },
         Place("Siri and Shortcuts", "Pause the kids, guest WiFi, game mode: by voice", "mic", "voice hey siri automation action button quick") { SiriView() },

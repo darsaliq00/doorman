@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// How the app looks: light or dark, its colour, and snow in winter.
+/// How the app looks: light or dark, and its colour.
 @MainActor
 final class Look: ObservableObject {
     enum Mode: String, CaseIterable {
@@ -33,14 +33,11 @@ final class Look: ObservableObject {
 
     @Published var mode: Mode { didSet { UserDefaults.standard.set(mode.rawValue, forKey: "look_mode"); apply() } }
     @Published var style: Style { didSet { UserDefaults.standard.set(style.id, forKey: "look_style") } }
-    /// nil: by itself, in December and the first days of January.
-    @Published private var snowChoice: Bool? { didSet { UserDefaults.standard.set(snowChoice, forKey: "look_snow") } }
 
     private init() {
         let u = UserDefaults.standard
         mode = Mode(rawValue: u.string(forKey: "look_mode") ?? "") ?? .system
         style = Look.styles.first { $0.id == u.string(forKey: "look_style") } ?? Look.styles[0]
-        snowChoice = u.object(forKey: "look_snow") as? Bool
     }
 
     /// For every window, so that sheets change with the rest.
@@ -49,15 +46,6 @@ final class Look: ObservableObject {
             for w in (scene as? UIWindowScene)?.windows ?? [] { w.overrideUserInterfaceStyle = mode.style }
         }
     }
-
-    private static var season: Bool {
-        let d = Calendar.current.dateComponents([.month, .day], from: Date())
-        return d.month == 12 || (d.month == 1 && (d.day ?? 31) <= 6)
-    }
-    var snow: Bool { snowChoice ?? Look.season }
-    var snowBySeason: Bool { snowChoice == nil && Look.season }
-    /// The same as without a choice: then it also ends by itself after the season.
-    func setSnow(_ on: Bool) { snowChoice = on == Look.season ? nil : on }
 
     var text: String { mode.title + " · " + style.title.lowercased() }
 }
@@ -83,62 +71,8 @@ struct LookView: View {
                     }
                 }
             }
-            Section(header: Text("Winter"), footer: Text((look.snowBySeason ? "Ends by itself after 6 January. " : "") + "No snow in Low Power Mode, or with Reduce Motion.")) {
-                SwitchRow("Snow", "Falls over the app and gathers on the bar at the bottom", on: look.snow) { look.setSnow($0) }
-            }
         }
         .navigationTitle("Theme")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// Falls in front of everything and takes no touches.
-struct SnowView: View {
-    @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.colorScheme) private var scheme
-    @State private var start = Date()
-    private static let flakes = 60
-
-    /// Always the same numbers for the same flake, between 0 and 1.
-    private static func chance(_ i: Int, _ k: Int) -> Double {
-        let n: Int = i * 127 + k * 311
-        let x: Double = sin(Double(n) + 0.5) * 43758.5453
-        return x - x.rounded(.down)
-    }
-
-    var body: some View {
-        if !still && !ProcessInfo.processInfo.isLowPowerModeEnabled {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
-                Canvas { ctx, size in draw(&ctx, size, tl.date.timeIntervalSince(start)) }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-    }
-
-    private func draw(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
-        let ground = Double(size.height) - 49, width = Double(size.width)
-        // White on white can't be seen: a little blue in light mode.
-        let color = scheme == .dark ? Color.white.opacity(0.75) : Color(red: 0.62, green: 0.74, blue: 0.9).opacity(0.85)
-        for i in 0..<SnowView.flakes {
-            let speed: Double = 22 + 34 * SnowView.chance(i, 1), r: Double = 1.2 + 2.2 * SnowView.chance(i, 2)
-            let way: Double = SnowView.chance(i, 3) * ground + t * speed
-            let y = way.truncatingRemainder(dividingBy: ground)
-            let sway: Double = 0.4 + SnowView.chance(i, 5)
-            let x: Double = SnowView.chance(i, 4) * width + sin(t * sway + Double(i)) * 14
-            ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(color))
-        }
-        // What fell lies on the tab bar: up to 7 points after three minutes.
-        let deep = min(1, t / 180) * 7
-        var p = Path()
-        p.move(to: CGPoint(x: 0, y: ground))
-        for x in stride(from: 0.0, through: width + 8, by: 8) {
-            let long: Double = 0.25 * sin(x / 31), short: Double = 0.2 * sin(x / 13 + 2)
-            let h: Double = deep * (0.55 + long + short)
-            p.addLine(to: CGPoint(x: x, y: ground - h))
-        }
-        p.addLine(to: CGPoint(x: width + 8, y: ground))
-        p.closeSubpath()
-        ctx.fill(p, with: .color(color))
     }
 }

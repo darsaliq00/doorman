@@ -257,6 +257,12 @@ function revert(quiet) {
 	return true;
 }
 
+// Can the router make this kind of connection? OpenWrt is moving these scripts
+// from shell (.sh) to ucode (.uc).
+function has_proto(name) {
+	return !!fs.stat('/lib/netifd/proto/' + name + '.sh') || !!fs.stat('/lib/netifd/proto/' + name + '.uc');
+}
+
 // Which change is waiting, to tell one's own from another.
 function pending_id() {
 	return fs.stat(RB + '/pending') ? trim(fs.readfile(RB + '/id') ?? '') : '';
@@ -291,5 +297,5 @@ function pkg_install(name) {
 
 return {
 	RUN, PING_TARGETS, cursor, ensure_dir, now, mono, sh, shq, fetch_all, ts_zone, parse_json, read_json, write_json, settings, small, seq, bump, event,
-	events, apply, apply_files, confirm, revert, pending_change, pending_id, pkg_installed, pkg_install, disk, apk_file,
+	events, apply, apply_files, confirm, revert, pending_change, pending_id, has_proto, pkg_installed, pkg_install, disk, apk_file,
 };

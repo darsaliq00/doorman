@@ -99,7 +99,7 @@ enum Demo {
             let plumber = key("k3", "Plumber", 4, ["Plumber's phone"]).merging(["hours": 0, "came": now - 2700, "seen": now, "here": true] as [String: Any]) { $1 }
             let anna = key("k4", "Anna", 0, []).merging(["hours": 24, "came": 0, "seen": 0, "here": false] as [String: Any]) { $1 }
             let past: [[String: Any]] = [["id": "k0", "name": "Grandma", "came": now - 180_000, "left": now - 160_000, "devices": ["iPad"]]]
-            return J(["home": ["on": true, "why": "", "ssid": "Home", "enabled": true, "wpa3": false, "list": [key("k1", "Sara", 0, ["Sara's phone"]), key("k2", "Sam", 0, [])]] as [String: Any],
+            return J(["home": ["on": true, "why": "", "ssid": "Home", "enabled": true, "wpa3": false, "bands": [["band": "2g", "ssid": "Home", "enabled": true] as [String: Any], ["band": "5g", "ssid": "Home-5G", "enabled": true] as [String: Any]], "list": [key("k1", "Sara", 0, ["Sara's phone"]), key("k2", "Sam", 0, [])]] as [String: Any],
                       "guest": ["on": true, "why": "", "ssid": "Home-Guest", "enabled": true, "wpa3": false, "list": [plumber, anna], "from_first": true, "past": past] as [String: Any]] as [String: Any])
         case "wifi_profile":
             return J(["networks": [["band": "2g", "ssid": "Home"], ["band": "5g", "ssid": "Home-5G"]], "people": NSNull(), "stamp": "a1"] as [String: Any])

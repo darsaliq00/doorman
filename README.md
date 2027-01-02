@@ -74,6 +74,8 @@ The devices and numbers shown are examples.
 - **Usage hours**: when a device was online, for the last 7 days.
 - **Speed limit** per device, or one that a family profile's devices share:
   separate download and upload, always, for an hour or three, or at set times.
+  Download waits in a queue when the router has `tc` (SQM brings it), otherwise
+  what goes over the limit is dropped.
 - **Home or away alerts** for the devices you choose: when they join your
   network, and 5 minutes after they left (or 3, 10 or 15). Off until you turn it on.
 - **Live speed** per device, with its last minute as a wave behind the number, and
@@ -474,7 +476,7 @@ or the router undoes them.
 |---|---|
 | Status / events | `info`, `router_status` (`full=1` adds the busiest programs), `events&since=N`, `wait&since=N` (long-poll), `confirm`, `health&hours=24&minutes=180` |
 | Devices | `list`, `speed`, `usage`, `approve`, `block`, `forget`, `rename`, `device_move` (`from`, `to`), `device_set` (`paused`, `schedule`, `name`, `speed`, `kind`), `offload_off`, `enforce`, `wake` |
-| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable`, `wifikeys` (`reveal=1`), `wifikeys_set` (`net`, `on`), `wifikey_add` (`net`, `name`, `hours`, `key`, `from_first`: the hours start at the first join), `visits_clear`, `wifikey_del` (`id`), `wifi_profile`, `wifi_adopt` |
+| WiFi | `wifi` (`reveal=1` includes passwords), `wifi_set`, `radio_set`, `wifi_restart`, `guest_setup`, `guest_rotate`, `guest_enable`, `wifikeys` (`reveal=1`), `wifikeys_set` (`net`, `on`), `wifikey_add` (`net`, `name`, `hours`, `key`, `from_first`: the hours start at the first join, `band`: `2g` or `5g`, or empty for all), `wifikey_set` (`id`, `band`), `visits_clear`, `wifikey_del` (`id`), `wifi_profile`, `wifi_adopt` |
 | Family | `family`, `family_add`, `family_set`, `family_del`, `bonus`, `ask_set`, `ask_answer`, `online` |
 | Outages, reports | `outages`, `outages_set`, `outages_clear`, `wan_reconnect`, `push`, `push_set`, `push_test`, `telegram_link`, `telegram_look`, `discord_link`, `discord_look`, `weekly`, `ports`, `ports_scan` |
 | Ports | `jacks` (`fast=1` skips the search for the port to the main router), `jack_set` (`name`, `on`, `job`, `vlan`, `limit`), `jack_restart`, `jack_blink`, `switch_set` (`loop`, `igmp`, `mirror`, `trunks`, `uplink`) |

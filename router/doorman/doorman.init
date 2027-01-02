@@ -19,6 +19,8 @@ start_service() {
 stop_service() {
 	nft delete table inet doorman 2>/dev/null
 	nft delete table bridge doorman 2>/dev/null
+	# The queues of the speed limits.
+	for d in $(tc qdisc show 2>/dev/null | sed -n 's/^qdisc htb d0: dev \([^ ]*\) root.*/\1/p'); do tc qdisc del dev "$d" root; done
 }
 
 # After procd has stopped the loops: end the health check's ping helper,

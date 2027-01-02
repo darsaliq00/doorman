@@ -142,7 +142,7 @@ struct SmartView: View {
             if !locked.isEmpty {
                 ui.info(n > 0 ? "\(n) new" : "Nothing new", "These have a password of their own, which Doorman can't use yet: \(locked.joined(separator: ", ")). Without a password in their own settings they show up here.")
             } else if n > 0 { app.show("\(n) new") } else {
-                ui.info("Nothing new", "Asked \(r["asked"].int) devices that are online. Only Tasmota, Shelly and WLED answer. Others, like Tuya, Hue or Kasa, need their own app.")
+                ui.info("No new plugs or lights found", "Doorman looked at the \(r["asked"].int) devices in your home that could be one, and none of them is a new Tasmota, Shelly or WLED. Others, like Tuya, Hue or Kasa, need their own app.")
             }
         }
     }

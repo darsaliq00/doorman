@@ -50,7 +50,7 @@ function home(c, radio) {
 
 function people_of(c) {
 	let W = require('doorman.wifikeys');
-	return W.is_on(c, 'home') ? map(W.keys_of(c, 'home'), (k) => ({ id: k.id, name: k.name, key: k.key, made: k.made })) : null;
+	return W.is_on(c, 'home') ? map(W.keys_of(c, 'home'), (k) => ({ id: k.id, name: k.name, key: k.key, made: k.made, ...(length(k.band) ? { band: k.band } : {}) })) : null;
 }
 
 function enterprise(x) { return !!match(x.encryption, /^wpa/); }
@@ -81,7 +81,7 @@ function check(f) {
 	if (f.people == null) return null;
 	if (type(f.people) != 'array' || length(f.people) > 40) return 'bad list of people';
 	for (let p in f.people)
-		if (type(p) != 'object' || !match('' + p.id, /^k_[0-9a-f]{8}$/s) || type(p.key) != 'string' || !W.valid_key(p.key)) return 'bad list of people';
+		if (type(p) != 'object' || !match('' + p.id, /^k_[0-9a-f]{8}$/s) || type(p.key) != 'string' || !W.valid_key(p.key) || !(p.band == null || p.band in ['2g', '5g'])) return 'bad list of people';
 	return null;
 }
 
@@ -107,7 +107,7 @@ function adopt(f) {
 	if (!length(jobs)) return { error: 'nothing to copy: ' + skipped[0].why, skipped };
 
 	let before = K.keys_of(c, 'home'), was_on = K.is_on(c, 'home'), on = f.people != null;
-	let gone = map(filter(before, (k) => !length(filter(f.people ?? [], (p) => p.id == k.id && p.key == k.key))), (k) => k.id);
+	let gone = map(filter(before, (k) => !length(filter(f.people ?? [], (p) => p.id == k.id && p.key == k.key && (p.band ?? '') == k.band))), (k) => k.id);
 	let change = (c) => {
 		for (let j in jobs) {
 			c.set('wireless', j.id, 'ssid', j.ssid);
@@ -126,6 +126,7 @@ function adopt(f) {
 			c.set('doorman', p.id, 'name', substr(trim(replace('' + (p.name ?? ''), /[[:cntrl:]]+/g, ' ')), 0, 30));
 			c.set('doorman', p.id, 'key', p.key);
 			c.set('doorman', p.id, 'made', '' + int(p.made ?? 0));
+			if (p.band) c.set('doorman', p.id, 'band', p.band);
 		}
 		K.fit(c);
 		c.set('doorman', SEC, SEC);

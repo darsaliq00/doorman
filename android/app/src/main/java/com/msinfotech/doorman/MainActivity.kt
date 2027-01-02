@@ -55,7 +55,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         if (!Prefs(this).configured) startActivity(Intent(this, SetupActivity::class.java))
         setContentView(R.layout.activity_main)
-        Snow.show(this)
         api = Api(this)
         content = findViewById(R.id.content)
         swipe = findViewById(R.id.swipe)
@@ -67,9 +66,13 @@ class MainActivity : AppCompatActivity() {
         shownRouter = Prefs(this).current?.id
         val nav = findViewById<BottomNavigationView>(R.id.nav)
         makeShortcuts()
-        nav.setOnItemSelectedListener { show(it.itemId); true }
+        nav.setOnItemSelectedListener {
+            if (it.itemId != currentTab) { before.remove(it.itemId); if (!goingBack) before += currentTab }
+            show(it.itemId); true
+        }
         show(savedInstanceState?.getInt("tab") ?: R.id.tab_home)
         nav.selectedItemId = savedInstanceState?.getInt("tab") ?: R.id.tab_home
+        before.clear(); savedInstanceState?.getIntArray("before")?.let { before += it.toList() }
 
         toolbar.setOnClickListener { Routers.pick(this) }
         toolbar.setOnMenuItemClickListener { item ->
@@ -272,7 +275,19 @@ class MainActivity : AppCompatActivity() {
     private var tabScroll = 0
     private val scroller get() = content.parent as? android.view.View
     private val subBack = object : androidx.activity.OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = closeSub()
+        override fun handleOnBackPressed() = if (subs.isNotEmpty()) closeSub() else backTab()
+    }
+
+    /** The tabs that were open before this one, each once. Back goes through them, then to Home, and only from there out of the app. */
+    private val before = mutableListOf<Int>()
+    private var goingBack = false
+
+    private fun backTab() {
+        val to = before.removeLastOrNull() ?: R.id.tab_home
+        if (to == R.id.tab_home) before.clear()
+        goingBack = true
+        findViewById<BottomNavigationView>(R.id.nav).selectedItemId = to
+        goingBack = false
     }
 
     fun openSub(page: SubPage) {
@@ -305,7 +320,7 @@ class MainActivity : AppCompatActivity() {
     private fun show(tab: Int) {
         subs.clear()
         showWhenLoaded = null
-        subBack.isEnabled = false
+        subBack.isEnabled = tab != R.id.tab_home
         toolbar.navigationIcon = null
         toolbar.setTitleTextAppearance(this, com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
         toolbar.title = "Doorman"
@@ -320,6 +335,7 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("tab", currentTab)
+        outState.putIntArray("before", before.toIntArray())
         outState.putBoolean("look", current is LookPage)
     }
 

@@ -1,6 +1,6 @@
 // Doorman speed limits: a device's internet download and upload held under a
-// number of kbit/s, by dropping what goes over it (nftables "limit"), so no
-// extra packages and no traffic shaper to clash with SQM. A family profile
+// number of kbit/s: download by letting it wait (see shape), or where that isn't
+// possible, and for upload, by dropping what goes over it (nftables "limit"). A family profile
 // can have one too: its devices share it.
 //
 // Upload is matched on the device's MAC. Download has no MAC to match yet
@@ -11,6 +11,8 @@
 // A limit counts always, until a time ("slow for an hour"), or only between
 // two times of the day; the watch loop reloads the rules when that changes.
 'use strict';
+
+let fs = require('fs');
 
 const MIN = 64, MAX = 10000000;      // kbit/s
 const MAX_MINUTES = 1440;
@@ -63,7 +65,8 @@ function save(c, sec, l) {
 	return null;
 }
 
-// The limits that count right now: [{ id, down, up, macs }].
+// The limits that count right now: [{ id, down, up, macs }], with "profile" for
+// a family profile's.
 function active(devs, profs, norm_mac) {
 	let out = [], done = {};
 	for (let d in devs) {
@@ -76,7 +79,7 @@ function active(devs, profs, norm_mac) {
 		if (!p.speed?.active) continue;
 		let macs = {};
 		for (let d in devs) if (d.profile == id && norm_mac(d.mac)) macs[norm_mac(d.mac)] = true;
-		if (length(macs)) push(out, { id, down: p.speed.down, up: p.speed.up, macs: sort(keys(macs)) });
+		if (length(macs)) push(out, { id, down: p.speed.down, up: p.speed.up, macs: sort(keys(macs)), profile: true });
 	}
 	return out;
 }
@@ -86,8 +89,101 @@ function key(devs, profs, norm_mac) {
 	return join(' ', sort(map(active(devs, profs, norm_mac), (l) => l.id)));
 }
 
-// The rules, for Doorman's own table (devices.apply_rules).
-function rules(devs, profs, norm_mac, lan) {
+// Download waits in a queue (tc: HTB with fq_codel) on the LAN side, so the
+// sender notices and slows down. Only dropping what is over the limit lets
+// some senders go on at nearly twice the speed: the device doesn't get it, but
+// it fills the internet line all the same. Routers without tc still drop.
+// HANDLE marks the queues as Doorman's.
+const HANDLE = 'd0:';
+
+// The tc commands, and each limited device's queue by the device's id. Those in
+// a profile with a limit wait under the profile's queue and share it fairly.
+function tree(act) {
+	let out = [], marks = {}, num = 16;
+	let add = (parent, rate, ceil, leaf) => {
+		let id = sprintf('%s%x', HANDLE, num++);
+		// What may pass at once: 20 ms worth, at least two full packets.
+		let burst = max(int(ceil * 125 / 50), 3200);
+		push(out, sprintf('class add dev %%s parent %s classid %s htb rate %dkbit ceil %dkbit burst %d cburst %d quantum 6000', parent, id, rate, ceil, burst, burst));
+		// On a slow limit one packet alone takes longer than fq_codel's usual 5 ms.
+		let target = max(5, int(18200 / ceil) + 1);
+		if (leaf) push(out, sprintf('qdisc add dev %%s parent %s fq_codel limit 1024 target %dms interval %dms', id, target, 95 + target));
+		return id;
+	};
+	let own = {};
+	for (let d in filter(act, (l) => l.down && !l.profile)) own[d.id] = d.down;
+	for (let p in filter(act, (l) => l.down && l.profile)) {
+		// Each gets its share, and what the others leave: together never more than the limit.
+		let share = max(8, int(p.down / length(p.macs))), top = add(HANDLE, p.down, p.down, false);
+		for (let mac in p.macs) {
+			let id = replace(mac, /:/g, ''), most = min(own[id] ?? p.down, p.down);
+			marks[id] = add(top, min(share, most), most, true);
+		}
+	}
+	for (let id, down in own) marks[id] ??= add(HANDLE, down, down, true);
+	return { cmds: out, marks };
+}
+
+function queue_file() { return require('doorman.core').RUN + '/slow_tc'; }
+
+// The main queue of a port, as tc shows it.
+function root_of(dev) {
+	let core = require('doorman.core');
+	return match(core.sh('tc qdisc show dev ' + core.shq(dev) + ' 2>/dev/null'), /(^|\n)qdisc (\S+) (\S+) root/);
+}
+
+// Take the queues away again, also from a port that was the LAN before.
+function unshape() {
+	let core = require('doorman.core'), was = core.read_json(queue_file(), null);
+	if (!was) return;
+	if (was.ok && root_of(was.lan)?.[3] == HANDLE) system('tc qdisc del dev ' + core.shq(was.lan) + ' root 2>/dev/null');
+	fs.unlink(queue_file());
+}
+
+// Set up the queues for these limits. Returns each device's queue, or null when
+// this router can't (no tc, or another shaper such as SQM is on the LAN side).
+function shape(act, lan) {
+	let core = require('doorman.core'), t = tree(act), was = core.read_json(queue_file(), null);
+	if (!length(t.marks)) { unshape(); return null; }
+	let dev = core.shq(lan), cmds = map(t.cmds, (c) => sprintf(c, lan)), key = join('\n', cmds), root = root_of(lan);
+	if (was?.ok && was.lan == lan && was.key == key && root?.[3] == HANDLE) return t.marks;
+	if (was?.lan != lan) unshape();
+	let ok = !!root && root[3] in ['0:', HANDLE];
+	if (ok) {
+		// Anything without a queue of its own goes straight on (default 0).
+		let batch = core.RUN + '/slow.tc';
+		fs.writefile(batch, key + '\n');
+		ok = system('tc qdisc del dev ' + dev + ' root 2>/dev/null; tc qdisc add dev ' + dev + ' root handle ' + HANDLE + ' htb default 0 >/dev/null 2>&1') == 0 &&
+			system('tc -b ' + core.shq(batch) + ' >/dev/null 2>&1') == 0;
+		if (!ok && root_of(lan)?.[3] == HANDLE) system('tc qdisc del dev ' + dev + ' root 2>/dev/null');
+		fs.unlink(batch);
+	}
+	core.write_json(queue_file(), { lan, key, ok, marks: t.marks });
+	return ok ? t.marks : null;
+}
+
+// False when the queues are gone: the network was restarted, for example.
+function intact() {
+	let was = require('doorman.core').read_json(queue_file(), null);
+	return !was?.ok || root_of(was.lan)?.[3] == HANDLE;
+}
+
+// Bytes that left each limited device's queue: what it really got.
+function sent() {
+	let core = require('doorman.core'), was = core.read_json(queue_file(), null), out = {}, by = {}, id = null;
+	if (!was?.ok) return out;
+	for (let k, c in was.marks) by[c] = join(':', map([0, 2, 4, 6, 8, 10], (i) => substr(k, i, 2)));
+	for (let line in split(core.sh('tc -s class show dev ' + core.shq(was.lan) + ' 2>/dev/null'), '\n')) {
+		let m = match(line, /^class htb (\S+) /);
+		if (m) { id = m[1]; continue; }
+		if (id && by[id] && (m = match(line, /^ *Sent ([0-9]+) bytes/))) out[by[id]] = +m[1];
+	}
+	return out;
+}
+
+// The rules, for Doorman's own table (devices.apply_rules). marks: the queues
+// from shape(), or null to drop what is over the limit.
+function rules(devs, profs, norm_mac, lan, marks) {
 	let sets = '', chains = '', note = '', up = '', down = '';
 	// The burst is what may pass at once: a fifth of a second's worth, and
 	// never so little that a few full packets already go over it.
@@ -95,18 +191,23 @@ function rules(devs, profs, norm_mac, lan) {
 		let rate = int(kbit * 125);
 		return sprintf('limit rate over %d bytes/second burst %d bytes counter drop comment "doorman: speed"', rate, max(int(rate / 5), 15000));
 	};
+	let take = (id, macs, what) => {
+		let from = sprintf('\t\tiifname "%s" ether saddr { %s }', lan, join(', ', macs));
+		sets += sprintf('\tset slow4_%s { type ipv4_addr; size 1024; flags dynamic,timeout; timeout 10m; }\n', id) +
+			sprintf('\tset slow6_%s { type ipv6_addr; size 1024; flags dynamic,timeout; timeout 10m; }\n', id);
+		note += sprintf('%s update @slow4_%s { ip saddr }\n%s update @slow6_%s { ip6 saddr }\n', from, id, from, id);
+		down += sprintf('\t\toifname "%s" ip daddr @slow4_%s %s\n', lan, id, what) +
+			sprintf('\t\toifname "%s" ip6 daddr @slow6_%s %s\n', lan, id, what);
+	};
 	for (let l in active(devs, profs, norm_mac)) {
-		let from = sprintf('\t\tiifname "%s" ether saddr { %s }', lan, join(', ', l.macs));
-		if (l.up) up += sprintf('%s %s\n', from, over(l.up));
-		if (!l.down) continue;
-		sets += sprintf('\tset slow4_%s { type ipv4_addr; size 1024; flags dynamic,timeout; timeout 10m; }\n', l.id) +
-			sprintf('\tset slow6_%s { type ipv6_addr; size 1024; flags dynamic,timeout; timeout 10m; }\n', l.id);
+		if (l.up) up += sprintf('\t\tiifname "%s" ether saddr { %s } %s\n', lan, join(', ', l.macs), over(l.up));
+		if (!l.down || marks) continue;
 		// One bucket for both address kinds, so it isn't twice the speed.
 		chains += sprintf('\tchain slow_%s {\n\t\t%s\n\t}\n', l.id, over(l.down));
-		note += sprintf('%s update @slow4_%s { ip saddr }\n%s update @slow6_%s { ip6 saddr }\n', from, l.id, from, l.id);
-		down += sprintf('\t\toifname "%s" ip daddr @slow4_%s jump slow_%s\n', lan, l.id, l.id) +
-			sprintf('\t\toifname "%s" ip6 daddr @slow6_%s jump slow_%s\n', lan, l.id, l.id);
+		take(l.id, l.macs, 'jump slow_' + l.id);
 	}
+	for (let id, queue in marks ?? {})
+		take(id, [join(':', map([0, 2, 4, 6, 8, 10], (i) => substr(id, i, 2)))], 'meta priority set ' + queue);
 	if (!length(up) && !length(down)) return '';
 	return sets + chains + '\tchain slow {\n\t\ttype filter hook forward priority filter - 3; policy accept;\n' + note + up + down + '\t}\n';
 }
@@ -123,4 +224,4 @@ function offload_off() {
 	});
 }
 
-return { read, save, remove, key, rules, offload_off };
+return { read, save, remove, key, active, tree, shape, unshape, intact, sent, rules, offload_off };

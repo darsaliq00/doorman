@@ -72,7 +72,7 @@ const LOG_ONLY = ['reboot', 'wifi_restart', 'led_set', 'lights', 'port_lights', 
 	'visits_clear', 'bill_set', 'night_channel_set', 'holiday_set', 'odd_set', 'dhcp_watch_set', 'service_act',
 	'game_set', 'game_auto', 'game_gamers', 'wifi_scan', 'schedule_add', 'schedule_del', 'schedule_set',
 	'wan_reconnect', 'jack_restart', 'dns_set', 'speeds_set', 'push_set', 'push_test', 'telegram_link', 'telegram_look', 'discord_link', 'discord_look', 'ask_set', 'outages_set', 'outages_clear', 'ports_scan', 'ddns_set', 'guest_rotate',
-	'wifikeys_set', 'wifikey_add', 'wifikey_del', 'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
+	'wifikeys_set', 'wifikey_add', 'wifikey_set', 'wifikey_del', 'sites_set', 'timeline_set', 'portal_set', 'portal_kick',
 	'mesh_setup', 'mesh_remove', 'mesh_link', 'mesh_link_close', 'mesh_profile', 'mesh_node_add', 'mesh_node_del'];
 
 function keep() { return core.small() ? 100 : 500; }
@@ -143,6 +143,7 @@ function describe(a, b, q, res) {
 	case 'wifi_restart':return 'restarted WiFi';
 	case 'wifi_adopt':  return sprintf('took over the WiFi of %s', length('' + (b.from ?? '')) ? b.from : 'the main router');
 	case 'wifikeys_set': return sprintf('turned %s %s', b.net == 'guest' ? 'visitor cards' : 'WiFi passwords per person', on_off(!!b.on));
+	case 'wifikey_set': return 'changed which WiFi a password works on';
 	case 'wifikey_add': return b.net == 'guest' ? sprintf('made a visitor card for %d h%s', +(b.hours ?? 0), length(b.name ?? '') ? ' (' + b.name + ')' : '') : sprintf('gave %s their own WiFi password', b.name ?? '');
 	case 'visits_clear': return 'cleared the list of earlier visitors';
 	case 'bill_set':    return 'changed how the internet bill is shared';
@@ -281,7 +282,7 @@ function describe(a, b, q, res) {
 	case 'game_auto':   return 'turned automatic game mode ' + (b.on ? 'on' : 'off');
 	case 'game_gamers': return 'changed the game mode devices';
 	case 'wifi_scan':   return 'scanned for nearby WiFi';
-	case 'schedule_add': return 'added a schedule: ' + (b.action ?? '') + ' at ' + (b.time ?? '');
+	case 'schedule_add': return 'added a schedule: ' + (b.action ?? '') + ' at ' + (b.time ?? '') + (b.date ? ', once on ' + b.date : '');
 	case 'wan_reconnect': return 'reconnected the internet';
 	case 'jack_restart': return sprintf('restarted the link of port %s', b.id ?? '');
 	case 'jack_set': {

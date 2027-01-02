@@ -40,6 +40,8 @@ class Here(o: JSONObject) {
     val outside = o.optBoolean("outside"); val likely = o.optBoolean("likely")
     val label get() = name.ifEmpty { if (stranger) "Unknown device" else mac }
     val where get() = when { outside -> "Outside or far away"; room != null -> room; else -> "Can't tell" }
+    /** With the floor, in a home with more than one. */
+    fun where(p: HousePlan) = if (!outside && room != null) p.full(room) else where
     val how get() = when { room == null && !outside -> ""; likely -> "likely"; or != null -> "maybe $or"; else -> "not sure" }
 }
 
@@ -84,6 +86,7 @@ class RoomRadarPage(a: MainActivity) : SubPage(a) {
     private var here: List<Here> = emptyList()
     private var map: RoomsView? = null
     private var more = false
+    private var plan: HousePlan? = null; private var floor = -1
     private var shown = ""; private var skip = false
 
     override suspend fun load() {
@@ -123,19 +126,22 @@ class RoomRadarPage(a: MainActivity) : SubPage(a) {
         if (old) { root.card { row("Update the router for this", NEEDS_4110) }; return }
         val taught = rooms ?: run { if (error == null) root.card { row("Listening…") }; return }
         shown = mark()
+        val p = HousePlan.stored(prefs, home).also { plan = it }
+        if (floor !in p.floors.indices) floor = p.routerFloor
         if (taught.size < 2) root.card(a.color(R.color.waiting_bg)) {
             row(if (taught.isEmpty()) "Teach the rooms first" else "Teach one more room", "Walk around in each room once with this phone. After that the router can tell which room a phone is in.", icon = R.drawable.ic_m_info)
             buttons("Teach the rooms" to { a.openSub(TeachPage(a)) })
         }
-        else root.card {
+        else floorChips(root, p.floors, floor, { f -> onMap().count { h -> !h.outside && p.on(f).any { it.name == h.room } }.let { if (it > 0) " · $it" else "" } }) { floor = it; a.redraw() }
+        if (taught.size >= 2) root.card {
             setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10))
-            addView(RoomsView(a, HousePlan.stored(prefs, home)) { open(it) }.also { map = it; it.set(onMap()) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(RoomsView(a, p, floor) { open(it) }.also { map = it; it.set(onMap()) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         val strangers = here.filter { it.stranger }
         if (strangers.isNotEmpty()) root.card(a.color(R.color.blocked_bg)) {
             row(if (strangers.size == 1) "1 device you don't know" else "${strangers.size} devices you don't know",
                 "No name, and new or hiding who it is. Often it is something of your own.", icon = R.drawable.ic_m_info)
-            strangers.forEach { h -> row(h.label, "${h.where} · ${Level.of(h.signal).word}, ${h.signal} dBm".replace(" -", " −"), "Who is it?", icon = R.drawable.ic_dev_other) { a.openSub(StrangerPage(a, h.mac)) } }
+            strangers.forEach { h -> row(h.label, "${h.where(p)} · ${Level.of(h.signal).word}, ${h.signal} dBm".replace(" -", " −"), "Who is it?", icon = R.drawable.ic_dev_other) { a.openSub(StrangerPage(a, h.mac)) } }
         }
         val known = here.filter { !it.stranger }; val moving = known.filter { moves(it) }; val still = known - moving.toSet()
         if (moving.isNotEmpty()) root.card { moving.forEach { device(it) } }
@@ -145,12 +151,12 @@ class RoomRadarPage(a: MainActivity) : SubPage(a) {
         }
         if (here.isEmpty()) root.note("No device is on this router's WiFi now.")
         if (taught.size >= 2) root.card { buttons("Teach the rooms" to { a.openSub(TeachPage(a)) }, "Move rooms" to { a.openSub(HouseMapPage(a)) }, outlined = true) }
-        root.note("Rooms, not exact spots, and it can be the wrong one: rooms next to each other can sound alike, and a phone in a pocket sounds further away. Where a dot is inside a room means nothing. Devices on another access point are not here.")
+        root.note("Rooms, not exact spots, and it can be the wrong one: rooms next to each other, or one above the other, can sound alike, and a phone in a pocket sounds further away. Where a dot is inside a room means nothing. Devices on another access point are not here.")
         root.note("Only you as the owner see this. The router compares only while this page is open, and doesn't keep where anyone was. Tell the people at home that you use it.")
     }
 
     private fun LinearLayout.device(h: Here) = signalRow(h.label, h.signal, h.how) { open(h) }.also {
-        ((getChildAt(childCount - 1) as? LinearLayout)?.getChildAt(1) as? LinearLayout)?.let { t -> (t.getChildAt(1) as? TextView)?.text = "${h.where} · ${h.signal} dBm".replace(" -", " −") }
+        ((getChildAt(childCount - 1) as? LinearLayout)?.getChildAt(1) as? LinearLayout)?.let { t -> (t.getChildAt(1) as? TextView)?.text = "${plan?.let { p -> h.where(p) } ?: h.where} · ${h.signal} dBm".replace(" -", " −") }
     }
 
     private fun open(h: Here) { if (h.stranger) a.openSub(StrangerPage(a, h.mac)) else a.openDevice(h.mac) }
@@ -183,7 +189,7 @@ class StrangerPage(a: MainActivity, private val mac: String) : SubPage(a) {
         val guess = d?.let { DeviceTypes.of(a, it) }?.takeIf { it.kind != DeviceTypes.Kind.OTHER }
         root.card { row(d?.label ?: h?.label ?: mac, guess?.let { "Looks like: ${it.text}" } ?: "It doesn't tell what it is", icon = guess?.kind?.icon ?: R.drawable.ic_dev_other) }
         root.card {
-            fact("Where", if (h == null) "Not on this router's WiFi now" else if (!taught) "Teach your rooms to see this" else h.where + if (h.how.isEmpty()) "" else ", ${h.how}")
+            fact("Where", if (h == null) "Not on this router's WiFi now" else if (!taught) "Teach your rooms to see this" else h.where(HousePlan.stored(Prefs(a), Prefs(a).current?.id ?: "")) + if (h.how.isEmpty()) "" else ", ${h.how}")
             if (h != null) fact("Signal", "${Level.of(h.signal).word}, ${h.signal} dBm, ${h.band}".replace(" -", " −"))
             (d?.firstSeen ?: h?.firstSeen)?.takeIf { it > 0 }?.let { fact("First seen", OutagesPage.time(it)) }
             fact("Usually here", Rooms.usual(days))
@@ -404,7 +410,7 @@ internal class HeatRing(c: Context, private val plain: Boolean = false) : Drawn(
 }
 
 /** The house map with the devices in their rooms, and a strip for the ones outside. */
-class RoomsView(c: Context, private val plan: HousePlan, private val tapped: (Here) -> Unit) : Drawn(c) {
+class RoomsView(c: Context, private val plan: HousePlan, private val floor: Int, private val tapped: (Here) -> Unit) : Drawn(c) {
     private class Dot(val h: Here?, val x: Float, val y: Float, val more: Int)
     private var list: List<Here> = emptyList(); private var dots: List<Dot> = emptyList()
     private val back = fill(R.color.soft); private val name = type(R.color.ink, 14f, true); private val soft = type(R.color.ink_soft, 14f, true)
@@ -414,17 +420,17 @@ class RoomsView(c: Context, private val plan: HousePlan, private val tapped: (He
     private val alarm = pen(R.color.blocked, 2f)
     private val icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(c, R.drawable.ic_router)?.mutate()
     private val cell get() = width / HousePlan.COLS.toFloat()
-    private val mapHeight get() = cell * plan.bottom()
+    private val mapHeight get() = cell * plan.bottom(floor)
     private val strip = 86 * dp
 
     fun set(l: List<Here>) { if (l !== list) { list = l; dots = emptyList(); describe(); invalidate() } }
     private fun describe() { contentDescription = "Room radar. " + list.joinToString(". ") { "${it.label}: ${it.where}${if (it.how.isEmpty()) "" else ", ${it.how}"}" } }
 
-    override fun onMeasure(w: Int, h: Int) { val width = MeasureSpec.getSize(w); setMeasuredDimension(width, (width / HousePlan.COLS.toFloat() * plan.bottom() + strip + 4 * dp).toInt()) }
+    override fun onMeasure(w: Int, h: Int) { val width = MeasureSpec.getSize(w); setMeasuredDimension(width, (width / HousePlan.COLS.toFloat() * plan.bottom(floor) + strip + 4 * dp).toInt()) }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { dots = emptyList() }
 
     private fun box(r: MapRoom) = RectF(r.x * cell + 1.5f * dp, r.y * cell + 1.5f * dp, (r.x + r.w) * cell - 1.5f * dp, (r.y + r.h) * cell - 1.5f * dp)
-    private fun router() = plan.router?.let { it.first * cell to it.second * cell }
+    private fun router() = plan.router?.takeIf { plan.routerFloor == floor }?.let { it.first * cell to it.second * cell }
 
     /** Places in a box, row by row, not on the router; the last one says how many more there are. */
     private fun fill(b: RectF, who: List<Here>, out: MutableList<Dot>) {
@@ -443,14 +449,14 @@ class RoomsView(c: Context, private val plan: HousePlan, private val tapped: (He
     private fun lay(): List<Dot> {
         if (dots.isEmpty() && width > 0) {
             val order = list.sortedWith(compareByDescending<Here> { it.stranger }.thenBy { it.mac })
-            dots = mutableListOf<Dot>().also { d -> plan.rooms.forEach { r -> fill(box(r), order.filter { it.room == r.name }, d) }; fill(outsideBox(), order.filter { it.outside }, d) }
+            dots = mutableListOf<Dot>().also { d -> plan.on(floor).forEach { r -> fill(box(r), order.filter { it.room == r.name }, d) }; fill(outsideBox(), order.filter { it.outside }, d) }
         }
         return dots
     }
 
     override fun onDraw(canvas: Canvas) {
         val round = 10 * dp
-        for (r in plan.rooms) {
+        for (r in plan.on(floor)) {
             val b = box(r); back.color = context.color(Level.of(r.dbm).fill); canvas.drawRoundRect(b, round, round, back)
             left(canvas, r.name, name, b.left + 9 * dp, b.top + 20 * dp, b.width() - 16 * dp)
         }

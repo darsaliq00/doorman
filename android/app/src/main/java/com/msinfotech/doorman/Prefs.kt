@@ -78,7 +78,7 @@ class Prefs(context: Context) {
 
     fun removeRouter(id: String) {
         routers = routers.filter { it.id != id }
-        p.edit().remove("notified_$id").remove("ignored_$id").remove("last_event_$id").remove("auto_backup_$id").remove("backup_tried_$id").apply()
+        p.edit().remove("notified_$id").remove("ignored_$id").remove("last_event_$id").remove("auto_backup_$id").remove("backup_tried_$id").remove("netself_$id").apply()
         if (currentId == id) currentId = routers.firstOrNull()?.id ?: ""
     }
 
@@ -161,6 +161,10 @@ class Prefs(context: Context) {
 
     /** The rooms of the walk test, per router, as JSON. */
     fun walk(routerId: String): String = p.getString("walk_$routerId", "[]") ?: "[]"
+    /** What a router's own map said last about itself, kept for NetOthers: its mode, then its addresses. */
+    fun netSelf(routerId: String): String = p.getString("netself_$routerId", "") ?: ""
+    fun setNetSelf(routerId: String, v: String) = p.edit().putString("netself_$routerId", v).apply()
+
     fun setWalk(routerId: String, v: String) = p.edit().putString("walk_$routerId", v).apply()
 
     /** The rooms the room radar knows, per router: name and signal, as JSON. */
@@ -208,10 +212,6 @@ class Prefs(context: Context) {
         get() = p.getString("look_style", null) ?: "blue"
         set(v) = p.edit().putString("look_style", v).apply()
 
-    /** Falling snow (Snow): on, off, or null for only in its season. */
-    var snow: Boolean?
-        get() = if (p.contains("snow")) p.getBoolean("snow", false) else null
-        set(v) = p.edit().apply { if (v == null) remove("snow") else putBoolean("snow", v) }.apply()
 
     /** Save this router's settings on the phone every week (AutoBackup). */
     fun autoBackup(routerId: String): Boolean = p.getBoolean("auto_backup_$routerId", false)

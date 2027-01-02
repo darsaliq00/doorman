@@ -67,7 +67,7 @@ class SmartPage(a: MainActivity) : SubPage(a) {
                 a.runOnUiThread {
                     if (locked.isNotEmpty()) a.info(if (n > 0) "$n new" else "Nothing new", "These have a password of their own, which Doorman can't use yet: ${locked.joinToString(", ")}. " +
                         "Without a password in their own settings they show up here.")
-                    else if (n > 0) a.toast("$n new") else a.info("Nothing new", "Asked ${r.optInt("asked")} devices that are online. Only Tasmota, Shelly and WLED answer. Others, like Tuya, Hue or Kasa, need their own app.")
+                    else if (n > 0) a.toast("$n new") else a.info(if (data?.optJSONArray("devices")?.length() ?: 0 > 0) "No new plugs or lights" else "No plugs or lights found", "Doorman looked at the ${r.optInt("asked")} devices in your home that could be one, and none of them is a new Tasmota, Shelly or WLED. Others, like Tuya, Hue or Kasa, need their own app.")
                 }
             } finally { looking = false }
         }

@@ -44,7 +44,6 @@ struct Root: View {
                 PkgBar()
             }.padding(.bottom, 60)
         }
-        .overlay { if look.snow && !app.demo && !app.routers.isEmpty { SnowView() } }
         .overlay { LockCover() }
         .accentColor(look.style.color)
         .tint(look.style.color)

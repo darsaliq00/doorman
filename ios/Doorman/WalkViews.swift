@@ -261,7 +261,10 @@ struct RoomsSummary: View {
 /// Where a room is on the map, in cells.
 struct PlanBox: Codable, Equatable {
     var x: Int, y: Int, w: Int, h: Int
-    func hits(_ o: PlanBox) -> Bool { x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h }
+    /// Which floor, the lowest is 0. Not there in plans from before there were floors.
+    var level: Int?
+    var floor: Int { level ?? 0 }
+    func hits(_ o: PlanBox) -> Bool { floor == o.floor && x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h }
     var inside: Bool { x >= 0 && y >= 0 && w >= 2 && h >= 2 && x + w <= HousePlan.cols && y + h <= HousePlan.rows }
     var cx: Double { Double(x) + Double(w) / 2 }
     var cy: Double { Double(y) + Double(h) / 2 }
@@ -273,6 +276,15 @@ struct HousePlan: Codable, Equatable {
     var boxes: [String: PlanBox] = [:]
     var routerX: Double?
     var routerY: Double?
+    var levels: [String]?
+    var routerLevel: Int?
+
+    static let ground = "Ground floor", most = 6
+    /// One floor up or down counts like this many cells: a ceiling takes more than a wall.
+    static let ceiling = 4.0
+    /// The names of the floors, the lowest first.
+    var floors: [String] { levels.flatMap { $0.isEmpty ? nil : $0 } ?? [Self.ground] }
+    var routerFloor: Int { min(routerLevel ?? 0, floors.count - 1) }
 
     @MainActor static func key(_ app: AppState) -> String { "walkmap_" + app.currentId }
     @MainActor static func stored(_ app: AppState) -> HousePlan {
@@ -283,19 +295,65 @@ struct HousePlan: Codable, Equatable {
     /// Rooms without a place go into the first free one.
     mutating func fit(_ names: [String]) {
         var ok: [String: PlanBox] = [:]
-        for n in names { if let b = boxes[n], b.inside, !ok.values.contains(where: { $0.hits(b) }) { ok[n] = b } }
+        for n in names { if var b = boxes[n], b.inside { b.level = min(max(b.floor, 0), floors.count - 1); if !ok.values.contains(where: { $0.hits(b) }) { ok[n] = b } } }
         for n in names where ok[n] == nil {
-            search: for y in 0...(Self.rows - 3) {
-                for x in 0...(Self.cols - 3) {
-                    let b = PlanBox(x: x, y: y, w: 3, h: 3)
-                    if !ok.values.contains(where: { $0.hits(b) }) { ok[n] = b; break search }
-                }
-            }
+            if let b = Self.free(Array(ok.values), PlanBox(x: 0, y: 0, w: 3, h: 3)) { ok[n] = b }
         }
         boxes = ok
     }
 
-    var bottom: Int { boxes.values.map { $0.y + $0.h }.max() ?? 3 }
+    private static func free(_ have: [PlanBox], _ b: PlanBox) -> PlanBox? {
+        for y in 0...(rows - b.h) {
+            for x in 0...(cols - b.w) {
+                var t = b
+                t.x = x; t.y = y
+                if !have.contains(where: { $0.hits(t) }) { return t }
+            }
+        }
+        return nil
+    }
+
+    func bottom(_ floor: Int) -> Int { boxes.values.filter { $0.floor == floor }.map { $0.y + $0.h }.max() ?? 3 }
+    func has(_ room: String, on floor: Int) -> Bool { boxes[room]?.floor == floor }
+
+    /// "Bedroom, 1st floor"; only the room in a home with one floor.
+    func full(_ room: String) -> String {
+        guard floors.count > 1, let b = boxes[room], floors.indices.contains(b.floor) else { return room }
+        return room + ", " + floors[b.floor]
+    }
+
+    /// To another floor, into its first free place. False when that is full.
+    mutating func move(_ name: String, toFloor floor: Int) -> Bool {
+        guard var b = boxes[name] else { return false }
+        b.level = floor
+        guard let to = Self.free(boxes.filter { $0.key != name }.map(\.value), b) else { return false }
+        boxes[name] = to
+        return true
+    }
+    mutating func addFloor(_ name: String, below: Bool) {
+        if !below { levels = floors + [name]; return }
+        let router = routerFloor
+        levels = [name] + floors
+        routerLevel = router + 1
+        boxes = boxes.mapValues { var b = $0; b.level = b.floor + 1; return b }
+    }
+    mutating func rename(_ floor: Int, _ name: String) { var l = floors; l[floor] = name; levels = l }
+
+    /// Its rooms go to the floor below, or above when it was the lowest. False when they don't fit, or it is the only one.
+    mutating func removeFloor(_ floor: Int) -> Bool {
+        if floors.count < 2 { return false }
+        let to = floor > 0 ? floor - 1 : 1
+        var p = self
+        for n in boxes.keys.sorted() where boxes[n]?.floor == floor { if !p.move(n, toFloor: to) { return false } }
+        func down(_ f: Int) -> Int { f > floor ? f - 1 : f }
+        p.routerLevel = down(routerFloor == floor ? to : routerFloor)
+        p.boxes = p.boxes.mapValues { var b = $0; b.level = down(b.floor); return b }
+        var l = floors
+        l.remove(at: floor)
+        p.levels = l
+        self = p
+        return true
+    }
 
     /// Moved or resized. Dropped on one other room they change places; false when it doesn't fit.
     mutating func move(_ name: String, to b: PlanBox) -> Bool {
@@ -315,10 +373,10 @@ struct HousePlan: Codable, Equatable {
         if weak.isEmpty { return nil }
         let can = rooms.filter { r in
             guard let b = boxes[r.name], r.signal != nil, !r.weak else { return false }
-            return !(rx >= Double(b.x) && rx < Double(b.x + b.w) && ry >= Double(b.y) && ry < Double(b.y + b.h))
+            return !(b.floor == routerFloor && rx >= Double(b.x) && rx < Double(b.x + b.w) && ry >= Double(b.y) && ry < Double(b.y + b.h))
         }
         let good = can.filter { ($0.signal ?? -100) >= -66 }
-        func far(_ r: WalkRoom) -> Double { let b = boxes[r.name]!; return weak.map { hypot($0.cx - b.cx, $0.cy - b.cy) }.max() ?? 0 }
+        func far(_ r: WalkRoom) -> Double { let b = boxes[r.name]!; return weak.map { hypot($0.cx - b.cx, $0.cy - b.cy) + Self.ceiling * Double(abs($0.floor - b.floor)) }.max() ?? 0 }
         return (good.isEmpty ? can : good).min { far($0) < far($1) }?.name
     }
 }
@@ -330,31 +388,39 @@ struct HouseMapView: View {
     @State private var plan = HousePlan()
     @State private var edit = false
     @State private var picture: URL?
+    @State private var floor = 0
 
     var body: some View {
-        let best = plan.best(rooms), weak = rooms.filter(\.weak).map(\.name).joined(separator: ", ")
+        let best = plan.best(rooms), weak = rooms.filter(\.weak).map { plan.full($0.name) }.joined(separator: ", "), many = plan.floors.count > 1
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if rooms.isEmpty { Text("Measure a few rooms with the walk test first.").foregroundStyle(.secondary) }
                 else {
-                    if edit { Note("Drag the rooms to where they are in your home, and the router to its place. Drag a corner to make a room bigger. A room dropped on another one changes places with it.") }
+                    if edit { Note("Drag the rooms to where they are in your home, and the router to its place. Drag a corner to make a room bigger. A room dropped on another one changes places with it." + (many ? " Tap a room to put it on another floor." : " More than one floor? Tap Floors.")) }
                     else if plan.routerX == nil { hint("Put the rooms in their places", "The phone can't know how your home is built. Tap Move rooms, and drag the rooms and the router.") }
-                    HouseMapPicture(rooms: rooms, plan: $plan, best: edit ? nil : best, edit: edit) { keep() }
+                    FloorPicker(names: plan.floors, floor: $floor)
+                    HouseMapPicture(rooms: rooms, plan: $plan, best: edit ? nil : best, edit: edit, floor: floor, tapped: { if many { pickFloor($0) } }) { keep() }
                         .padding(10).background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                    if !rooms.contains(where: { plan.has($0.name, on: floor) }) { Note("No room is on this floor yet. " + (edit ? "Go to another floor, tap a room there, and pick this one." : "Tap Move rooms to put some here.")) }
+                    if many && plan.routerX != nil && floor != plan.routerFloor { Note("The router is on: \(plan.floors[plan.routerFloor]).") }
                     if !edit && plan.routerX != nil {
                         if weak.isEmpty { hint("No weak rooms", "No access point needed for the rooms you measured.") }
-                        else if let best { hint("Weak: " + weak, "An access point or mesh router fits in \(best): closest to the weak rooms with a signal that still reaches it well.") }
+                        else if let best { hint("Weak: " + weak, "An access point or mesh router fits in \(plan.full(best)): closest to the weak rooms with a signal that still reaches it well.") }
                         else { hint("Weak: " + weak, "Measure the rooms in between too, to see where an access point fits.") }
                         Note("Blue: your router. Dashed circle: a good place for one more access point, worked out from the rooms you measured. Walls and floors in between can change it, so measure again after you put one there.")
                     }
                     if edit {
                         Button { if plan.routerX == nil { plan.routerX = 3; plan.routerY = 0.8 }; keep(); edit = false } label: { Text("Done").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
+                        if many && floor != plan.routerFloor {
+                            Button { plan.routerX = 3; plan.routerY = 0.8; plan.routerLevel = floor; keep() } label: { Text("Router is on this floor").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large)
+                        }
                     } else {
                         HStack {
                             Button { edit = true } label: { Text("Move rooms").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                             Button { share(best) } label: { Text("Share picture").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                         }.controlSize(.large)
                     }
+                    Button { floors() } label: { Text("Floors").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large)
                 }
             }.padding(16)
         }
@@ -372,13 +438,55 @@ struct HouseMapView: View {
         rooms = RoomRadar.onMap(app)
         plan = HousePlan.stored(app)
         plan.fit(rooms.map(\.name))
+        floor = plan.routerFloor
+    }
+
+    private func pickFloor(_ room: String) {
+        let now = plan.boxes[room]?.floor ?? 0
+        ui.choose("On which floor is \(room)?", plan.floors.map { Option($0) }, now: now) { i in
+            if i == now { return }
+            if plan.move(room, toFloor: i) { floor = i; keep() } else { app.show("No room there") }
+        }
+    }
+
+    private func floors() {
+        let name = plan.floors[floor], up = ["1st floor", "2nd floor", "3rd floor", "4th floor", "5th floor"], down = ["Basement", "Basement 2"]
+        var does: [(String, () -> Void)] = []
+        if plan.floors.count < HousePlan.most {
+            does.append(("Add a floor above", { named("Name of the new floor", up.first { !plan.floors.contains($0) } ?? "") { plan.addFloor($0, below: false); floor = plan.floors.count - 1 } }))
+            does.append(("Add a floor below", { named("Name of the new floor", down.first { !plan.floors.contains($0) } ?? "") { plan.addFloor($0, below: true); floor = 0 } }))
+        }
+        does.append(("Rename: " + name, { named("Name of this floor", name) { plan.rename(floor, $0) } }))
+        if plan.floors.count > 1 {
+            does.append(("Remove: " + name, {
+                ui.ask("Remove \(name)?", "Its rooms go to \(plan.floors[floor > 0 ? floor - 1 : 1]). Nothing you measured is lost.", "Remove", danger: true) {
+                    let old = floor
+                    floor = max(old - 1, 0)
+                    if plan.removeFloor(old) { keep() } else { floor = old; app.show("Its rooms don't fit on the other floor") }
+                }
+            }))
+        }
+        ui.choose("Floors", does.map { Option($0.0) }) { does[$0].1() }
+    }
+
+    private func named(_ title: String, _ now: String, _ save: @escaping (String) -> Void) {
+        ui.form(title, [Field("Name", now)]) { v in
+            let t = String(v[0].trimmingCharacters(in: .whitespaces).prefix(24))
+            if t.isEmpty || (t == now && plan.floors.contains(t)) { return }
+            if plan.floors.contains(t) { app.show("There is a floor with this name"); return }
+            save(t); keep()
+        }
     }
     private func keep() { if !app.demo { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: HousePlan.key(app)) } }
 
     private func share(_ best: String?) {
         let sheet = VStack(alignment: .leading, spacing: 12) {
             Text("WiFi at home").font(.title2.bold())
-            HouseMapPicture(rooms: rooms, plan: .constant(plan), best: best, edit: false) {}.frame(width: 360)
+            // The highest floor on top, like in the house. Empty ones are left out.
+            ForEach(plan.floors.indices.reversed().filter { f in rooms.contains { plan.has($0.name, on: f) } }, id: \.self) { f in
+                if plan.floors.count > 1 { Text(plan.floors[f]).font(.headline).foregroundStyle(.secondary) }
+                HouseMapPicture(rooms: rooms, plan: .constant(plan), best: best, edit: false, floor: f, tapped: { _ in }) {}.frame(width: 360)
+            }
         }.padding(16).background(Color.white).environment(\.colorScheme, .light)
         let r = ImageRenderer(content: sheet)
         r.scale = 3
@@ -388,17 +496,40 @@ struct HouseMapView: View {
     }
 }
 
+/// The floors side by side, the lowest first. Nothing in a home with one. [add]: what stands after each name.
+struct FloorPicker: View {
+    let names: [String]
+    @Binding var floor: Int
+    var add: (Int) -> String = { _ in "" }
+    var body: some View {
+        if names.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(names.indices, id: \.self) { i in
+                        Button { floor = i } label: {
+                            Text(names[i] + add(i)).font(.subheadline.bold()).foregroundStyle(i == floor ? Color.white : Color.primary)
+                                .padding(.horizontal, 14).padding(.vertical, 8).background(i == floor ? Color.accentColor : Color.gray.opacity(0.2), in: Capsule())
+                        }.buttonStyle(.plain).accessibilityAddTraits(i == floor ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The rooms themselves, and in [edit] what the finger does with them.
 struct HouseMapPicture: View {
     let rooms: [WalkRoom]
     @Binding var plan: HousePlan
     let best: String?
     let edit: Bool
+    let floor: Int
+    let tapped: (String) -> Void
     let changed: () -> Void
     @State private var held: String?
     @State private var shown: PlanBox?
 
-    private var rowsShown: Int { edit ? min(plan.bottom + 3, HousePlan.rows) : plan.bottom }
+    private var rowsShown: Int { edit ? min(plan.bottom(floor) + 3, HousePlan.rows) : plan.bottom(floor) }
 
     var body: some View {
         GeometryReader { g in
@@ -411,20 +542,20 @@ struct HouseMapPicture: View {
                     }.stroke(Color.gray.opacity(0.25))
                 }
                 ForEach(rooms) { r in
-                    if let saved = plan.boxes[r.name] {
+                    if let saved = plan.boxes[r.name], saved.floor == floor {
                         let b = held == r.name ? shown ?? saved : saved
                         tile(r, b, cell).zIndex(held == r.name ? 1 : 0)
                             .gesture(drag(r.name, saved, cell), including: edit ? .all : .none)
                     }
                 }
-                if edit || plan.routerX != nil {
+                if plan.routerFloor == floor && (edit || plan.routerX != nil) {
                     badge(true).position(x: CGFloat(plan.routerX ?? 3) * cell, y: CGFloat(plan.routerY ?? 0.8) * cell).zIndex(2)
                         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("map")).onChanged { v in
                             plan.routerX = min(max(Double(v.location.x / cell), 0.4), Double(HousePlan.cols) - 0.4)
-                            plan.routerY = min(max(Double(v.location.y / cell), 0.4), Double(plan.bottom) - 0.4)
+                            plan.routerY = min(max(Double(v.location.y / cell), 0.4), Double(plan.bottom(floor)) - 0.4)
                         }.onEnded { _ in changed() }, including: edit ? .all : .none)
                 }
-                if let best, let b = plan.boxes[best] { badge(false).position(x: CGFloat(b.x + b.w) * cell - 25, y: CGFloat(b.cy) * cell + 4) }
+                if let best, let b = plan.boxes[best], b.floor == floor { badge(false).position(x: CGFloat(b.x + b.w) * cell - 25, y: CGFloat(b.cy) * cell + 4) }
             }.coordinateSpace(name: "map")
         }.aspectRatio(CGFloat(HousePlan.cols) / CGFloat(max(rowsShown, 1)), contentMode: .fit)
     }
@@ -459,8 +590,9 @@ struct HouseMapPicture: View {
                 b.x = min(max(from.x + dx, 0), HousePlan.cols - from.w); b.y = min(max(from.y + dy, 0), max(0, rowsShown - from.h))
             }
             held = name; shown = b
-        }.onEnded { _ in
+        }.onEnded { v in
             if let b = shown, b != from, plan.move(name, to: b) { changed() }
+            if shown == from && hypot(v.translation.width, v.translation.height) < 10 { tapped(name) }
             held = nil; shown = nil
         }
     }

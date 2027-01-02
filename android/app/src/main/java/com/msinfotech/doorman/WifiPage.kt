@@ -160,6 +160,7 @@ class WifiPage(a: MainActivity) : Page(a) {
             if (!g.optBoolean("exists")) {
                 row("Guest WiFi", "A separate network for visitors: internet only, no access to your devices.")
                 if (change) buttons("Set up guest WiFi" to { setupGuest(null) })
+                row(WifiKeysPage.PASSES, "A QR code for one visitor, that ends by itself. Needs guest WiFi first") { a.openSub(WifiKeysPage(a, true)) }
             } else {
                 val gn = g.optJSONArray("networks")?.objects().orEmpty()
                 val ssid = gn.firstOrNull()?.optString("ssid").orEmpty()
@@ -281,7 +282,7 @@ class WifiPage(a: MainActivity) : Page(a) {
         }
     }
 
-    private fun setupGuest(current: String?) {
+    fun setupGuest(current: String?) {
         a.formDialog("Guest WiFi", listOf(
             Triple("Name", current ?: "Guest", TEXT),
             Triple("Password (8–63 characters, empty = keep/random)", "", PASSWORD),
