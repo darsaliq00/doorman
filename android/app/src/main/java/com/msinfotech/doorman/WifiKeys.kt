@@ -53,6 +53,11 @@ class WifiKeysPage(a: MainActivity, private val guest: Boolean) : SubPage(a) {
                 else "Everyone joins \"${s.optString("ssid")}\", each with a password of their own. Take one away and only that person's devices leave; nobody else has to do anything. The usual password keeps working.")
                 .setPadding(a.dp(18), a.dp(14), a.dp(18), a.dp(12))
         }
+        if (guest && why.startsWith("set up guest WiFi")) {
+            root.card { row("You have no guest WiFi yet", "Visitor cards are for the guest WiFi: a separate network, internet only.") }
+            if (change) root.buttons("Set up guest WiFi" to { WifiPage(a).setupGuest(null) })
+            return
+        }
         if (why.isNotEmpty()) { root.card { row("Not possible here", why.replaceFirstChar { it.uppercase() } + ".") }; return }
         if (guest && !s.optBoolean("enabled")) root.card { row("Guest WiFi is off", "Turn it on to make a card.") }
         else if (change) root.buttons((if (guest) "New visitor card" else "Add person") to { if (guest) newPass(s) else newPerson(s) })
@@ -67,6 +72,7 @@ class WifiKeysPage(a: MainActivity, private val guest: Boolean) : SubPage(a) {
                     val sub = listOfNotNull(
                         if (!guest) null else if (k.optBoolean("here")) "Here since ${at(came)}" else if (came > 0) "Came ${at(came)}, last here ${at(k.optLong("seen"))}" else null,
                         if (!guest) null else if (hours > 0) "Works for ${long(hours)} from when they join" else "${formatDuration(left.coerceAtLeast(60))} left",
+                        k.optString("band").takeIf { it.isNotEmpty() }?.let { "Only ${WifiCopy.band(it)}" },
                         if (devs.isNotEmpty()) "Used by " + devs.joinToString(", ") else if (came > 0) null else "Not used yet")
                     row(name(k), sub.joinToString(" · "), icon = if (guest) (if (k.optBoolean("here")) R.drawable.ic_m_check_circle else R.drawable.ic_m_timer) else R.drawable.ic_m_group,
                         onClick = if (change) ({ pick(k) }) else null)
@@ -106,11 +112,31 @@ class WifiKeysPage(a: MainActivity, private val guest: Boolean) : SubPage(a) {
 
     private fun name(k: JSONObject) = k.optString("name").ifEmpty { "Visitor" }
 
-    private fun newPerson(s: JSONObject) = a.formDialog("Add person", listOf(
+    /** The bands a password can be for: none to choose from with one band, or a router before 4.13.0. */
+    private fun bands(s: JSONObject) = s.optJSONArray("bands")?.objects().orEmpty().distinctBy { it.optString("band") }.takeIf { it.size > 1 }.orEmpty()
+
+    /** Asks which WiFi a password works on, and hands over its band: "" for all. */
+    private fun which(s: JSONObject, now: String?, then: (String) -> Unit) {
+        val l = bands(s); if (l.isEmpty()) { then(""); return }
+        val ids = listOf("") + l.map { it.optString("band") }
+        fun mark(b: String) = if (b == now) " (now)" else ""
+        MaterialAlertDialogBuilder(a).setTitle("Which WiFi does it work on?")
+            .setTiles((listOf("All of them${mark("")}\nThe phone picks the best one") + l.map { b ->
+                "Only ${WifiCopy.band(b.optString("band"))}${mark(b.optString("band"))}\n${b.optString("ssid")}" + if (b.optBoolean("enabled")) "" else ", off now" }).toTypedArray()) { _, i ->
+                // One name for several bands: a phone can't tell them apart before it tries.
+                if (i > 0 && l.any { it !== l[i - 1] && it.optString("ssid") == l[i - 1].optString("ssid") })
+                    a.confirm("Both have the same name", "A phone sees one WiFi called \"${l[i - 1].optString("ssid")}\". It can try the other band first and say that the password is wrong. Give the bands different names to avoid that.", "Use it anyway") { then(ids[i]) }
+                else then(ids[i])
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun newPerson(s: JSONObject) = which(s, null) { band -> newPerson(s, band) }
+
+    private fun newPerson(s: JSONObject, band: String) = a.formDialog("Add person", listOf(
         Triple("Name, for example Sara", "", TEXT), Triple("Password (optional)", "", PASSWORD),
     ), ok = "Add", message = listOfNotNull("Without a password the router makes one up.", if (s.optBoolean("on")) null else first(s)).joinToString(" ")) { (name, key) ->
         if (name.isBlank()) { a.toast("Give a name"); return@formDialog }
-        add(JSONObject().put("net", net).put("name", name).apply { if (key.isNotEmpty()) put("key", key) })
+        add(JSONObject().put("net", net).put("name", name).apply { if (key.isNotEmpty()) put("key", key); if (band.isNotEmpty()) put("band", band) })
     }
 
     private fun first(s: JSONObject) = "WiFi restarts for a few seconds" + (if (s.optBoolean("wpa3")) " and changes from WPA3 to WPA2, which more than one password needs." else ".")
@@ -164,12 +190,20 @@ class WifiKeysPage(a: MainActivity, private val guest: Boolean) : SubPage(a) {
         android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_ALL)
 
     private fun pick(k: JSONObject) {
+        val s = data?.optJSONObject(net) ?: JSONObject()
+        val band = if (guest || bands(s).isEmpty()) null else k.optString("band")
         MaterialAlertDialogBuilder(a).setTitle(name(k))
-            .setTiles(arrayOf(if (guest) "Show or send the card\nWith the QR code" else "Show QR code\nAnd the password", if (guest) "Remove\nIts devices leave the guest WiFi now" else "Remove\nThe devices that used this password leave the WiFi now")) { _, i ->
-                if (i == 0) a.act {
+            .setTiles(listOfNotNull(if (guest) "Show or send the card\nWith the QR code" else "Show QR code\nAnd the password", if (guest) "Remove\nIts devices leave the guest WiFi now" else "Remove\nThe devices that used this password leave the WiFi now",
+                band?.let { "Which WiFi it works on\nNow: ${if (it.isEmpty()) "all of them" else "only ${WifiCopy.band(it)}"}" }).toTypedArray()) { _, i ->
+                if (i == 2) which(s, band) { b ->
+                    a.act("Saved") {
+                        a.api.post("wifikey_set", JSONObject().put("id", k.optString("id")).put("band", b))
+                        WifiCopy.after(a)
+                    }
+                } else if (i == 0) a.act {
                     val all = a.api.get("wifikeys", "reveal=1").optJSONObject(net) ?: JSONObject()
                     val full = all.optJSONArray("list")?.objects().orEmpty().firstOrNull { it.optString("id") == k.optString("id") } ?: throw Exception("this password is gone")
-                    qr(full.put("ssid", all.optString("ssid")))
+                    qr(full.put("ssid", full.optString("ssid").ifEmpty { all.optString("ssid") }))
                 } else a.confirm("Remove ${name(k)}?", (if (guest) "This card" else "This password") + " stops working" + (if (guest) "." else ". Everyone else stays connected."), "Remove") {
                     a.act("Removed") {
                         a.api.post("wifikey_del", JSONObject().put("id", k.optString("id")))

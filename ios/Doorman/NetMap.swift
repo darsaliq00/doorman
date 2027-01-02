@@ -266,6 +266,7 @@ struct NetMapPage: View {
     @State private var picked: String?
     @StateObject private var ui = Popups()
     @AppStorage("map_ports") private var ports = true
+    @State private var notes: [String] = []
 
     var body: some View {
         GeometryReader { g in
@@ -282,8 +283,11 @@ struct NetMapPage: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 4) {
+            if !notes.isEmpty { Text(notes.joined(separator: "\n")).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center).padding(.horizontal, 8) }
             Text("Line: cable. Dashes: WiFi. Dots: mesh. Tap a device to open it. Add an access point's own Doorman to this app to see who is on it, or a switch's to see its name." + ((map?.hidden ?? 0) > 0 ? " \(map?.hidden ?? 0) more in Devices." : ""))
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8)
+            }
         }
         .navigationTitle("Network map")
         .navigationBarTitleDisplayMode(.inline)
@@ -318,11 +322,14 @@ struct NetMapPage: View {
 
     private func watch() async {
         let api = app.api, name = app.current?.name ?? "Router"
-        var n = 0
+        var n = 0, late = false
         while !Task.isCancelled {
             do {
                 // Who is where changes slowly; the speeds are live.
-                if n % 8 == 0 { map = try await NetMap.load(api, name) }
+                if n % 8 == 0 || late {
+                    let l = try await NetMap.load(api, name)
+                    map = l.map; notes = l.notes; late = l.late
+                }
                 if let r = try? await api.get("speed") { map?.rates(r["bps"]) }
                 problem = nil
             } catch { if map == nil { problem = error.localizedDescription } }
@@ -333,11 +340,13 @@ struct NetMapPage: View {
 }
 
 extension NetMap {
-    static func load(_ api: Api, _ name: String) async throws -> NetMap {
+    static func load(_ api: Api, _ name: String) async throws -> (map: NetMap, notes: [String], late: Bool) {
         async let i = api.get("info")
-        async let m = NetOthers.load(api)
+        async let m = NetOthers.loadAll(api)
         let list = try await api.get("list")
         let up = (try? await i)?["wan"]["up"].bool ?? true
-        return NetMap(devices: list["devices"].array.map { Device(j: $0) }, map: (try? await m) ?? J(nil), up: up, name: name, protect: list["enforce"].bool)
+        let others = try? await m
+        let map = NetMap(devices: list["devices"].array.map { Device(j: $0) }, map: others?.map ?? J(nil), up: up, name: name, protect: list["enforce"].bool)
+        return (map, others?.notes ?? [], others?.late ?? false)
     }
 }

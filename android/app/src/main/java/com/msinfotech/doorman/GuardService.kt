@@ -62,6 +62,7 @@ class GuardService : Service() {
                 if (seq < 0 || api.waitFor(seq) != seq) {
                     val snap = api.list()
                     seq = snap.seq
+                    Widgets.changed(this, routerId)
                     alertNewDevices(routerId, api, snap, prefs)
                     alertEvents(routerId, api, prefs)
                     val waiting = prefs.ignored(routerId).let { no -> snap.waiting.count { it.mac !in no } }

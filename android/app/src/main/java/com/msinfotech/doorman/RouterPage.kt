@@ -175,6 +175,7 @@ class RouterPage(a: MainActivity) : Page(a) {
             part(ALERTS, if (!Prefs(a).alertsOn) "Only when you open the app" else if (Prefs(a).current?.paused == true) "Paused for this router" else "On, instant")
             row("App lock", when (Prefs(a).lockMode) { AppLock.APP -> "On, to open Doorman"
                 AppLock.ACTIONS -> "On, before changes"; else -> "Off" }) { AppLock.settings(a) }
+            row(WidgetsPage.TITLE, "Who's home, data, kids, guest WiFi: 13 to pick from") { a.openSub(WidgetsPage(a)) }
             row("Quick buttons", "Pause the kids, guest WiFi, game mode: from anywhere") { a.openSub(QuickButtonsPage(a)) }
             row("App settings", "Router address, token, Tailscale") { a.startActivity(Intent(a, SetupActivity::class.java)) }
             row("Routers", "Switch between routers, or add one") { Routers.pick(a) }

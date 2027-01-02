@@ -142,7 +142,7 @@ struct SmartView: View {
             if !locked.isEmpty {
                 ui.info(n > 0 ? "\(n) new" : "Nothing new", "These have a password of their own, which Doorman can't use yet: \(locked.joined(separator: ", ")). Without a password in their own settings they show up here.")
             } else if n > 0 { app.show("\(n) new") } else {
-                ui.info("Nothing new", "Asked \(r["asked"].int) devices that are online. Only Tasmota, Shelly and WLED answer. Others, like Tuya, Hue or Kasa, need their own app.")
+                ui.info("No new plugs or lights found", "Doorman looked at the \(r["asked"].int) devices in your home that could be one, and none of them is a new Tasmota, Shelly or WLED. Others, like Tuya, Hue or Kasa, need their own app.")
             }
         }
     }
@@ -273,14 +273,17 @@ struct LoadsView: View {
         }
     }
 
+    private func load(_ url: String, _ name: String, _ path: String) {
+        app.act("The router downloads it") { try await app.api.post("load_add", ["url": url, "name": name, "path": path]) }
+    }
+
     private func ask(_ drives: [J]) {
         ui.form("Download a file", [Field("Link", "", .address, hint: "https://", needed: true), Field("File name (empty = from the link)")], button: "Download") { v in
             let url = v[0].trimmed, name = v[1].trimmed
-            func add(_ path: String) { app.act("The router downloads it") { try await app.api.post("load_add", ["url": url, "name": name, "path": path]) } }
             let low = url.lowercased()
             if !low.hasPrefix("http://") && !low.hasPrefix("https://") { ui.info("That's not a link", "It has to start with https:// or http://.") }
-            else if drives.count == 1 { add(drives[0]["path"].string) }
-            else { ui.choose("On which drive?", drives.map { Option(Self.short($0)) }) { add(drives[$0]["path"].string) } }
+            else if drives.count == 1 { load(url, name, drives[0]["path"].string) }
+            else { ui.choose("On which drive?", drives.map { Option(Self.short($0)) }) { load(url, name, drives[$0]["path"].string) } }
         }
     }
 }

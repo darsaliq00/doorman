@@ -88,7 +88,8 @@ object Search {
             Item("Network guard", router, "strange upload camera hacked smart device second router dhcp server rogue security") { a -> a.devicesPage?.let { a.openSub(GuardPage(a, it)) } },
             Item("Cast between networks", router, "chromecast airplay printer tv speaker iot mdns ssdp bonjour avahi reflector") { it.openSub(CastPage(it)) },
             Item("House sheet", router, "print pdf guests babysitter wifi qr instructions emergency") { it.openSub(HouseSheetPage(it)) },
-            Item("Quick buttons", router, "tile quick settings pull down pause kids guest game widget") { it.openSub(QuickButtonsPage(it)) },
+            Item(WidgetsPage.TITLE, router, "widget home screen launcher who's home data kids guest qr plugs") { it.openSub(WidgetsPage(it)) },
+            Item("Quick buttons", router, "tile quick settings pull down pause kids guest game") { it.openSub(QuickButtonsPage(it)) },
             Item("NFC sticker for guests", wifi, "tag tap join wifi write", "guest") { a -> a.wifiPage?.let { a.openPart(wifi, it.guest(), "NFC sticker") } },
             Item("Try a device with internet only", devices, "isolate quarantine new gadget untrusted") { it.openTab(devices, R.id.chipAll) },
             Item("Programs", router, "services start stop restart daemon init.d", "system") { it.openSub(ProgramsPage(it)) },
@@ -131,7 +132,7 @@ object Search {
             Item("Pause a router", router, "stop watching background retry unreachable second on demand battery") { Routers.watching(it) },
             Item("Alerts", router, "notifications sound mute") { Manage.alerts(it) },
             Item("Home or away alerts", devices, "presence came home left arrived notification phone") { it.openTab(devices, R.id.chipAll) },
-            Item("Theme", router, "light dark mode night day pitch black amoled oled system colours colors look appearance style snow winter christmas") { a -> a.openTab(router); a.openSub(LookPage(a)) },
+            Item("Theme", router, "light dark mode night day pitch black amoled oled system colours colors look appearance style") { a -> a.openTab(router); a.openSub(LookPage(a)) },
             Item("Routers", router, "switch add another") { Routers.pick(it) },
             Item("Router status", router, "processor cpu memory ram storage disk temperature hot uptime load busy health", popular = true) { a ->
                 a.openTab(router); a.openSub(StatusPage(a))

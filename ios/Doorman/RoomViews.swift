@@ -18,6 +18,8 @@ struct Here: Identifiable, Equatable {
 
     var label: String { !name.isEmpty ? name : stranger ? "Unknown device" : mac }
     var place: String { outside ? "Outside or far away" : room ?? "Can't tell" }
+    /// With the floor, in a home with more than one.
+    func place(_ p: HousePlan) -> String { !outside ? room.map { p.full($0) } ?? place : place }
     var how: String {
         if room == nil && !outside { return "" }
         if likely { return "likely" }
@@ -28,7 +30,7 @@ struct Here: Identifiable, Equatable {
 
 enum RoomRadar {
     static let since = "4.11.0"
-    private static func key(_ app: AppState) -> String { "taught_" + app.currentId }
+    @MainActor private static func key(_ app: AppState) -> String { "taught_" + app.currentId }
 
     /// For the map: the walk test's rooms and the taught ones share it.
     @MainActor static func keep(_ app: AppState, _ rooms: [J]) {
@@ -79,6 +81,7 @@ struct RoomRadarView: View {
     @State private var here: [Here] = []
     @State private var known: [String: Device] = [:]
     @State private var plan = HousePlan()
+    @State private var floor: Int?
     @State private var error: String?
     @State private var open: Here?
     @State private var still = false
@@ -108,7 +111,14 @@ struct RoomRadarView: View {
                 LinkRow("Teach the rooms") { TeachView() }
             }
         } else {
-            Section { RoomsPicture(rooms: RoomRadar.onMap(app), plan: plan, list: strangers + moving) { open = $0 }.padding(.vertical, 4) }
+            let now = min(floor ?? plan.routerFloor, plan.floors.count - 1)
+            Section {
+                FloorPicker(names: plan.floors, floor: Binding(get: { now }, set: { floor = $0 })) { f in
+                    let n = (strangers + moving).filter { h in !h.outside && h.room.map { plan.has($0, on: f) } == true }.count
+                    return n > 0 ? " · \(n)" : ""
+                }
+                RoomsPicture(rooms: RoomRadar.onMap(app).filter { plan.has($0.name, on: now) }, plan: plan, floor: now, list: strangers + moving) { open = $0 }.padding(.vertical, 4)
+            }
         }
         if !strangers.isEmpty {
             Section {
@@ -126,7 +136,7 @@ struct RoomRadarView: View {
             Section { LinkRow("Teach the rooms", "Again, or more of them") { TeachView() }; LinkRow("Move rooms", "On the house map") { HouseMapView() } }
         }
         Section {
-            Note("Rooms, not exact spots, and it can be the wrong one: rooms next to each other can sound alike, and a phone in a pocket sounds further away. Where a dot is inside a room means nothing. Devices on another access point are not here.")
+            Note("Rooms, not exact spots, and it can be the wrong one: rooms next to each other, or one above the other, can sound alike, and a phone in a pocket sounds further away. Where a dot is inside a room means nothing. Devices on another access point are not here.")
             Note("Only you as the owner see this. The router compares only while this page is open, and doesn't keep where anyone was. Tell the people at home that you use it.")
         }
     }
@@ -135,7 +145,7 @@ struct RoomRadarView: View {
         Button { open = h } label: {
             HStack(spacing: 14) {
                 SignalBars(dbm: h.signal)
-                Text(h.label).subtitle("\(h.place) · \(h.dbm)")
+                Text(h.label).subtitle("\(h.place(plan)) · \(h.dbm)")
                 Spacer()
                 Text(trailing).font(.callout).foregroundStyle(.secondary)
             }.foregroundStyle(Color.primary).contentShape(Rectangle())
@@ -157,6 +167,7 @@ struct RoomRadarView: View {
 struct RoomsPicture: View {
     let rooms: [WalkRoom]
     let plan: HousePlan
+    let floor: Int
     let list: [Here]
     let tapped: (Here) -> Void
     private struct Dot: Identifiable { let id: String, here: Here?, at: CGPoint, more: Int }
@@ -164,7 +175,7 @@ struct RoomsPicture: View {
     private static let colors: [Color] = [.purple, .teal, .orange, .blue, .green]
 
     var body: some View {
-        let cols = CGFloat(HousePlan.cols), bottom = CGFloat(max(plan.bottom, 1))
+        let cols = CGFloat(HousePlan.cols), bottom = CGFloat(max(plan.bottom(floor), 1))
         GeometryReader { g in
             let cell = g.size.width / cols
             ZStack(alignment: .topLeading) {
@@ -179,7 +190,7 @@ struct RoomsPicture: View {
                 RoundedRectangle(cornerRadius: 10).stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
                     .overlay(alignment: .topLeading) { Text("Outside or far away").font(.subheadline.bold()).foregroundStyle(.secondary).padding(8) }
                     .frame(width: g.size.width - 3, height: Self.strip - 6).offset(x: 1.5, y: bottom * cell + 5)
-                if let x = plan.routerX, let y = plan.routerY {
+                if plan.routerFloor == floor, let x = plan.routerX, let y = plan.routerY {
                     Image(systemName: "wifi.router").font(.system(size: 14)).foregroundStyle(.white).frame(width: 30, height: 30).background(Color.blue, in: Circle())
                         .position(x: CGFloat(x) * cell, y: CGFloat(y) * cell).accessibilityLabel("Your router")
                 }
@@ -233,7 +244,7 @@ struct RoomsPicture: View {
         let top = b.minY + 30, across = max(1, Int((b.width - 6) / 62)), down = max(1, Int((b.maxY - top) / 50)), w = b.width / CGFloat(across)
         var spots: [CGPoint] = []
         for y in 0..<down { for x in 0..<across { spots.append(CGPoint(x: b.minX + w * (CGFloat(x) + 0.5), y: top + 22 + CGFloat(y) * 50)) } }
-        if let rx = plan.routerX, let ry = plan.routerY {
+        if plan.routerFloor == floor, let rx = plan.routerX, let ry = plan.routerY {
             let free = spots.filter { abs($0.x - CGFloat(rx) * cell) > 46 || abs($0.y - CGFloat(ry) * cell) > 40 }
             if !free.isEmpty { spots = free }
         }
@@ -259,7 +270,7 @@ struct StrangerView: View {
             List {
                 Section { Text(label).font(.headline).subtitle(g.flatMap { $0.kind == .other ? nil : "Looks like: " + $0.text } ?? "It doesn't tell what it is") }
                 Section {
-                    fact("Where", h == nil ? "Not on this router's WiFi now" : !s.taught ? "Teach your rooms to see this" : h!.place + (h!.how.isEmpty ? "" : ", " + h!.how))
+                    fact("Where", h == nil ? "Not on this router's WiFi now" : !s.taught ? "Teach your rooms to see this" : h!.place(HousePlan.stored(app)) + (h!.how.isEmpty ? "" : ", " + h!.how))
                     if let h { fact("Signal", "\(SignalLevel.of(h.signal).word), \(h.dbm), \(h.band)") }
                     if let t = d?.j["first_seen"].int, t > 0 { fact("First seen", Date(timeIntervalSince1970: Double(t)).formatted(date: .abbreviated, time: .shortened)) }
                     fact("Usually here", RoomRadar.usual(s.days))

@@ -132,6 +132,7 @@ let routes = {
 	wifikeys:        ['GET',  () => require('doorman.wifikeys').status(q.reveal == '1' ? { home: users.has(who, 'wifi'), guest: users.has(who, 'guest') } : {}, users.has(who, 'guest'))],
 	wifikeys_set:    ['POST', () => require('doorman.wifikeys').set(body.net, !!body.on)],
 	wifikey_add:     ['POST', () => require('doorman.wifikeys').add(body)],
+	wifikey_set:     ['POST', () => require('doorman.wifikeys').set_band(body.id, body.band)],
 	visits_clear:    ['POST', () => require('doorman.wifikeys').forget_past()],
 	wifikey_del:     ['POST', () => require('doorman.wifikeys').del(body.id)],
 	// The same WiFi on another router
@@ -276,7 +277,7 @@ let routes = {
 	telegram_look:   ['POST', () => require('doorman.telegram').look()],
 	discord_link:    ['POST', () => body.check ? require('doorman.discord').check() : body.cancel ? require('doorman.discord').cancel() : require('doorman.discord').begin(body)],
 	discord_look:    ['POST', () => require('doorman.discord').look()],
-	schedule_add:    ['POST', () => require('doorman.sched').add(body.action, body.time, body.days)],
+	schedule_add:    ['POST', () => require('doorman.sched').add(body.action, body.time, body.days, body.date)],
 	schedule_del:    ['POST', () => require('doorman.sched').del(body.id)],
 	schedule_set:    ['POST', () => require('doorman.sched').set_enabled(body.id, !!body.enabled)],
 	bloat_history:   ['GET',  () => require('doorman.bloat').history()],

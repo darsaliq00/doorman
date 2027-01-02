@@ -149,8 +149,8 @@ struct OutagesView: View {
             if !planned && app.can("system") {
                 TapRow("Schedule a reconnect") {
                     ui.open {
-                        TaskForm(actions: [("wan_reconnect", "Reconnect the internet")]) { action, time, days in
-                            app.act("Scheduled") { try await app.api.post("schedule_add", ["action": action, "time": time, "days": days]) }
+                        TaskForm(actions: [("wan_reconnect", "Reconnect the internet")]) { body in
+                            app.act("Scheduled") { try await app.api.post("schedule_add", body) }
                         }
                     }
                 }
@@ -284,7 +284,7 @@ struct SchedulesView: View {
                 Section(footer: Text("Runs on the router, so it works even when your phone is off. Times are the router's clock.")) {
                     if list.isEmpty { Note("Nothing scheduled. Ideas: restart the router every Monday at 4:00, reconnect the internet at night, guest WiFi off at 23:00, a lag test every Sunday night.") }
                     ForEach(list, id: \.["id"].string) { s in
-                        SwitchRow(Clock.show(s["time"].string) + "  " + s["title"].string, SchedulesView.days(s["days"].string), on: s["enabled"].bool) { on in
+                        SwitchRow(Clock.show(s["time"].string) + "  " + s["title"].string, SchedulesView.when(s), on: s["enabled"].bool) { on in
                             app.act(on ? "Schedule on" : "Schedule off") { try await app.api.post("schedule_set", ["id": s["id"].string, "enabled": on]) }
                         }
                         .disabled(!app.can("system"))
@@ -294,10 +294,10 @@ struct SchedulesView: View {
                     }
                 }
                 if app.can("system") {
-                    TapRow("Add a schedule") { add(r["actions"]) }
+                    TapRow("Add a schedule") { add(r["actions"], r["once"].bool) }
                     if !list.isEmpty {
                         TapRow("Remove a schedule", danger: true) {
-                            ui.choose("Remove which?", list.map { Option(Clock.show($0["time"].string) + "  " + $0["title"].string, SchedulesView.days($0["days"].string)) }) { remove(list[$0]) }
+                            ui.choose("Remove which?", list.map { Option(Clock.show($0["time"].string) + "  " + $0["title"].string, SchedulesView.when($0)) }) { remove(list[$0]) }
                         }
                     }
                 }
@@ -306,22 +306,33 @@ struct SchedulesView: View {
         .page("Schedules", ui)
     }
 
+    /// The days it runs on, or the one day.
+    static func when(_ s: J) -> String {
+        guard let date = s["date"].text else { return days(s["days"].string) }
+        let p = date.split(separator: "-").compactMap { Int($0) }
+        var day = date
+        if p.count == 3, let d = Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2])) {
+            day = d.formatted(date: .abbreviated, time: .omitted)
+        }
+        return s["missed"].bool ? day + ": missed, the router was off then" : "Once, on " + day
+    }
+
     static func days(_ s: String) -> String {
         let d = s.compactMap { Int(String($0)) }.filter { (1...7).contains($0) }
         return d.count == 7 ? "Every day" : d.map { names[$0 - 1] }.joined(separator: ", ")
     }
 
     private func remove(_ s: J) {
-        ui.ask("Remove this schedule?", "\(Clock.show(s["time"].string)) \(s["title"].string), \(SchedulesView.days(s["days"].string)).", "Remove", danger: true) {
+        ui.ask("Remove this schedule?", "\(Clock.show(s["time"].string)) \(s["title"].string), \(SchedulesView.when(s)).", "Remove", danger: true) {
             app.act("Removed") { try await app.api.post("schedule_del", ["id": s["id"].string]) }
         }
     }
 
-    private func add(_ actions: J) {
+    private func add(_ actions: J, _ once: Bool) {
         ui.open {
-            TaskForm(actions: actions.dict.map { ($0.key, $0.value.string) }.sorted { $0.1 < $1.1 }) { action, time, days in
-                @MainActor func save() { app.act("Scheduled") { try await app.api.post("schedule_add", ["action": action, "time": time, "days": days]) } }
-                if action == "wifi_off" {
+            TaskForm(actions: actions.dict.map { ($0.key, $0.value.string) }.sorted { $0.1 < $1.1 }, canOnce: once) { body in
+                @MainActor func save() { app.act("Scheduled") { try await app.api.post("schedule_add", body) } }
+                if body["action"] == "wifi_off" {
                     ui.ask("Turn all WiFi off?", "Every WiFi device disconnects, including extenders and mesh points that connect over WiFi. Add a \"Turn WiFi on\" schedule too, or WiFi stays off until the router restarts.", "Schedule") { save() }
                 } else { save() }
             }
@@ -329,13 +340,17 @@ struct SchedulesView: View {
     }
 }
 
-/// What, when and on which days.
+/// What, when and on which days. canOnce: the router can also run one on a date (4.13.0).
 struct TaskForm: View {
     let actions: [(String, String)]
-    let save: (String, String, String) -> Void
+    var canOnce = false
+    /// What to send to the router: action and time, with days or a date.
+    let save: ([String: String]) -> Void
     @State private var action = ""
     @State private var time = Clock.date("04:00")
     @State private var days: Set<Int> = Set(1...7)
+    @State private var once = false
+    @State private var day = Date().addingTimeInterval(86_400)
 
     var body: some View {
         Form {
@@ -346,16 +361,29 @@ struct TaskForm: View {
             }
             Section("When?") {
                 DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
-                ForEach(1...7, id: \.self) { d in
-                    Toggle(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][d - 1],
-                           isOn: Binding(get: { days.contains(d) }, set: { if $0 { days.insert(d) } else { days.remove(d) } }))
-                }
+                if canOnce { Toggle("Only once", isOn: $once) }
+                if once { DatePicker("Day", selection: $day, displayedComponents: .date) } else { weekdays }
             }
         }
-        .formBar("Add a schedule", ok: !action.isEmpty && !days.isEmpty, button: "Add") {
-            save(action, Clock.hm(time), days.sorted().map { String($0) }.joined())
+        .formBar("Add a schedule", ok: !action.isEmpty && (once || !days.isEmpty), button: "Add") {
+            var body = ["action": action, "time": Clock.hm(time)]
+            if once { body["date"] = TaskForm.iso(day) } else { body["days"] = days.sorted().map { String($0) }.joined() }
+            save(body)
             return true
         }
+    }
+
+    private var weekdays: some View {
+        ForEach(1...7, id: \.self) { d in
+            Toggle(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][d - 1],
+                   isOn: Binding(get: { days.contains(d) }, set: { if $0 { days.insert(d) } else { days.remove(d) } }))
+        }
+    }
+
+    /// 2027-01-31, whatever calendar the phone uses.
+    private static func iso(_ d: Date) -> String {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }
 

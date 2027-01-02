@@ -49,14 +49,16 @@ function radios() {
 
 // key is only returned when reveal = true (for the QR code / show password).
 function networks(reveal) {
-	let c = core.cursor(), names = ifnames(), out = [];
+	let c = core.cursor(), names = ifnames(), out = [], off = {};
+	c.foreach('wireless', 'wifi-device', (r) => { if (r.disabled == '1') off[r['.name']] = true; });
 	c.foreach('wireless', 'wifi-iface', (s) => {
 		if ((s.mode ?? 'ap') != 'ap') return;
 		let ifn = names[s['.name']];
 		push(out, {
 			id: s['.name'], ssid: s.ssid ?? '', radio: s.device, network: s.network ?? '',
 			encryption: s.encryption ?? 'none', key: reveal ? (s.key ?? '') : null,
-			hidden: s.hidden == '1', enabled: s.disabled != '1', isolate: s.isolate == '1',
+			// On a radio that is off, a network is off too. The guest WiFi has a switch of its own.
+			hidden: s.hidden == '1', enabled: s.disabled != '1' && (!off[s.device] || (s.network ?? '') == GUEST_NET), isolate: s.isolate == '1',
 			guest: (s.network ?? '') == GUEST_NET, ifname: ifn ?? '',
 			clients: ifn ? clients(ifn) : [],
 		});
@@ -70,8 +72,15 @@ function valid_key(x) { return length(x) >= 8 && length(x) <= 63 && !match(x, /[
 
 const RELOAD = ['wifi reload'];
 
+// A radio that isn't running (off, or stopped by "wifi down") is started:
+// "wifi reload" leaves one alone that was stopped.
+function start_cmd(radio) {
+	if (!match(radio ?? '', /^[A-Za-z0-9_]+$/s) || (ubus_json('network.wireless', 'status') ?? {})[radio]?.up) return RELOAD;
+	return ['wifi up ' + radio];
+}
+
 function set_radio(id, f) {
-	return core.apply(['wireless'], RELOAD, (c) => {
+	return core.apply(['wireless'], f.enabled ? start_cmd(id) : RELOAD, (c) => {
 		if (c.get('wireless', id) != 'wifi-device') return { error: 'unknown radio' };
 		if (('channel' in f || 'htmode' in f || 'enabled' in f) && require('doorman.mesh').uses_radio(c, id))
 			return { error: 'your mesh routers are connected through this radio, and this change would cut them off' };
@@ -328,7 +337,9 @@ function steered(c, id) {
 
 function set_network(id, f) {
 	let steer = ('ssid' in f || 'key' in f) && steered(core.cursor(), id);
-	return core.apply(steer ? ['wireless', 'usteer', 'doorman'] : ['wireless', 'doorman'], steer ? ['wifi reload', USTEER_SVC] : RELOAD, (c) => {
+	let radio = core.cursor().get('wireless', id, 'device');
+	let run = f.enabled ? start_cmd(radio) : RELOAD;
+	return core.apply(steer ? ['wireless', 'usteer', 'doorman'] : ['wireless', 'doorman'], steer ? [...run, USTEER_SVC] : run, (c) => {
 		if (c.get('wireless', id) != 'wifi-iface') return { error: 'unknown network' };
 		if ('ssid' in f && !valid_ssid(f.ssid)) return { error: 'name must be 1-32 characters' };
 		if ('key' in f && !valid_key(f.key)) return { error: 'password must be 8-63 characters' };
@@ -344,6 +355,16 @@ function set_network(id, f) {
 		require('doorman.wifikeys').fit(c);
 		if ('hidden' in f) c.set('wireless', id, 'hidden', f.hidden ? '1' : '0');
 		if ('enabled' in f) c.set('wireless', id, 'disabled', f.enabled ? '0' : '1');
+		// Its radio is off: that has to go on too. The other networks on it were
+		// off with it and stay off, so that no forgotten one comes back.
+		if (f.enabled && radio && c.get('wireless', radio, 'disabled') == '1') {
+			c.set('wireless', radio, 'disabled', '0');
+			let others = [];
+			c.foreach('wireless', 'wifi-iface', (s) => {
+				if (s.device == radio && s['.name'] != id && (s.mode ?? 'ap') == 'ap' && s.network != GUEST_NET && s.disabled != '1') push(others, s['.name']);
+			});
+			for (let x in others) c.set('wireless', x, 'disabled', '1');
+		}
 	});
 }
 

@@ -102,6 +102,158 @@
                 android:resource="@xml/widget_status_info" />
         </receiver>
 
+        <receiver
+            android:name=".PeopleWidget"
+            android:exported="false"
+            android:label="Who's home">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_people" />
+        </receiver>
+
+        <receiver
+            android:name=".DataWidget"
+            android:exported="false"
+            android:label="Data today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_data" />
+        </receiver>
+
+        <receiver
+            android:name=".HealthWidget"
+            android:exported="false"
+            android:label="Internet health">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_health" />
+        </receiver>
+
+        <receiver
+            android:name=".RouterWidget"
+            android:exported="false"
+            android:label="Router health">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_router" />
+        </receiver>
+
+        <receiver
+            android:name=".SmallWidget"
+            android:exported="false"
+            android:label="Small status">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_small" />
+        </receiver>
+
+        <receiver
+            android:name=".RoutersWidget"
+            android:exported="false"
+            android:label="All routers">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_routers" />
+        </receiver>
+
+        <receiver
+            android:name=".KidsWidget"
+            android:exported="false"
+            android:label="Kids">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_kids" />
+        </receiver>
+
+        <receiver
+            android:name=".NewDeviceWidget"
+            android:exported="false"
+            android:label="New device">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_new" />
+        </receiver>
+
+        <receiver
+            android:name=".ButtonsWidget"
+            android:exported="false"
+            android:label="Doorman buttons">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_taps" />
+        </receiver>
+
+        <receiver
+            android:name=".DeviceWidget"
+            android:exported="false"
+            android:label="One device">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_device" />
+        </receiver>
+
+        <receiver
+            android:name=".GuestWidget"
+            android:exported="false"
+            android:label="Guest WiFi">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_guest" />
+        </receiver>
+
+        <receiver
+            android:name=".SmartWidget"
+            android:exported="false"
+            android:label="Smart plugs">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_smart" />
+        </receiver>
+
+        <activity
+            android:name=".WidgetSetup"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".GameTile"
             android:exported="true"

@@ -22,15 +22,16 @@ struct WifiKeysView: View {
         let why = s["why"].string
         return List {
             Section(footer: Text(about(s))) {
-                if !why.isEmpty { Text("Not possible here").subtitle(why.capitalizedFirst + ".") }
+                if guest && why.hasPrefix("set up guest WiFi") { Text("You have no guest WiFi yet").subtitle("Visitor cards are for the guest WiFi. Set it up under WiFi, Guest WiFi.") }
+                else if !why.isEmpty { Text("Not possible here").subtitle(why.capitalizedFirst + ".") }
                 else if guest && !s["enabled"].bool { Text("Guest WiFi is off").subtitle("Turn it on to make a pass.") }
-                else if change { TapRow(guest ? "New visitor card" : "Add person") { if guest { newPass(s) } else { newPerson(s) } } }
+                else if change { TapRow(guest ? "New visitor card" : "Add person") { if guest { newPass(s) } else { which(s, nil) { newPerson(s, $0) } } } }
             }
             if why.isEmpty {
                 if !list.isEmpty {
                     Section(guest ? "Cards that work now" : "People") {
                         ForEach(list, id: \.["id"].string) { k in
-                            if change { TapRow(name(k), text(k)) { pick(k) } } else { Text(name(k)).subtitle(text(k)) }
+                            if change { TapRow(name(k), text(k)) { pick(k, s) } } else { Text(name(k)).subtitle(text(k)) }
                         }
                     }
                 }
@@ -85,7 +86,7 @@ struct WifiKeysView: View {
     private func text(_ k: J) -> String {
         let devices = k["devices"].array.map { $0["name"].string }
         let used = devices.isEmpty ? "Not used yet" : "Used by " + devices.joined(separator: ", ")
-        if !guest { return used }
+        if !guest { return (k["band"].text.map { "Only " + WifiCopy.band($0) + " · " } ?? "") + used }
         var parts: [String] = []
         let came = k["came"].int
         if k["here"].bool { parts.append("Here since " + at(came)) } else if came > 0 { parts.append("Came " + at(came) + ", last here " + at(k["seen"].int)) }
@@ -98,11 +99,37 @@ struct WifiKeysView: View {
         s["on"].bool ? nil : "WiFi restarts for a few seconds" + (s["wpa3"].bool ? " and changes from WPA3 to WPA2, which more than one password needs." : ".")
     }
 
-    private func newPerson(_ s: J) {
+    /// The bands a password can be for: none to choose from with one band, or a router before 4.13.0.
+    private func bands(_ s: J) -> [J] {
+        var seen: Set<String> = []
+        let l = s["bands"].array.filter { seen.insert($0["band"].string).inserted }
+        return l.count > 1 ? l : []
+    }
+
+    /// Asks which WiFi a password works on, and hands over its band: "" for all.
+    private func which(_ s: J, _ now: String?, _ then: @escaping (String) -> Void) {
+        let l = bands(s)
+        if l.isEmpty { then(""); return }
+        let all = Option("All of them" + (now == "" ? " (now)" : ""), "The phone picks the best one")
+        let each = l.map { b in
+            Option("Only " + WifiCopy.band(b["band"].string) + (now == b["band"].string ? " (now)" : ""), b["ssid"].string + (b["enabled"].bool ? "" : ", off now"))
+        }
+        ui.choose("Which WiFi does it work on?", [all] + each) { i in
+            if i == 0 { then(""); return }
+            let name = l[i - 1]["ssid"].string, band = l[i - 1]["band"].string
+            // One name for several bands: a phone can't tell them apart before it tries.
+            if l.filter({ $0["ssid"].string == name }).count > 1 {
+                ui.ask("Both have the same name", "A phone sees one WiFi called \"\(name)\". It can try the other band first and say that the password is wrong. Give the bands different names to avoid that.", "Use it anyway") { then(band) }
+            } else { then(band) }
+        }
+    }
+
+    private func newPerson(_ s: J, _ band: String) {
         ui.form("Add person", [Field("Name", "", hint: "Sara", needed: true), Field("Password (optional)", "", .secret, hint: "Empty: the router makes one up")], note: first(s), button: "Add") { v in
             if !v[1].isEmpty && !(8...63).contains(v[1].utf8.count) { app.show("The password needs 8 to 63 characters"); return }
             var b: [String: Any] = ["net": net, "name": v[0]]
             if !v[1].isEmpty { b["key"] = v[1] }
+            if !band.isEmpty { b["band"] = band }
             add(b)
         }
     }
@@ -144,16 +171,26 @@ struct WifiKeysView: View {
         ui.open { VisitorCardView(card: c, title: name(k)) }
     }
 
-    private func pick(_ k: J) {
-        let id = k["id"].string
+    private func pick(_ k: J, _ s: J) {
+        let id = k["id"].string, band = k["band"].string
+        let more = guest || bands(s).isEmpty ? [] : [Option("Which WiFi it works on", "Now: " + (band.isEmpty ? "all of them" : "only " + WifiCopy.band(band)))]
         ui.choose(name(k), [guest ? Option("Show or send the card", "With the QR code") : Option("Show QR code", "And the password"),
-                            Option("Remove", guest ? "Its devices leave the guest WiFi now" : "The devices that used this password leave the WiFi now")]) { i in
+                            Option("Remove", guest ? "Its devices leave the guest WiFi now" : "The devices that used this password leave the WiFi now")] + more) { i in
+            if i == 2 {
+                which(s, band) { b in
+                    app.act("Saved") {
+                        try await app.api.post("wifikey_set", ["id": id, "band": b])
+                        await WifiCopy.after(app, ui)
+                    }
+                }
+                return
+            }
             if i == 0 {
                 Task {
                     do {
                         let all = try await app.api.get("wifikeys", "reveal=1")[net]
                         guard let full = all["list"].array.first(where: { $0["id"].string == id }) else { throw AppError("this password is gone") }
-                        qr(full, all["ssid"].string)
+                        qr(full, full["ssid"].text ?? all["ssid"].string)
                     } catch { app.show("Failed: " + error.localizedDescription) }
                 }
                 return

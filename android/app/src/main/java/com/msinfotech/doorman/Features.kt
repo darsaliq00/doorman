@@ -186,6 +186,12 @@ object Schedules {
         }
     }
 
+    private fun days(s: JSONObject): String {
+        val date = s.optString("date"); if (date.isEmpty()) return days(s.optString("days"))
+        val day = try { java.time.LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy")) } catch (e: java.time.DateTimeException) { date }
+        return if (s.optBoolean("missed")) "$day: missed, the router was off then" else "Once, on $day"
+    }
+
     private fun days(s: String) = if (s.length == 7) "Every day" else s.map { DAYS[it - '1'] }.joinToString(", ")
 
     private fun show(a: MainActivity, r: JSONObject) {
@@ -196,13 +202,13 @@ object Schedules {
             "guest WiFi off at 23:00, a lag test every Sunday night.")
         list.forEach { s ->
             val id = s.optString("id")
-            val sw = box.switchRow("${s.optString("time")}  ${s.optString("title")}", days(s.optString("days")), s.optBoolean("enabled")) { on ->
+            val sw = box.switchRow("${s.optString("time")}  ${s.optString("title")}", days(s), s.optBoolean("enabled")) { on ->
                 a.act(if (on) "Schedule on" else "Schedule off") { a.api.post("schedule_set", JSONObject().put("id", id).put("enabled", on)) }
             }
             sw.isEnabled = a.can("system")
             (sw.parent as View).setOnClickListener {
                 if (!a.can("system")) return@setOnClickListener
-                a.confirm("Remove this schedule?", "${s.optString("time")} ${s.optString("title")}, ${days(s.optString("days"))}.", "Remove") {
+                a.confirm("Remove this schedule?", "${s.optString("time")} ${s.optString("title")}, ${days(s)}.", "Remove") {
                     dialog.dismiss()
                     a.act("Removed") { a.api.post("schedule_del", JSONObject().put("id", id)) }
                 }
@@ -212,38 +218,59 @@ object Schedules {
         box.note("Runs on the router, so it works even when your phone is off. Times are the router's clock.")
         dialog = MaterialAlertDialogBuilder(a).setTitle("Schedules")
             .setView(ScrollView(a).apply { addView(box) })
-            .apply { if (a.can("system")) setPositiveButton("Add") { _, _ -> add(a, r.optJSONObject("actions") ?: JSONObject()) } }
+            .apply { if (a.can("system")) setPositiveButton("Add") { _, _ -> add(a, r.optJSONObject("actions") ?: JSONObject(), r.optBoolean("once")) } }
             .setNegativeButton("Close", null).show()
     }
 
-    private fun add(a: MainActivity, actions: JSONObject) {
+    /** [once]: the router can run one on a date (4.13.0). */
+    private fun add(a: MainActivity, actions: JSONObject, once: Boolean) {
         val keys = actions.keys().asSequence().toList()
         MaterialAlertDialogBuilder(a).setTitle("What should happen?")
-            .setTiles(keys.map { actions.optString(it) }.toTypedArray()) { _, i -> time(a, keys[i]) }
+            .setTiles(keys.map { actions.optString(it) }.toTypedArray()) { _, i ->
+                if (!once) time(a, keys[i])
+                else MaterialAlertDialogBuilder(a).setTitle("How often?")
+                    .setTiles(arrayOf("Every week\nOn the days you pick", "Once\nOn a day you pick")) { _, o -> if (o == 0) time(a, keys[i]) else day(a, keys[i]) }
+                    .setNegativeButton("Cancel", null).show()
+            }
             .setNegativeButton("Cancel", null).show()
     }
 
-    /** Asks when to do [action], and saves it. */
-    fun time(a: MainActivity, action: String) {
+    private fun day(a: MainActivity, action: String) {
+        val from = com.google.android.material.datepicker.CalendarConstraints.Builder()
+            // A day early: the router's clock can be behind the phone's.
+            .setValidator(com.google.android.material.datepicker.DateValidatorPointForward.from(System.currentTimeMillis() - 2 * 86_400_000L)).build()
+        com.google.android.material.datepicker.MaterialDatePicker.Builder.datePicker().setTitleText("On which day?")
+            .setCalendarConstraints(from).setSelection(java.time.LocalDate.now().plusDays(1).toEpochDay() * 86_400_000L).build().apply {
+                addOnPositiveButtonClickListener { ms -> time(a, action, java.time.LocalDate.ofEpochDay(ms / 86_400_000L).toString()) }
+                show(a.supportFragmentManager, "sched_day")
+            }
+    }
+
+    /** Asks when to do [action], and saves it. [date]: once on that day, instead of every week. */
+    fun time(a: MainActivity, action: String, date: String? = null) {
         MaterialTimePicker.Builder().setTimeFormat(TimeFormat.CLOCK_24H).setHour(4).setMinute(0)
             .setTitleText("At what time?").build().apply {
                 addOnPositiveButtonClickListener {
                     val time = "%02d:%02d".format(hour, minute)
+                    if (date != null) { save(a, action, JSONObject().put("time", time).put("date", date)); return@addOnPositiveButtonClickListener }
                     val checked = BooleanArray(7) { true }
                     MaterialAlertDialogBuilder(a).setTitle("On these days")
                         .setMultiChoiceItems(DAYS, checked) { _, d, on -> checked[d] = on }
                         .setPositiveButton("Save") { _, _ ->
                             val ds = (1..7).filter { checked[it - 1] }.joinToString("")
-                            val save = { a.act("Scheduled") { a.api.post("schedule_add",
-                                JSONObject().put("action", action).put("time", time).put("days", ds.ifEmpty { "1234567" })) } }
-                            if (action == "wifi_off") a.confirm("Turn all WiFi off?",
-                                "Every WiFi device disconnects, including extenders and mesh points that connect over WiFi. " +
-                                "Add a \"Turn WiFi on\" schedule too, or WiFi stays off until the router restarts.", "Schedule") { save() }
-                            else save()
+                            save(a, action, JSONObject().put("time", time).put("days", ds.ifEmpty { "1234567" }))
                         }.setNegativeButton("Cancel", null).show()
                 }
                 show(a.supportFragmentManager, "sched")
             }
+    }
+
+    private fun save(a: MainActivity, action: String, body: JSONObject) {
+        val save = { a.act("Scheduled") { a.api.post("schedule_add", body.put("action", action)) } }
+        if (action == "wifi_off") a.confirm("Turn all WiFi off?",
+            "Every WiFi device disconnects, including extenders and mesh points that connect over WiFi. " +
+            "Add a \"Turn WiFi on\" schedule too, or WiFi stays off until the router restarts.", "Schedule") { save() }
+        else save()
     }
 }
 

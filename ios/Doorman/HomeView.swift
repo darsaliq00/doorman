@@ -56,7 +56,15 @@ struct HomeView: View {
         .popups(ui)
         .navigationDestination(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) { if let open { open.page() } }
         .task(id: app.currentId) { await live() }
-        .task(id: "\(app.currentId)-\(app.reload)") { if let m = try? await NetOthers.load(app.api) { links = m } }
+        .task(id: "\(app.currentId)-\(app.reload)") {
+            // An access point that takes longer to say who is on it: look again.
+            for _ in 0..<5 {
+                guard let m = try? await NetOthers.loadAll(app.api), !Task.isCancelled else { return }
+                links = m.map
+                if !m.late { return }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+        }
     }
 
     @ViewBuilder private func whole(_ d: Snap) -> some View {

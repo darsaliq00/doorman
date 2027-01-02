@@ -160,6 +160,7 @@ function apply_rules() {
 	// Only that bridge is filtered: other bridges (VoIP, IoT, guest) are not
 	// Doorman's, and filtering them cut off their devices.
 	let bridge = replace(lan, /\.[0-9]+$/, '');
+	let slow = require('doorman.slow'), queues = slow.shape(slow.active(devs, profs, norm_mac), lan);
 	let inet = `
 table inet doorman {
 	set approved { type ether_addr; ${el(ok)} }
@@ -176,13 +177,14 @@ table inet doorman {
 		iifname "${lan}" ether saddr @paused counter drop comment "doorman: paused"
 	}
 	chain acct {
-		type filter hook forward priority filter - 10; policy accept;
+		# After everything that drops: what was dropped never reached the device.
+		type filter hook forward priority filter + 10; policy accept;
 		iifname "${lan}" update @up4 { ip saddr }
 		oifname "${lan}" update @down4 { ip daddr }
 		iifname "${lan}" update @up6 { ip6 saddr }
 		oifname "${lan}" update @down6 { ip6 daddr }
 	}
-${vpn_rules(devs, uniq)}${require('doorman.block').rules(devs, uniq, lan)}${require('doorman.family').ask_rules(lan)}${require('doorman.slow').rules(devs, profs, norm_mac, lan)}${only.inet}}
+${vpn_rules(devs, uniq)}${require('doorman.block').rules(devs, uniq, lan)}${require('doorman.family').ask_rules(lan)}${slow.rules(devs, profs, norm_mac, lan, queues)}${only.inet}}
 `;
 	let br = `
 table bridge doorman {
@@ -227,6 +229,7 @@ function rules_error() { return trim(fs.readfile(core.RUN + '/nft_error') ?? '')
 
 function remove_rules() {
 	system('nft delete table inet doorman 2>/dev/null; nft delete table bridge doorman 2>/dev/null');
+	require('doorman.slow').unshape();
 }
 
 // Called every loop: re-apply only when other devices are paused or slowed
@@ -234,7 +237,7 @@ function remove_rules() {
 function refresh_pauses() {
 	let devs = all(), pz = join(' ', sort(paused_now())) + '|' +
 		require('doorman.slow').key(devs, require('doorman.family').profiles(core.cursor()), norm_mac) + '|' + require('doorman.block').key(devs);
-	if (pz != trim(fs.readfile(PAUSED) ?? '')) {
+	if (pz != trim(fs.readfile(PAUSED) ?? '') || !require('doorman.slow').intact()) {
 		apply_rules();
 		core.bump();
 	}
@@ -777,6 +780,7 @@ function speed() {
 	let ct = off ? conntrack_bytes() : null;
 	let cur = off ? { t, up: ct.up, down: ct.down, src: 'conntrack' }
 	              : { t, up: { ...read('up4'), ...read('up6') }, down: { ...read('down4'), ...read('down6') }, src: 'nft' };
+	cur.sent = require('doorman.slow').sent();
 	if (prev && prev.src != cur.src) prev = null;      // switched counting method: start over
 	let ipmac = {};
 	for (let line in split(fs.readfile('/proc/net/arp') ?? '', '\n')) {
@@ -798,6 +802,12 @@ function speed() {
 				let bytes = (cur[way][ip] ?? 0) - (prev[way][ip] ?? cur[way][ip] ?? 0);
 				if (bytes > 0) r[way] += int(bytes * 8 / dt);
 			}
+		}
+		// Held back by a speed limit: what left its queue, not what came in for it.
+		for (let mac, n in cur.sent) {
+			if (!res[mac]) continue;
+			let was = prev.sent?.[mac] ?? n;
+			res[mac].down = int((n >= was ? n - was : n) * 8 / dt);
 		}
 	}
 	core.write_json(SPEED, { ...cur, interval: dt, bps: res });

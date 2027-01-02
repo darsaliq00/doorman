@@ -57,14 +57,8 @@ object Tailnet {
         }
     }
 
-    // The library in this build may be older than this: found by name until every build has it.
-    private val forward by lazy { Tsbridge::class.java.methods.firstOrNull { it.name == "startForward" } }
-    val canForward: Boolean get() = forward != null
-
     /** A port on this phone that leads to [target] (host:port) on the tailnet, for one connection. */
-    suspend fun forward(target: String): Int = withContext(Dispatchers.IO) {
-        try { (forward!!.invoke(null, target) as String).toInt() } catch (e: java.lang.reflect.InvocationTargetException) { throw e.targetException }
-    }
+    suspend fun forward(target: String): Int = withContext(Dispatchers.IO) { Tsbridge.startForward(target).toInt() }
 
     fun address(): String = if (Tsbridge.running()) Tsbridge.address() else ""
 

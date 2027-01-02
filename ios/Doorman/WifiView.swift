@@ -206,6 +206,7 @@ struct GuestView: View {
                 if !g["exists"].bool {
                     Section { Text("A separate network for visitors: internet only, no access to your devices.") }
                     if app.can("guest") { TapRow("Set up guest WiFi") { setup(nil) } }
+                    LinkRow("Visitor cards", "A QR code for one visitor, that ends by itself. Needs guest WiFi first") { WifiKeysView(guest: true) }
                 } else {
                     Section(footer: Text(g["off_at"].int > 0 ? "Turns off by itself at \(Clock.time(g["off_at"].int))." : "")) {
                         SwitchRow(first["ssid"].text ?? "Guest WiFi", g["enabled"].bool ? "On · \(nets.reduce(0) { $0 + $1["clients"].array.count }) connected" : "Off", on: g["enabled"].bool) { on in

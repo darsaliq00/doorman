@@ -56,7 +56,7 @@ function ifaces(c, net) {
 function keys_of(c, net) {
 	let out = [];
 	c.foreach('doorman', 'wifikey', (s) => {
-		if (!net || s.net == net) push(out, { id: s['.name'], net: s.net ?? 'home', name: s.name ?? '', key: s.key ?? '', until: +(s.until ?? 0), made: +(s.made ?? 0), hours: +(s.hours ?? 0) });
+		if (!net || s.net == net) push(out, { id: s['.name'], net: s.net ?? 'home', name: s.name ?? '', key: s.key ?? '', until: +(s.until ?? 0), made: +(s.made ?? 0), hours: +(s.hours ?? 0), band: s.band ?? '' });
 	});
 	return out;
 }
@@ -98,8 +98,10 @@ function write_files(c) {
 	let changed = false;
 	for (let net in NETS) {
 		if (!is_on(c, net)) continue;
-		let txt = file_text(keys_of(c, net));
+		let list = keys_of(c, net);
 		for (let i in ifaces(c, net)) {
+			// A password can be for one band only.
+			let txt = file_text(filter(list, (k) => !length(k.band) || k.band == i.band));
 			let f = PREFIX + i.id;
 			if (!i.fits || fs.readfile(f) === txt) continue;
 			let tmp = f + '.tmp';
@@ -271,7 +273,11 @@ function set(net, on) {
 
 function rand_id() { return 'k_' + trim(core.sh("head -c 4 /dev/urandom | hexdump -v -e '1/1 \"%02x\"'")); }
 
-// f: { net, name, hours, key, from_first }. Hours only for guests, from now or
+// The networks a password works on.
+function for_band(list, band) { return filter(list, (i) => i.fits && (!length(band) || i.band == band)); }
+
+// f: { net, name, hours, key, from_first, band }. band: '2g' or '5g' for that
+// one only, at home. Hours only for guests, from now or
 // from when they first join; key is made up when empty.
 function add(f) {
 	let c = core.cursor(), net = f?.net, e = check(c, net);
@@ -280,6 +286,8 @@ function add(f) {
 	if (net == 'home' && !length(name)) return { error: 'give a name' };
 	if (net == 'guest' && !(hours >= 1 && hours <= MAX_HOURS)) return { error: 'hours must be 1-' + MAX_HOURS };
 	if (length(filter(all, (k) => k.net == net)) >= MAX) return { error: 'that\'s enough passwords (' + MAX + ')' };
+	let band = net == 'home' ? '' + (f.band ?? '') : '';
+	if (length(band) && !length(for_band(list, band))) return { error: 'there is no such WiFi for this password' };
 	if (net == 'guest' && !length(filter(list, (i) => i.enabled))) return { error: 'turn guest WiFi on first' };
 	let key = '' + (f.key ?? '');
 	if (!length(key)) key = require('doorman.wifi').new_key();
@@ -294,10 +302,11 @@ function add(f) {
 		c.set('doorman', id, 'name', name);
 		c.set('doorman', id, 'key', key);
 		c.set('doorman', id, 'made', '' + core.now());
+		if (length(band)) c.set('doorman', id, 'band', band);
 		if (later) c.set('doorman', id, 'hours', '' + hours);
 		else if (until) c.set('doorman', id, 'until', '' + until);
 	};
-	let out = { id, net, name, key, ssid: filter(list, (i) => i.fits)[0].ssid, until, hours: later ? hours : 0 };
+	let out = { id, net, name, key, band, ssid: for_band(list, band)[0].ssid, until, hours: later ? hours : 0 };
 	// The first one switches the network to WPA2: WiFi starts again.
 	if (!is_on(c, net)) {
 		let r = core.apply(['wireless', 'doorman'], RELOAD, (c) => {
@@ -336,6 +345,23 @@ function del(id) {
 	return { ok: true, name: k.name, net: k.net };
 }
 
+// Another band for someone's password at home; '' is every band.
+function set_band(id, band) {
+	let c = core.cursor(), k = filter(keys_of(c, 'home'), (x) => x.id == id)[0];
+	if (!k) return { error: 'no such password' };
+	band = '' + (band ?? '');
+	if (length(band) && !length(for_band(ifaces(c, 'home'), band))) return { error: 'there is no such WiFi for this password' };
+	if (band == k.band) return { ok: true };
+	if (length(band)) c.set('doorman', id, 'band', band); else c.delete('doorman', id, 'band');
+	c.commit('doorman');
+	write_files(c);
+	if (!take_over()) return { error: 'the WiFi didn\'t take the change over: restart the WiFi' };
+	// Who is on the band it no longer works on has to leave.
+	if (length(band)) kick(c, 'home', [id]);
+	core.bump();
+	return { ok: true, name: k.name };
+}
+
 // Which network a password is for (for the permission it needs).
 function net_of(id) { return filter(keys_of(core.cursor()), (x) => x.id == id)[0]?.net; }
 
@@ -353,11 +379,13 @@ function status(show, visitors) {
 			if (over(k)) continue;
 			let macs = filter(keys(who ?? {}), (m) => who[m] == k.id);
 			push(list, { id: k.id, name: k.name, until: k.until, made: k.made, hours: k.until ? 0 : k.hours,
+				band: k.band, ssid: for_band(all, k.band)[0]?.ssid ?? '',
 				came: v[k.id]?.came ?? 0, here: !!v[k.id]?.here, seen: v[k.id]?.here ? core.now() : (v[k.id]?.seen ?? 0), key: show?.[net] ? k.key : null,
 				devices: map(macs, (m) => ({ mac: m, name: names[m] ?? m })) });
 		}
 		out[net] = { on, why: check(c, net) ?? '', ssid: good[0]?.ssid ?? all[0]?.ssid ?? '', enabled: length(filter(good, (i) => i.enabled)) > 0,
-			wpa3: length(filter(good, (i) => !!match(i.encryption, /^sae/))) > 0, list };
+			wpa3: length(filter(good, (i) => !!match(i.encryption, /^sae/))) > 0, list,
+			bands: map(good, (i) => ({ band: i.band, ssid: i.ssid, enabled: i.enabled })) };
 	}
 	out.guest.from_first = true;               // this router can start the hours later
 	if (visitors) out.guest.past = past();
@@ -386,4 +414,4 @@ function tick() {
 	}
 }
 
-return { take_over, kick, status, set, add, del, forget_past, net_of, tick, look, fit, ifaces, keys_of, file_text, parse_log, write_files, is_on };
+return { take_over, kick, status, set, add, del, set_band, forget_past, net_of, tick, look, fit, ifaces, keys_of, file_text, parse_log, write_files, is_on };

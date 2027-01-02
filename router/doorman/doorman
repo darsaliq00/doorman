@@ -211,6 +211,7 @@ case 'restore-extras': {
 }
 
 case 'schedule-run': done(require('doorman.sched').run(a[1]));
+case 'schedule-tidy': done(require('doorman.sched').write_cron() ?? { ok: true });
 case 'channel-night': done(require('doorman.night').run());
 case 'loads-run': require('doorman.loads').run(); exit(0);
 case 'dhcp-look': done(require('doorman.dhcpwatch').look());

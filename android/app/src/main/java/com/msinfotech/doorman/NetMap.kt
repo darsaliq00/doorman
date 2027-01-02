@@ -518,6 +518,12 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
     private var rates: Map<String, Rate> = emptyMap()
     private var view: NetMapView? = null
     private var ticks = 0
+    private var others: android.widget.TextView? = null
+
+    private fun android.widget.TextView.show(lines: List<String>) {
+        text = lines.joinToString("\n")
+        visibility = if (lines.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+    }
 
     override suspend fun load() {
         snap = a.api.list()
@@ -530,10 +536,11 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
     override suspend fun tick(): Boolean {
         rates = try { a.api.speed() } catch (e: Exception) { return false }
         // Devices come and go: where they are is read again every 15 s.
-        if (++ticks % 5 == 0) try {
+        if (++ticks % 5 == 0 || NetOthers.late) try {
             snap = a.api.list()
             if (!old) map = NetOthers.load(a, a.api)
             view?.setData(snap?.devices.orEmpty(), map, rates, up, routerName(a), snap?.enforce == true)
+            others?.show(NetOthers.notes)
             return false
         } catch (e: Exception) {}
         view?.setRates(rates)
@@ -555,6 +562,11 @@ class NetMapPage(a: MainActivity) : SubPage(a) {
             view = v
             val h = a.resources.displayMetrics.heightPixels - a.dp(250)
             addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, max(h, a.dp(360))))
+            others = android.widget.TextView(context).apply {
+                setTextColor(context.getColor(R.color.waiting)); textSize = 13f
+                setPadding(0, a.dp(8), 0, a.dp(8)); show(NetOthers.notes)
+            }
+            addView(others)
             note(listOfNotNull(
                 "Pinch to zoom, drag to move, double tap to fit. Tap a device to open it.",
                 "Moving dots: blue is download, orange is upload. Thick line: cable. Thin: WiFi. Dashed: mesh.",

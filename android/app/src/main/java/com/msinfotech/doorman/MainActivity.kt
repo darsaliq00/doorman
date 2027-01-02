@@ -55,7 +55,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         if (!Prefs(this).configured) startActivity(Intent(this, SetupActivity::class.java))
         setContentView(R.layout.activity_main)
-        Snow.show(this)
         api = Api(this)
         content = findViewById(R.id.content)
         swipe = findViewById(R.id.swipe)
@@ -67,9 +66,13 @@ class MainActivity : AppCompatActivity() {
         shownRouter = Prefs(this).current?.id
         val nav = findViewById<BottomNavigationView>(R.id.nav)
         makeShortcuts()
-        nav.setOnItemSelectedListener { show(it.itemId); true }
+        nav.setOnItemSelectedListener {
+            if (it.itemId != currentTab) { before.remove(it.itemId); if (!goingBack) before += currentTab }
+            show(it.itemId); true
+        }
         show(savedInstanceState?.getInt("tab") ?: R.id.tab_home)
         nav.selectedItemId = savedInstanceState?.getInt("tab") ?: R.id.tab_home
+        before.clear(); savedInstanceState?.getIntArray("before")?.let { before += it.toList() }
 
         toolbar.setOnClickListener { Routers.pick(this) }
         toolbar.setOnMenuItemClickListener { item ->
@@ -272,7 +275,19 @@ class MainActivity : AppCompatActivity() {
     private var tabScroll = 0
     private val scroller get() = content.parent as? android.view.View
     private val subBack = object : androidx.activity.OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = closeSub()
+        override fun handleOnBackPressed() = if (subs.isNotEmpty()) closeSub() else backTab()
+    }
+
+    /** The tabs that were open before this one, each once. Back goes through them, then to Home, and only from there out of the app. */
+    private val before = mutableListOf<Int>()
+    private var goingBack = false
+
+    private fun backTab() {
+        val to = before.removeLastOrNull() ?: R.id.tab_home
+        if (to == R.id.tab_home) before.clear()
+        goingBack = true
+        findViewById<BottomNavigationView>(R.id.nav).selectedItemId = to
+        goingBack = false
     }
 
     fun openSub(page: SubPage) {
@@ -305,7 +320,7 @@ class MainActivity : AppCompatActivity() {
     private fun show(tab: Int) {
         subs.clear()
         showWhenLoaded = null
-        subBack.isEnabled = false
+        subBack.isEnabled = tab != R.id.tab_home
         toolbar.navigationIcon = null
         toolbar.setTitleTextAppearance(this, com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
         toolbar.title = "Doorman"
@@ -320,6 +335,7 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("tab", currentTab)
+        outState.putIntArray("before", before.toIntArray())
         outState.putBoolean("look", current is LookPage)
     }
 
@@ -478,8 +494,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** A tap on a home screen widget: its router, then its page. A button of one, with the app lock on, asks before it does anything. */
+    private fun fromWidget() {
+        val router = intent.getStringExtra("w_router") ?: intent.getStringExtra("wk")?.let { intent.getStringExtra("router") } ?: return
+        val p = Prefs(this)
+        if (p.routers.any { it.id == router } && p.current?.id != router) { p.currentId = router; switchRouter() }
+        val page = intent.getStringExtra("w_page").orEmpty(); val device = intent.getStringExtra("w_device").orEmpty()
+        val widget = Widgets.all.firstOrNull { it.kind == intent.getStringExtra("wk") }?.takeIf { intent.getStringExtra("wp") == Widgets.pass(this) }
+        val act = intent.getStringExtra("wa").orEmpty(); val arg = intent.getStringExtra("wx") ?: "{}"
+        listOf("w_router", "w_page", "w_device", "wk", "wa", "wx", "wp", "router").forEach { intent.removeExtra(it) }
+        when {
+            !p.configured -> {}
+            widget != null -> confirm(widgetTitle(widget), intent.getStringExtra("wq") ?: "Do this?", "Yes") {
+                act { val said = widget.run(applicationContext, api, router, act, org.json.JSONObject(arg)); if (said.isNotEmpty()) toast(said) }
+            }
+            device.isNotEmpty() -> openDevice(device)
+            page == "Devices" -> openTab(R.id.tab_devices)
+            page.isNotEmpty() -> { openTab(R.id.tab_home); Search.run(this, page) }
+        }
+    }
+
+    private fun widgetTitle(w: DoormanWidget) = if (w is NewDeviceWidget) "New device" else if (w is GuestWidget) "Guest WiFi" else "Doorman"
+
     override fun onResume() {
         super.onResume()
+        fromWidget()
         notificationAction()
         shortcut()
         val p = Prefs(this)

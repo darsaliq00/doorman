@@ -37,7 +37,7 @@ function as_opts(v) { return v == null ? [] : type(v) == 'array' ? v : [v]; }
 function as_list(v) { return v == null ? [] : type(v) == 'array' ? v : split(trim('' + v), /[ ,]+/); }
 function iface(n) { return 'dmvpn' + n; }
 function num(id) { let m = match('' + (id ?? ''), /^dmvpn([1-9])$/s); return m ? +m[1] : null; }
-function installed() { return !!fs.stat('/usr/bin/wg') && !!fs.stat('/lib/netifd/proto/wireguard.sh'); }
+function installed() { return !!fs.stat('/usr/bin/wg') && core.has_proto('wireguard'); }
 function exists(c, id) { return num(id) != null && c.get('doorman', id) == 'vpn' && c.get('network', id) == 'interface'; }
 
 // netifd only knows protocols that were installed when it started.

@@ -573,7 +573,7 @@ const NIGHT = { lights_off: '23:00', lights_on: '07:00' };
 
 function lights(f, a, busy, said) {
 	if (!length(require('doorman.system').leds().leds)) return { text: '💡 This router has no lights that can be switched.', rows: [[BACK]] };
-	let off = core.cursor().get('doorman', 'main', 'lights_off') == '1', l = filter(require('doorman.sched').list().schedules, (s) => NIGHT[s.action] && s.enabled);
+	let off = core.cursor().get('doorman', 'main', 'lights_off') == '1', l = filter(require('doorman.sched').list().schedules, (s) => NIGHT[s.action] && s.enabled && !s.date);
 	let ours = filter(l, (s) => s.time == NIGHT[s.action] && s.days == '1234567');
 	return {
 		text: sprintf('💡 The lights are %s%s%s', off ? 'off' : 'on', length(l) ? '\n\n' + join('\n', map(l, (s) => sprintf('%s: %s', s.time, s.action == 'lights_off' ? 'off' : 'on'))) : '', said ? '\n\n' + said : ''),
